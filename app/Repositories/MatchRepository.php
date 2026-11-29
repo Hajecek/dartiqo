@@ -270,6 +270,44 @@ final class MatchRepository
     }
 
     /**
+     * Dohrané zápasy z aplikace se surovým zápasem, který telefon poslal.
+     * Objekty zůstávají objekty ({} se nesmí změnit na []), aby je aplikace dekódovala beze změny.
+     * `owners` jsou místa vlastníka účtu, telefon je přemapuje na svůj profil.
+     *
+     * @return list<array{id:string,owners:list<int>,match:mixed}>
+     */
+    public function archiveForPhone(int $userId): array
+    {
+        $rows = $this->db->fetchAll(
+            'SELECT client_id, JSON_EXTRACT(log, \'$.raw\') AS raw, JSON_EXTRACT(log, \'$.players\') AS players
+             FROM matches
+             WHERE user_id = :user AND kind = \'local\' AND status = \'finished\'
+               AND JSON_EXTRACT(log, \'$.version\') IS NOT NULL
+               AND JSON_TYPE(JSON_EXTRACT(log, \'$.raw\')) = \'OBJECT\'
+             ORDER BY started_at DESC, id DESC
+             LIMIT 500',
+            ['user' => $userId]
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $raw = json_decode((string) $row['raw'], false);
+            $client = strtolower((string) ($row['client_id'] ?? ''));
+            if (!is_object($raw) || $client === '') {
+                continue;
+            }
+            $owners = [];
+            foreach (json_decode((string) $row['players'], true) ?: [] as $index => $player) {
+                if (is_array($player) && ($player['kind'] ?? '') === 'owner') {
+                    $owners[] = (int) $index;
+                }
+            }
+            $out[] = ['id' => $client, 'owners' => $owners, 'match' => self::restoreEmptyMaps($raw)];
+        }
+
+        return $out;
+    }
+
+    /**
      * Online zápasy pro historii v telefonu. Id je společné client_id hostitele,
      * aby se import nestrefil s místní kopií po odchodu ze hry.
      *
@@ -538,6 +576,24 @@ final class MatchRepository
              ORDER BY started_at',
             ['user' => $userId]
         ), 'client_id');
+    }
+
+    /**
+     * Při uložení se prázdný slovník z aplikace ({}) změnil na []. Swift ho jako pole nedekóduje.
+     * Týká se jen slovníků v zápase: marks u každého hráče a bullOffLegs.
+     */
+    private static function restoreEmptyMaps(object $raw): object
+    {
+        if (isset($raw->bullOffLegs) && $raw->bullOffLegs === []) {
+            $raw->bullOffLegs = new \stdClass();
+        }
+        foreach (is_array($raw->states ?? null) ? $raw->states : [] as $state) {
+            if (is_object($state) && isset($state->marks) && $state->marks === []) {
+                $state->marks = new \stdClass();
+            }
+        }
+
+        return $raw;
     }
 
     /** @param array<string, mixed> $value */

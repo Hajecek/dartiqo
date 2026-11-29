@@ -34,6 +34,17 @@ final class MatchController extends ApiController
         $this->json(['ok' => true, 'matches' => (new MatchRepository(db()))->onlineForPhone((int) $user['id'])]);
     }
 
+    /**
+     * Celé zápasy z aplikace, jak je telefon poslal. Po přeinstalaci si je stáhne zpátky do historie.
+     *
+     * @param array<string, string> $params
+     */
+    public function archive(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->json(['ok' => true, 'archive' => (new MatchRepository(db()))->archiveForPhone((int) $user['id'])]);
+    }
+
     /** @param array<string, string> $params */
     public function store(Request $request, array $params = []): void
     {

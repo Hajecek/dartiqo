@@ -99,5 +99,6 @@ $router->post('/api/v1/online-invites/{id}/accept', [OnlineMatchController::clas
 $router->post('/api/v1/online-invites/{id}/decline', [OnlineMatchController::class, 'declineInvite']);
 $router->get('/api/v1/matches', [MatchController::class, 'index']);
 $router->get('/api/v1/matches/online', [MatchController::class, 'online']);
+$router->get('/api/v1/matches/archive', [MatchController::class, 'archive']);
 $router->post('/api/v1/matches/{id}', [MatchController::class, 'store']);
 $router->post('/api/v1/matches/{id}/delete', [MatchController::class, 'destroy']);
