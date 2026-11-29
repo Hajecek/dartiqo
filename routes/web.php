@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Controllers\Api\AuthController as ApiAuthController;
+use App\Controllers\Api\CareerController as ApiCareerController;
 use App\Controllers\Api\DeviceController;
 use App\Controllers\Api\MatchController;
 use App\Controllers\Api\LiveMatchController;
@@ -10,6 +11,7 @@ use App\Controllers\Api\OnlineMatchController;
 use App\Controllers\Api\FriendController;
 use App\Controllers\Api\PeopleController;
 use App\Controllers\Web\AuthController;
+use App\Controllers\Web\CareerController;
 use App\Controllers\Web\FriendController as WebFriendController;
 use App\Controllers\Web\GameController;
 use App\Controllers\Web\LiveController;
@@ -37,7 +39,18 @@ $router->get('/app/statistics', [PageController::class, 'appStatistics']);
 $router->get('/app/games/{id}', [PageController::class, 'appGames']);
 $router->post('/app/games/{id}/delete', [GameController::class, 'destroy']);
 $router->get('/app/games', [PageController::class, 'appGames']);
-$router->get('/app/career', [PageController::class, 'appCareer']);
+// Dartiqo Career (kariérní DB dartiqo_carreer). /new musí být před /{id}.
+$router->get('/app/career', [CareerController::class, 'hub']);
+$router->get('/app/career/new', [CareerController::class, 'create']);
+$router->post('/app/career/new', [CareerController::class, 'store']);
+$router->get('/app/career/{id}', [CareerController::class, 'show']);
+$router->get('/app/career/{id}/state', [CareerController::class, 'state']);
+$router->post('/app/career/{id}/advance', [CareerController::class, 'advance']);
+$router->post('/app/career/{id}/events/{eventId}/decide', [CareerController::class, 'decide']);
+$router->post('/app/career/{id}/rename', [CareerController::class, 'rename']);
+$router->post('/app/career/{id}/delete', [CareerController::class, 'destroy']);
+$router->get('/app/admin/career', [CareerController::class, 'admin']);
+$router->post('/app/admin/career/import', [CareerController::class, 'import']);
 $router->get('/app/live', [PageController::class, 'live']);
 $router->get('/app/live/state', [LiveController::class, 'state']);
 $router->get('/app/live/stream', [LiveController::class, 'stream']);
@@ -101,3 +114,11 @@ $router->get('/api/v1/matches', [MatchController::class, 'index']);
 $router->get('/api/v1/matches/online', [MatchController::class, 'online']);
 $router->post('/api/v1/matches/{id}', [MatchController::class, 'store']);
 $router->post('/api/v1/matches/{id}/delete', [MatchController::class, 'destroy']);
+
+$router->get('/api/v1/careers', [ApiCareerController::class, 'index']);
+$router->post('/api/v1/careers', [ApiCareerController::class, 'store']);
+$router->get('/api/v1/careers/{id}', [ApiCareerController::class, 'show']);
+$router->post('/api/v1/careers/{id}/advance', [ApiCareerController::class, 'advance']);
+$router->post('/api/v1/careers/{id}/events/{eventId}/decide', [ApiCareerController::class, 'decide']);
+$router->post('/api/v1/careers/{id}/rename', [ApiCareerController::class, 'rename']);
+$router->post('/api/v1/careers/{id}/delete', [ApiCareerController::class, 'destroy']);

@@ -13,6 +13,7 @@ final class Application
     private Router $router;
     private Request $request;
     private Database $database;
+    private ?Database $careerDatabase = null;
     private Auth $auth;
 
     /** @var array<string, mixed> */
@@ -42,6 +43,7 @@ final class Application
         $this->config = [
             'app' => require $root . '/config/app.php',
             'database' => require $root . '/config/database.php',
+            'career' => require $root . '/config/career.php',
         ];
         $this->router = new Router();
         $this->request = new Request();
@@ -84,6 +86,18 @@ final class Application
     public function db(): Database
     {
         return $this->database;
+    }
+
+    /** Samostatné připojení ke kariérní DB. Vzniká až při prvním použití. */
+    public function careerDb(): Database
+    {
+        return $this->careerDatabase ??= new Database($this->config['career']);
+    }
+
+    /** @return array<string, mixed> */
+    public function config(string $key): array
+    {
+        return $this->config[$key] ?? [];
     }
 
     public function auth(): Auth
