@@ -123,6 +123,8 @@
   if (decision) {
     $$('[data-choice]', decision).forEach((b) => { b.onclick = () => act('/events/' + decision.dataset.decision + '/decide', { choice: b.dataset.choice }, b); });
   }
+  // „Přihlásit“ v kalendáři = rozhodnutí o právě čekající registraci
+  $$('[data-register]', root).forEach((b) => { b.onclick = () => act('/events/' + b.dataset.register + '/decide', { choice: 'register' }, b); });
   const rename = $('[data-rename]', root);
   if (rename) rename.onsubmit = (e) => { e.preventDefault(); act('/rename', { name: rename.elements.name.value }, $('button', rename)); };
   const remove = $('[data-delete]', root);

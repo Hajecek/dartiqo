@@ -45,7 +45,9 @@ final class CareerController
     {
         $user = $this->pageUser();
         try {
-            $state = CareerEngine::make()->state((int) $user['id'], (string) ($params['id'] ?? ''));
+            $engine = CareerEngine::make();
+            $state = $engine->state((int) $user['id'], (string) ($params['id'] ?? ''));
+            $calendar = $engine->calendar((int) $user['id'], (string) ($params['id'] ?? ''));
         } catch (CareerException $e) {
             app()->abort($e->status === 404 ? 404 : 500, $e->getMessage());
         }
@@ -53,6 +55,7 @@ final class CareerController
             'title' => $state['career']['name'] . ' | Kariéra | Dartiqo',
             'bodyClass' => 'app-body',
             'state' => $state,
+            'calendar' => $calendar,
             'accountPhoto' => $user['avatar_path'] ?? null,
         ], 'layouts.app');
     }

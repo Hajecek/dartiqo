@@ -82,6 +82,12 @@ final class CareerEngine
         return $this->reader->state($this->access->own($userId, $publicId));
     }
 
+    /** @return list<array<string, mixed>> kalendář aktuální sezóny */
+    public function calendar(int $userId, string $publicId): array
+    {
+        return $this->reader->calendar($this->access->own($userId, $publicId));
+    }
+
     /**
      * Průvodce založením kariéry. Opakovaný požadavek se stejným idempotency_key vrátí tutéž kariéru.
      *

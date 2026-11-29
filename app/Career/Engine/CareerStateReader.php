@@ -124,6 +124,45 @@ final class CareerStateReader
     }
 
     /**
+     * Celý kalendář aktuální sezóny se stavem přihlášky hráče uživatele (pro kalendář na dashboardu).
+     *
+     * @param array<string, mixed> $career
+     * @return list<array<string, mixed>>
+     */
+    public function calendar(array $career): array
+    {
+        $careerId = (int) $career['id'];
+        $rows = $this->db->fetchAll(
+            'SELECT t.*, en.status AS entry_status,
+                    r.id AS reg_event_id, r.status AS reg_status, r.game_date AS reg_date
+             FROM career_tournaments t
+             LEFT JOIN career_players p ON p.career_id = t.career_id AND p.is_user = 1
+             LEFT JOIN career_tournament_entries en ON en.career_tournament_id = t.id AND en.career_player_id = p.id
+             LEFT JOIN career_events r ON r.career_id = t.career_id AND r.event_key = CONCAT(\'reg:\', t.id)
+             WHERE t.career_id = ? AND t.season = ?
+             ORDER BY t.start_date, t.id',
+            [$careerId, (int) $career['current_season']]
+        );
+        $today = (string) $career['current_game_date'];
+        $active = $career['active_event_id'] !== null ? (int) $career['active_event_id'] : null;
+
+        return array_map(static fn (array $t): array => self::tournament($t, $today) + [
+            'category' => $t['category'],
+            // registered | declined | withdrawn | null
+            'entry' => $t['entry_status'],
+            // Přihlásit jde jen ve chvíli, kdy registrace právě čeká na rozhodnutí.
+            'registration' => match (true) {
+                $t['reg_event_id'] === null => 'not_eligible',
+                $t['reg_status'] === 'awaiting_user' && (int) $t['reg_event_id'] === $active => 'open',
+                $t['reg_status'] === 'pending' => 'upcoming',
+                default => 'closed',
+            },
+            'registration_event_id' => $t['reg_event_id'] !== null ? (int) $t['reg_event_id'] : null,
+            'registration_date' => $t['reg_date'],
+        ], $rows);
+    }
+
+    /**
      * @param array<string, mixed> $career
      * @return array<string, mixed>
      */
