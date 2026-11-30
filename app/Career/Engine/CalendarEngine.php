@@ -17,8 +17,11 @@ final class CalendarEngine
 {
     private const BATCH = 200;
 
-    public function __construct(private readonly Database $db, private readonly SeasonEngine $seasons)
-    {
+    public function __construct(
+        private readonly Database $db,
+        private readonly SeasonEngine $seasons,
+        private readonly ?CareerWorld $world = null,
+    ) {
     }
 
     /**
@@ -33,9 +36,14 @@ final class CalendarEngine
                 ['choice' => 'register', 'label' => 'Přihlásit se', 'available' => true, 'note' => null],
                 ['choice' => 'decline', 'label' => 'Vynechat turnaj', 'available' => true, 'note' => null],
             ],
+            // Starší uložené hry (fáze 1) mohou mít čekající start turnaje
             'tournament_start' => [
-                ['choice' => 'play', 'label' => 'Odehrát osobně', 'available' => false, 'note' => 'Hraní turnajů přijde ve fázi 2.'],
-                ['choice' => 'simulate', 'label' => 'Simulovat', 'available' => false, 'note' => 'Simulace turnajů přijde ve fázi 2.'],
+                ['choice' => 'withdraw', 'label' => 'Odstoupit', 'available' => true, 'note' => null],
+                ['choice' => 'continue', 'label' => 'Pokračovat v turnaji', 'available' => true, 'note' => null],
+            ],
+            'round' => [
+                ['choice' => 'play', 'label' => 'Odehrát v aplikaci', 'available' => true, 'note' => 'Zápas se hraje v aplikaci Dartiqo, šipku po šipce.'],
+                ['choice' => 'simulate', 'label' => 'Simulovat zápas', 'available' => true, 'note' => null],
                 ['choice' => 'withdraw', 'label' => 'Odstoupit', 'available' => true, 'note' => null],
             ],
             'season_end' => [
@@ -75,24 +83,33 @@ final class CalendarEngine
         }
 
         $settings = $this->settings($careerId);
+        $this->seasons->ensureWorldEvents($careerId, $from);
         $processed = [];
         $stop = null;
+        // Zpracované události se vyřeší, nově vzniklé (kola turnaje) se načtou v dalším průchodu
         while ($stop === null) {
             $events = $this->db->fetchAll(
                 'SELECT * FROM career_events WHERE career_id = ? AND status = \'pending\' AND game_date <= ?
                  ORDER BY game_date, sequence, id LIMIT ' . self::BATCH,
                 [$careerId, $target]
             );
+            if ($events === []) {
+                break;
+            }
             foreach ($events as $event) {
+                $career['current_game_date'] = $event['game_date'];
                 $outcome = $this->process($career, $event, $settings);
-                $processed[] = ['id' => (int) $event['id'], 'date' => $event['game_date'], 'type' => $event['type'], 'title' => $event['title'], 'outcome' => $outcome];
+                if (count($processed) < 300) {
+                    $processed[] = ['id' => (int) $event['id'], 'date' => $event['game_date'], 'type' => $event['type'], 'title' => $event['title'], 'outcome' => $outcome];
+                }
                 if ($outcome === 'awaiting_user') {
                     $stop = $event;
                     break;
                 }
-            }
-            if (count($events) < self::BATCH) {
-                break;
+                // Start turnaje naplánoval kola (i na dnešek): načíst události znovu, ať jde vše chronologicky
+                if ($event['type'] === 'tournament_start') {
+                    continue 2;
+                }
             }
         }
 
@@ -148,20 +165,45 @@ final class CalendarEngine
 
         switch ($event['type']) {
             case 'registration':
+                if ($choice === 'register' && $this->world !== null) {
+                    $t = $this->db->fetch('SELECT * FROM career_tournaments WHERE id = ? AND career_id = ?', [(int) $tournamentId, $careerId]);
+                    $this->world->finance->entryFee($career, $t, $date);
+                }
                 $this->entry($careerId, (int) $tournamentId, $choice === 'register' ? 'registered' : 'declined', $date);
                 break;
             case 'tournament_start':
-                $this->entry($careerId, (int) $tournamentId, 'withdrawn', $date);
+                if ($choice === 'withdraw') {
+                    $this->entry($careerId, (int) $tournamentId, 'withdrawn', $date);
+                }
                 break;
+            case 'round':
+                $roundId = (int) (json_decode((string) $event['payload'], true)['round_id'] ?? 0);
+                if ($choice === 'play') {
+                    // Zápas běží v aplikaci; událost zůstává aktivní, dokud zápas neskončí
+                    $changes = $this->world->matches->begin($career, $roundId, $date) + ['active_event_id' => $eventId, 'active_tournament_id' => $tournamentId];
+                    $result['match'] = $changes['active_match_id'];
+
+                    return ['changes' => $changes, 'result' => $result, 'reason' => 'match_start'];
+                }
+                $this->world->tournaments->resolveUserMatch($career, $roundId, $choice, $date);
+                $changes['active_match_id'] = null;
+                $result['round'] = $roundId;
+
+                return ['changes' => $changes, 'result' => $result, 'reason' => 'decision:round'];
             case 'season_end':
                 $season = (int) $career['current_season'];
                 $next = $season + 1;
+                $nextStart = GameDate::addDays($date, 1);
+                $result['summary'] = $this->world?->closer->close($career, $season, $date);
                 $this->db->query('UPDATE career_seasons SET status = \'completed\' WHERE career_id = ? AND season = ?', [$careerId, $season]);
                 $player = $this->db->fetch('SELECT * FROM career_players WHERE career_id = ? AND is_user = 1', [$careerId]) ?? [];
-                $opened = $this->seasons->openSeason($career, $next, $player, sprintf('%04d-01-01', $next));
+                $opened = $this->seasons->openSeason($career, $next, $player, $nextStart);
+                if ($this->world !== null && $player !== [] && $player['tour_card_until'] !== null && (int) $player['tour_card_until'] >= $next) {
+                    $this->world->finance->membership($career, $next, $nextStart);
+                }
                 $changes['current_season'] = $next;
-                $changes['current_game_date'] = sprintf('%04d-01-01', $next);
-                $changes['last_simulated_game_date'] = $changes['current_game_date'];
+                $changes['current_game_date'] = $nextStart;
+                $changes['last_simulated_game_date'] = $nextStart;
                 $result['new_season'] = $opened;
                 break;
         }
@@ -192,15 +234,27 @@ final class CalendarEngine
 
                 return $this->await($event);
             case 'tournament_start':
-                $registered = $this->db->fetch(
-                    'SELECT 1 FROM career_tournament_entries e JOIN career_players p ON p.id = e.career_player_id
-                     WHERE e.career_id = ? AND e.career_tournament_id = ? AND p.is_user = 1 AND e.status = \'registered\'',
-                    [$careerId, (int) $event['career_tournament_id']]
-                );
-                if ($registered !== null) {
+                if ($this->world === null) {
+                    $this->resolve((int) $event['id'], ['participating' => false], $date);
+
+                    return 'resolved';
+                }
+                $this->world->tournaments->start($career, (int) $event['career_tournament_id'], $date);
+                $this->resolve((int) $event['id'], ['started' => true], $date);
+
+                return 'resolved';
+            case 'round':
+                $roundId = (int) (json_decode((string) $event['payload'], true)['round_id'] ?? 0);
+                $outcome = $this->world?->tournaments->playRound($career, $roundId, $date) ?? 'resolved';
+                if ($outcome === 'awaiting_user') {
                     return $this->await($event);
                 }
-                $this->resolve((int) $event['id'], ['participating' => false], $date);
+                $this->resolve((int) $event['id'], ['round' => 'completed'], $date);
+
+                return 'resolved';
+            case 'month':
+                $this->world?->monthly($career, $date);
+                $this->resolve((int) $event['id'], ['month' => substr($date, 0, 7)], $date);
 
                 return 'resolved';
             case 'season_end':

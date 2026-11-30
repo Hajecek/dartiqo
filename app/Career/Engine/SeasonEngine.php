@@ -26,7 +26,7 @@ final class SeasonEngine
     /**
      * @param array<string, mixed> $career řádek career_saves
      * @param array<string, mixed> $player hráč uživatele (career_players)
-     * @return array{season:int,is_simulated:bool,source:string,tournaments:int,events:int}
+     * @return array{season:int,is_simulated:bool,source:string,tournaments:int,events:int,season_end:string}
      */
     public function openSeason(array $career, int $season, array $player, string $fromDate): array
     {
@@ -35,21 +35,29 @@ final class SeasonEngine
         $simulated = $editions === [];
         $tournaments = $simulated
             ? $this->generatedCalendar($season, (int) $career['simulation_seed'])
-            : array_map(fn (array $e): array => $this->fromEdition($e), $editions);
+            : $this->placeEditions(array_map(fn (array $e): array => $this->fromEdition($e), $editions), $season);
         usort($tournaments, static fn (array $a, array $b): int => [$a['start_date'], $a['name']] <=> [$b['start_date'], $b['name']]);
+        $seasonEnd = sprintf('%04d-12-31', $season);
+        foreach ($tournaments as $t) {
+            $seasonEnd = max($seasonEnd, (string) $t['end_date']);
+        }
 
         $this->db->insert('career_seasons', [
             'career_id' => $careerId,
             'season' => $season,
             'status' => 'active',
-            'start_date' => sprintf('%04d-01-01', $season),
-            'end_date' => sprintf('%04d-12-31', $season),
+            'start_date' => $fromDate,
+            'end_date' => $seasonEnd,
             'is_simulated' => $simulated ? 1 : 0,
             'calendar_source' => $simulated ? 'generated' : 'pdc_reference',
         ]);
 
         $events = 0;
         foreach ($tournaments as $t) {
+            if ($t['start_date'] < $fromDate) {
+                // Turnaj začal před vstupem do sezóny (např. MS přes Nový rok) – ve světě se neodehraje
+                continue;
+            }
             $id = $this->db->insert('career_tournaments', [
                 'career_id' => $careerId,
                 'season' => $season,
@@ -59,6 +67,7 @@ final class SeasonEngine
                 'tier' => $t['tier'],
                 'start_date' => $t['start_date'],
                 'end_date' => $t['end_date'],
+                'date_simulated' => !empty($t['date_simulated']) ? 1 : 0,
                 'registration_deadline' => $t['registration_deadline'],
                 'venue_name' => $t['venue_name'],
                 'city' => $t['city'],
@@ -66,9 +75,14 @@ final class SeasonEngine
                 'is_ranking' => $t['is_ranking'] ? 1 : 0,
                 'entry_requirement' => $t['entry_requirement'],
                 'format' => $t['format'] !== null ? json_encode($t['format']) : null,
+                'prize_fund' => $t['prize_fund'] ?? null,
+                'prize_money' => isset($t['prize_money']) && $t['prize_money'] !== [] ? json_encode($t['prize_money']) : null,
                 'is_simulated' => $simulated ? 1 : 0,
             ]);
-            if ($t['start_date'] < $fromDate || !self::eligible($t, $player, (string) $career['start_level'], $season)) {
+            // Každý turnaj světa se odehraje, i když v něm uživatel není
+            $this->event($careerId, $t['start_date'], 50, 'tournament_start', $id, 'Začíná ' . $t['name'], 'start:' . $id);
+            $events++;
+            if (!self::eligible($t, $player, (string) $career['start_level'], $season)) {
                 continue;
             }
             $registration = max((string) $t['registration_deadline'], $fromDate);
@@ -76,17 +90,38 @@ final class SeasonEngine
                 'deadline' => $t['registration_deadline'],
                 'deadline_simulated' => $t['deadline_simulated'],
             ], true);
-            $this->event($careerId, $t['start_date'], 50, 'tournament_start', $id, 'Začíná ' . $t['name'], 'start:' . $id);
-            $events += 2;
+            $events++;
         }
-        $this->event($careerId, sprintf('%04d-12-31', $season), 900, 'season_end', null, 'Konec sezóny ' . $season, 'season_end:' . $season, [], true);
+        // Měsíční zpracování (sponzoři, exhibice, expirace v žebříčcích)
+        for ($month = GameDate::of(substr($fromDate, 0, 7) . '-01')->modify('+1 month'); $month->format('Y-m-d') <= $seasonEnd; $month = $month->modify('+1 month')) {
+            $this->event($careerId, $month->format('Y-m-d'), 5, 'month', null, 'Nový měsíc', 'month:' . $month->format('Y-m'));
+            $events++;
+        }
+        $this->event($careerId, $seasonEnd, 900, 'season_end', null, 'Konec sezóny ' . $season, 'season_end:' . $season, [], true);
 
-        return ['season' => $season, 'is_simulated' => $simulated, 'source' => $simulated ? 'generated' : 'pdc_reference', 'tournaments' => count($tournaments), 'events' => $events + 1];
+        return ['season' => $season, 'is_simulated' => $simulated, 'source' => $simulated ? 'generated' : 'pdc_reference', 'tournaments' => count($tournaments), 'events' => $events + 1, 'season_end' => $seasonEnd];
     }
 
     /**
-     * Smí se hráč uživatele na turnaj přihlásit? Úroveň začátku kariéry určuje okruh (fáze 3 to nahradí
-     * kvalifikačními pravidly verzovanými podle sezóny).
+     * Starší uložené hry (fáze 1) mají události jen pro turnaje uživatele. Doplní chybějící starty
+     * a měsíční události, aby se svět odehrál. Idempotentní.
+     */
+    public function ensureWorldEvents(int $careerId, string $fromDate): void
+    {
+        $this->db->query(
+            'INSERT IGNORE INTO career_events (career_id, game_date, sequence, type, status, requires_decision, career_tournament_id, title, event_key)
+             SELECT t.career_id, t.start_date, 50, \'tournament_start\', \'pending\', 0, t.id, CONCAT(\'Začíná \', t.name), CONCAT(\'start:\', t.id)
+             FROM career_tournaments t WHERE t.career_id = ? AND t.status = \'scheduled\' AND t.start_date >= ?',
+            [$careerId, $fromDate]
+        );
+        $this->db->query(
+            'UPDATE career_events SET requires_decision = 0 WHERE career_id = ? AND type = \'tournament_start\' AND status = \'pending\'',
+            [$careerId]
+        );
+    }
+
+    /**
+     * Smí se hráč uživatele na turnaj přihlásit? Turnaje na pozvánku se neregistrují (pozvánka podle žebříčku).
      *
      * @param array<string, mixed> $t
      * @param array<string, mixed> $player
@@ -98,24 +133,33 @@ final class SeasonEngine
         return match ($t['entry_requirement']) {
             'invitation' => false,
             'tour_card' => $hasCard,
-            'no_tour_card' => !$hasCard && ($t['tier'] === 'qschool' || $startLevel !== 'amateur'),
-            default => true,
+            'no_tour_card' => !$hasCard && ($t['tier'] === 'qschool' || $startLevel !== 'amateur' || $t['tier'] === 'development'),
+            default => !$hasCard || $t['tier'] === 'regional',
         };
     }
 
     /** @return list<array<string, mixed>> */
     private function referenceEditions(int $season): array
     {
-        return $this->db->fetchAll(
-            'SELECT e.id, e.name, e.start_date, e.end_date, e.field_size, e.format, e.verification_status,
-                    t.category, t.is_ranking, v.name AS venue_name, v.city
+        $rows = $this->db->fetchAll(
+            'SELECT e.id, e.name, e.series, e.edition_no, e.start_date, e.end_date, e.date_status, e.field_size, e.format, e.prize_fund,
+                    e.verification_status, t.category, t.is_ranking, t.name AS tournament_name, v.name AS venue_name, v.city
              FROM pdc_tournament_editions e
              JOIN pdc_tournaments t ON t.id = e.tournament_id
              LEFT JOIN pdc_venues v ON v.id = e.venue_id
              WHERE e.season = ?
-             ORDER BY e.start_date, e.id',
+             ORDER BY e.start_date IS NULL, e.start_date, e.series, e.edition_no, e.id',
             [$season]
         );
+        foreach ($rows as &$r) {
+            $r['prize_money'] = [];
+            foreach ($this->db->fetchAll('SELECT code, prize_amount FROM pdc_tournament_rounds WHERE edition_id = ? AND prize_amount IS NOT NULL ORDER BY round_order', [(int) $r['id']]) as $round) {
+                $r['prize_money'][$round['code']] = (float) $round['prize_amount'];
+            }
+            $r['series_total'] = $r['series'] !== null ? (int) ($this->db->fetch('SELECT COUNT(*) AS n FROM pdc_tournament_editions WHERE season = ? AND series = ?', [$season, $r['series']])['n'] ?? 1) : 1;
+        }
+
+        return $rows;
     }
 
     /**
@@ -124,18 +168,21 @@ final class SeasonEngine
      */
     private function fromEdition(array $e): array
     {
-        $tier = self::tierFor((string) $e['category']);
+        $tier = self::tierFor((string) $e['category'], (string) $e['name']);
         $format = $e['format'] !== null ? json_decode((string) $e['format'], true) : null;
 
         return [
             'pdc_edition_id' => (int) $e['id'],
             'name' => $e['name'],
             'category' => $e['category'],
+            'series' => $e['series'],
+            'sequence' => (int) $e['edition_no'],
+            'series_total' => (int) $e['series_total'],
             'tier' => $tier,
             'start_date' => $e['start_date'],
             'end_date' => $e['end_date'],
-            // Oficiální uzávěrky zatím importér nenese – simulační pravidlo, v události je to označené.
-            'registration_deadline' => GameDate::addDays((string) $e['start_date'], -self::SIMULATED_REGISTRATION_DAYS),
+            'date_simulated' => $e['start_date'] === null,
+            'registration_deadline' => $e['start_date'] !== null ? GameDate::addDays((string) $e['start_date'], -self::SIMULATED_REGISTRATION_DAYS) : null,
             'deadline_simulated' => true,
             'venue_name' => $e['venue_name'],
             'city' => $e['city'],
@@ -143,20 +190,108 @@ final class SeasonEngine
             'is_ranking' => (bool) $e['is_ranking'],
             'entry_requirement' => self::requirementFor($tier),
             'format' => $format,
+            'prize_fund' => $e['prize_fund'] !== null ? (float) $e['prize_fund'] : null,
+            'prize_money' => $e['prize_money'],
         ];
     }
 
-    public static function tierFor(string $category): string
+    /**
+     * Turnajům bez ověřeného data přidělí typický termín v sezóně (simulované datum, v UI označené)
+     * tak, aby se nepřekrývaly s turnaji, které datum mají.
+     *
+     * @param list<array<string, mixed>> $tournaments
+     * @return list<array<string, mixed>>
+     */
+    private function placeEditions(array $tournaments, int $season): array
     {
-        $c = strtolower($category);
+        $blocked = [];
+        foreach ($tournaments as $t) {
+            if ($t['start_date'] !== null && in_array($t['tier'], ['major', 'european'], true)) {
+                $blocked[] = [$t['start_date'], $t['end_date']];
+            }
+        }
+        $collides = static function (string $start, string $end) use (&$blocked): bool {
+            foreach ($blocked as [$a, $b]) {
+                if ($start <= $b && $end >= $a) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+        foreach ($tournaments as &$t) {
+            if ($t['start_date'] !== null) {
+                continue;
+            }
+            [$start, $days] = $this->typicalSlot($t, $season);
+            $end = GameDate::addDays($start, $days - 1);
+            for ($tries = 0; $tries < 8 && $collides($start, $end) && in_array($t['tier'], ['major', 'european', 'protour'], true); $tries++) {
+                $start = GameDate::addDays($start, 7);
+                $end = GameDate::addDays($start, $days - 1);
+            }
+            if (in_array($t['tier'], ['major', 'european'], true)) {
+                $blocked[] = [$start, $end];
+            }
+            $t['start_date'] = $start;
+            $t['end_date'] = $end;
+            $t['registration_deadline'] = GameDate::addDays($start, -self::SIMULATED_REGISTRATION_DAYS);
+        }
+
+        return $tournaments;
+    }
+
+    /** @return array{0:string,1:int} [začátek, počet dní] – typický termín podle názvu a série */
+    private function typicalSlot(array $t, int $season): array
+    {
+        $name = strtolower((string) $t['name'] . ' ' . (string) $t['category']);
+        $seq = max(1, (int) ($t['sequence'] ?? 1));
+        $total = max($seq, (int) ($t['series_total'] ?? 1));
+        $spread = static function (int $firstMonth, int $lastMonth, int $weekday, int $days) use ($season, $seq, $total): array {
+            $from = GameDate::of(sprintf('%04d-%02d-01', $season, $firstMonth));
+            $to = GameDate::of(sprintf('%04d-%02d-28', $season, $lastMonth));
+            $span = max(1, (int) $from->diff($to)->format('%a'));
+            $day = $from->modify('+' . (int) round(($seq - 1) / max(1, $total - 1) * $span) . ' days');
+            $offset = ($weekday - (int) $day->format('N') + 7) % 7;
+
+            return [$day->modify('+' . $offset . ' days')->format('Y-m-d'), $days];
+        };
 
         return match (true) {
-            str_contains($c, 'q-school') || str_contains($c, 'qschool') || str_contains($c, 'qualifying') => 'qschool',
+            str_contains($name, 'q-school') || str_contains($name, 'q_school') || str_contains($name, 'qualifying school') => [self::nth($season, 1, 1, 2), 4],
+            str_contains($name, 'masters') => [self::nth($season, 1, 3, 4), 5],
+            str_contains($name, 'uk open') => [self::nth($season, 3, 5, 1), 3],
+            str_contains($name, 'premier league') => [self::nth($season, 5, 4, 4), 1],
+            str_contains($name, 'world cup') => [self::nth($season, 6, 4, 2), 4],
+            str_contains($name, 'matchplay') => [self::nth($season, 7, 6, 3), 9],
+            str_contains($name, 'grand prix') => [self::nth($season, 10, 1, 1), 7],
+            str_contains($name, 'european championship') => [self::nth($season, 10, 4, 4), 4],
+            str_contains($name, 'grand slam') => [self::nth($season, 11, 6, 2), 9],
+            str_contains($name, 'players championship finals') || str_contains($name, 'players championship final') => [self::nth($season, 11, 5, 4), 3],
+            str_contains($name, 'world series') => $spread(5, 10, 5, 2),
+            $t['tier'] === 'protour' => $spread(2, 11, 1, 1),
+            $t['tier'] === 'european' => $spread(3, 10, 5, 3),
+            $t['tier'] === 'challenge' => $spread(3, 11, 6, 1),
+            $t['tier'] === 'development' => $spread(3, 11, 6, 1),
+            $t['tier'] === 'womens' => $spread(3, 11, 6, 1),
+            $t['tier'] === 'qschool' => [self::nth($season, 1, 1, 2), 4],
+            default => $spread(3, 11, 6, 1),
+        };
+    }
+
+    public static function tierFor(string $category, string $name = ''): string
+    {
+        $c = strtolower($category . ' ' . $name);
+
+        return match (true) {
+            str_contains($c, 'q-school') || str_contains($c, 'q_school') || str_contains($c, 'qschool') || str_contains($c, 'qualifying') => 'qschool',
             str_contains($c, 'challenge') => 'challenge',
             str_contains($c, 'development') => 'development',
-            str_contains($c, 'players') || str_contains($c, 'protour') || str_contains($c, 'pro-tour') => 'protour',
+            str_contains($c, 'women') => 'womens',
+            str_contains($c, 'players championship final') => 'major',
+            str_contains($c, 'players') || str_contains($c, 'protour') || str_contains($c, 'pro-tour') || str_contains($c, 'pro_tour') => 'protour',
+            str_contains($c, 'european tour') || str_contains($c, 'european_tour') => 'european',
+            str_contains($c, 'major') || str_contains($c, 'world') || str_contains($c, 'premier') || str_contains($c, 'invitation') || str_contains($c, 'non_ranked') || str_contains($c, 'masters') => 'major',
             str_contains($c, 'european') => 'european',
-            str_contains($c, 'major') || str_contains($c, 'world') => 'major',
             str_contains($c, 'regional') || str_contains($c, 'affiliate') || str_contains($c, 'amateur') => 'regional',
             default => 'other',
         };
@@ -165,7 +300,7 @@ final class SeasonEngine
     public static function requirementFor(string $tier): string
     {
         return match ($tier) {
-            'qschool', 'challenge', 'development' => 'no_tour_card',
+            'qschool', 'challenge', 'development', 'womens' => 'no_tour_card',
             'protour', 'european' => 'tour_card',
             'major' => 'invitation',
             default => 'open',
@@ -198,6 +333,9 @@ final class SeasonEngine
                 'is_ranking' => $ranking,
                 'entry_requirement' => self::requirementFor($tier),
                 'format' => ['play' => 'legs', 'in' => 'straight', 'out' => 'double', 'simulated' => true],
+                'prize_fund' => null,
+                'prize_money' => [],
+                'date_simulated' => true,
             ];
         };
 

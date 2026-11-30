@@ -11,7 +11,7 @@ require_once __DIR__ . '/_helpers.php';
 </div>
 <div class="flex flex-wrap gap-2">
 <?php if ($isAdmin): ?><a class="btn-ghost" href="<?= e(url('/app/admin/career')) ?>"><?= dartiqo_i('gear') ?>Správa kariéry</a><?php endif; ?>
-<a class="btn-primary" href="<?= e(url('/app/career/new')) ?>"><?= dartiqo_i('trophy') ?>Nová kariéra</a>
+<span class="pill"><?= dartiqo_i('trophy', 'text-accent') ?><span>Novou kariéru založíš v aplikaci Dartiqo</span></span>
 </div>
 </header>
 
@@ -19,8 +19,7 @@ require_once __DIR__ . '/_helpers.php';
 <section class="panel flex flex-col items-start gap-4 p-8! sm:p-10!">
 <span class="grid size-14 place-items-center rounded-2xl bg-accent text-black"><?= dartiqo_i('trophy', 'size-7') ?></span>
 <h2 class="text-xl">Zatím nemáš žádnou kariéru</h2>
-<p class="max-w-lg text-sm text-zinc-400">Vytvoř hráče, vyber, odkud začínáš, a nastav jeho schopnosti, třeba podle svých skutečných zápasů v Dartiqo. Kariéru můžeš kdykoli opustit a vrátit se přesně tam, kde jsi skončil.</p>
-<a class="btn-primary mt-2" href="<?= e(url('/app/career/new')) ?>">Vytvořit první kariéru</a>
+<p class="max-w-lg text-sm text-zinc-400">Kariéru založíš v aplikaci Dartiqo v sekci Kariéra: vytvoříš hráče, vybereš, odkud začínáš, a nastavíš schopnosti, třeba podle svých skutečných zápasů. Tady na webu ji pak uvidíš celou a můžeš v ní pokračovat.</p>
 </section>
 <?php else: ?>
 <section aria-label="Uložené kariéry">

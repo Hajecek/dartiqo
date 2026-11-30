@@ -99,7 +99,80 @@ $t = $diagnostics['totals'];
 <li class="flex justify-between gap-3"><code><?= e($m['name']) ?></code><span class="text-xs text-zinc-500"><?= e($m['applied_at']) ?></span></li>
 <?php endforeach; ?>
 </ul>
-<p class="mt-4 text-xs text-zinc-500">Simulační engine ve fázi 1 běží jen synchronně na požadavek hráče, bez úloh na pozadí.</p>
+<p class="mt-4 text-xs text-zinc-500">Simulace běží synchronně na požadavek hráče (posun času, rozhodnutí), bez úloh na pozadí; herní čas se sám nikdy neposouvá.</p>
+</div>
+</section>
+<section class="panel mt-4" id="rules" aria-labelledby="rules-title">
+<h2 class="text-lg" id="rules-title">Pravidla kariérního postupu</h2>
+<p class="mt-1 text-sm text-zinc-400">Verzovaná podle sezóny (prázdná sezóna = výchozí). Hodnota je JSON. Platí pro nově zakládané kariéry a další zpracování.</p>
+<div class="mt-4 grid gap-2">
+<?php foreach ($rules as $r): ?>
+<form class="tile grid items-end gap-2 p-3 sm:grid-cols-[12rem_4rem_minmax(0,1fr)_8rem_auto]" method="post" action="<?= e(url('/app/admin/career/rule/' . $r['id'])) ?>">
+<input type="hidden" name="_csrf" value="<?= e(auth()->csrfToken()) ?>"><input type="hidden" name="_back" value="#rules">
+<span class="text-sm"><code><?= e($r['rule_key']) ?></code><small class="block text-xs text-zinc-500"><?= e((string) $r['notes']) ?></small></span>
+<span class="text-xs text-zinc-500"><?= $r['season'] !== null ? (int) $r['season'] : 'vše' ?></span>
+<label class="m-0!"><span class="sr-only">Hodnota</span><input name="value" value="<?= e((string) $r['value']) ?>"></label>
+<label class="m-0!"><span class="sr-only">Stav</span><select name="verification_status"><?php foreach (['verified', 'unverified', 'incomplete', 'simulated'] as $v): ?><option<?= $r['verification_status'] === $v ? ' selected' : '' ?>><?= $v ?></option><?php endforeach; ?></select></label>
+<input type="hidden" name="notes" value="<?= e((string) $r['notes']) ?>">
+<button class="btn-ghost h-10!" type="submit">Uložit</button>
+</form>
+<?php endforeach; ?>
+</div>
+<h3 class="mt-6 text-sm font-semibold">Žebříčky</h3>
+<div class="mt-2 grid gap-2">
+<?php foreach ($rankingRules as $r): ?>
+<form class="tile grid items-end gap-2 p-3 sm:grid-cols-[14rem_9rem_4rem_minmax(0,1fr)_7rem_auto]" method="post" action="<?= e(url('/app/admin/career/ranking/' . $r['ranking_system'])) ?>">
+<input type="hidden" name="_csrf" value="<?= e(auth()->csrfToken()) ?>"><input type="hidden" name="_back" value="#rules">
+<span class="text-sm"><?= e($r['name']) ?><small class="block text-xs text-zinc-500"><?= e($r['verification_status']) ?></small></span>
+<select name="window_type" aria-label="Okno"><option value="rolling_years"<?= $r['window_type'] === 'rolling_years' ? ' selected' : '' ?>>klouzavé roky</option><option value="season"<?= $r['window_type'] === 'season' ? ' selected' : '' ?>>sezóna</option></select>
+<input name="window_years" type="number" min="1" max="5" value="<?= e((string) ($r['window_years'] ?? '')) ?>" aria-label="Počet let">
+<input name="tiers" value="<?= e((string) $r['tiers']) ?>" aria-label="Úrovně turnajů">
+<label class="m-0! flex items-center gap-2 text-xs"><input type="checkbox" name="ranking_only" value="1"<?= $r['ranking_only'] ? ' checked' : '' ?>>jen ranking</label>
+<button class="btn-ghost h-10!" type="submit">Uložit</button>
+</form>
+<?php endforeach; ?>
+</div>
+</section>
+
+<section class="panel mt-4" id="editions" aria-labelledby="editions-title">
+<div class="flex flex-wrap items-end justify-between gap-3">
+<div><h2 class="text-lg" id="editions-title">Turnaje a prize money</h2><p class="mt-1 text-sm text-zinc-400">Edice sezóny <?= (int) $editionSeason ?>. Prázdná data = hra turnaj umístí na typický termín (označený).</p></div>
+<form method="get" action="<?= e(url('/app/admin/career')) ?>" class="flex gap-2"><input name="season" type="number" value="<?= (int) $editionSeason ?>" class="w-28" aria-label="Sezóna"><button class="btn-ghost" type="submit">Zobrazit</button></form>
+</div>
+<?php if ($editions === []): ?><p class="mt-4 text-sm text-zinc-400">Pro tuto sezónu nejsou importované žádné edice.</p><?php endif; ?>
+<div class="mt-4 grid gap-2">
+<?php foreach ($editions as $ed): ?>
+<form class="tile grid items-end gap-2 p-3 lg:grid-cols-[minmax(0,1fr)_9rem_9rem_8rem_6rem_8rem_auto]" method="post" action="<?= e(url('/app/admin/career/edition/' . $ed['id'])) ?>">
+<input type="hidden" name="_csrf" value="<?= e(auth()->csrfToken()) ?>"><input type="hidden" name="_back" value="?season=<?= (int) $editionSeason ?>#editions">
+<span class="min-w-0 text-sm"><strong class="block truncate"><?= e($ed['name']) ?></strong><small class="text-xs text-zinc-500"><?= e($ed['category']) ?>, datum: <?= e((string) ($ed['date_status'] ?? '–')) ?></small></span>
+<input name="start_date" type="date" value="<?= e((string) $ed['start_date']) ?>" aria-label="Začátek">
+<input name="end_date" type="date" value="<?= e((string) $ed['end_date']) ?>" aria-label="Konec">
+<input name="prize_fund" type="number" step="1" value="<?= e((string) ($ed['prize_fund'] ?? '')) ?>" placeholder="prize fund" aria-label="Prize fund">
+<input name="field_size" type="number" value="<?= e((string) ($ed['field_size'] ?? '')) ?>" placeholder="pole" aria-label="Velikost pole">
+<select name="verification_status" aria-label="Ověření"><?php foreach (['verified', 'unverified', 'incomplete'] as $v): ?><option<?= $ed['verification_status'] === $v ? ' selected' : '' ?>><?= $v ?></option><?php endforeach; ?></select>
+<button class="btn-ghost h-10!" type="submit">Uložit</button>
+</form>
+<?php endforeach; ?>
+</div>
+</section>
+
+<section class="panel mt-4" id="players" aria-labelledby="players-title">
+<div class="flex flex-wrap items-end justify-between gap-3">
+<div><h2 class="text-lg" id="players-title">Hráči (referenční data)</h2><p class="mt-1 text-sm text-zinc-400">Prvních 40 výsledků hledání.</p></div>
+<form method="get" action="<?= e(url('/app/admin/career')) ?>" class="flex gap-2"><input name="player" value="<?= e($playerSearch) ?>" placeholder="Jméno hráče" aria-label="Hledat hráče"><button class="btn-ghost" type="submit">Hledat</button></form>
+</div>
+<div class="mt-4 grid gap-2">
+<?php foreach ($players as $pl): ?>
+<form class="tile grid items-end gap-2 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem_9rem_7rem_auto]" method="post" action="<?= e(url('/app/admin/career/player/' . $pl['id'])) ?>">
+<input type="hidden" name="_csrf" value="<?= e(auth()->csrfToken()) ?>"><input type="hidden" name="_back" value="?player=<?= e(rawurlencode($playerSearch)) ?>#players">
+<input name="first_name" value="<?= e($pl['first_name']) ?>" aria-label="Jméno">
+<input name="last_name" value="<?= e($pl['last_name']) ?>" aria-label="Příjmení">
+<input name="country_code" value="<?= e((string) $pl['country_code']) ?>" maxlength="3" aria-label="Země">
+<input name="birth_date" type="date" value="<?= e((string) $pl['birth_date']) ?>" aria-label="Datum narození">
+<select name="hand" aria-label="Ruka"><option value="">–</option><option value="right"<?= $pl['hand'] === 'right' ? ' selected' : '' ?>>pravák</option><option value="left"<?= $pl['hand'] === 'left' ? ' selected' : '' ?>>levák</option></select>
+<button class="btn-ghost h-10!" type="submit">Uložit</button>
+</form>
+<?php endforeach; ?>
 </div>
 </section>
 </main>

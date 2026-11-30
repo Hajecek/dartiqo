@@ -123,6 +123,15 @@
   if (decision) {
     $$('[data-choice]', decision).forEach((b) => { b.onclick = () => act('/events/' + decision.dataset.decision + '/decide', { choice: b.dataset.choice }, b); });
   }
+  // Trénink a další formuláře: data-action-form="/cesta" pošle pole formuláře
+  $$('[data-action-form]', root).forEach((f) => {
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      act(f.dataset.actionForm, Object.fromEntries(new FormData(f)), $('button[type="submit"]', f));
+    };
+  });
+  $$('[data-equipment]', root).forEach((b) => { b.onclick = () => act('/equipment', { item: b.dataset.equipment }, b); });
+  $$('[data-sponsor]', root).forEach((b) => { b.onclick = () => act('/sponsors/' + b.dataset.sponsor, { choice: b.dataset.choiceValue }, b); });
   // „Přihlásit“ v kalendáři = rozhodnutí o právě čekající registraci
   $$('[data-register]', root).forEach((b) => { b.onclick = () => act('/events/' + b.dataset.register + '/decide', { choice: 'register' }, b); });
   const rename = $('[data-rename]', root);

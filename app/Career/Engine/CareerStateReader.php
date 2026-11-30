@@ -119,6 +119,10 @@ final class CareerStateReader
             'next_tournament' => $nextTournament === null ? null : self::tournament($nextTournament, $date),
             'registrations' => array_map(static fn (array $t): array => self::tournament($t, $date), $registrations),
             'world' => ['players' => $worldPlayers],
+            'finance' => ['balance' => (float) ($career['balance'] ?? 0), 'career_earnings' => (float) ($career['career_earnings'] ?? 0)],
+            'rankings' => $this->userRankings($careerId),
+            'active_match_id' => $career['active_match_id'] !== null ? (int) $career['active_match_id'] : null,
+            'offers' => (int) ($this->db->fetch('SELECT COUNT(*) AS n FROM career_sponsors WHERE career_id = ? AND status = \'offered\'', [$careerId])['n'] ?? 0),
             'reference_snapshot' => json_decode((string) ($career['reference_snapshot'] ?? 'null'), true),
         ];
     }
@@ -159,7 +163,24 @@ final class CareerStateReader
             },
             'registration_event_id' => $t['reg_event_id'] !== null ? (int) $t['reg_event_id'] : null,
             'registration_date' => $t['reg_date'],
+            'date_simulated' => (bool) ($t['date_simulated'] ?? false),
+            'status' => $t['status'],
         ], $rows);
+    }
+
+    /** @return array<string, array{position:int, previous_position:?int, amount:float}> */
+    private function userRankings(int $careerId): array
+    {
+        $out = [];
+        foreach ($this->db->fetchAll(
+            'SELECT r.ranking_system, r.position, r.previous_position, r.amount FROM career_rankings r JOIN career_players p ON p.id = r.career_player_id
+             WHERE r.career_id = ? AND p.is_user = 1',
+            [$careerId]
+        ) as $r) {
+            $out[$r['ranking_system']] = ['position' => (int) $r['position'], 'previous_position' => $r['previous_position'] !== null ? (int) $r['previous_position'] : null, 'amount' => (float) $r['amount']];
+        }
+
+        return $out;
     }
 
     /**
@@ -198,8 +219,42 @@ final class CareerStateReader
             $tournament = $row !== null ? self::tournament($row, (string) $event['game_date']) : null;
         }
 
+        $match = null;
+        if ($event['type'] === 'round') {
+            $roundId = (int) (json_decode((string) $event['payload'], true)['round_id'] ?? 0);
+            $m = $this->db->fetch(
+                'SELECT m.*, r.name AS round_name, r.legs_to_win, r.sets_to_win FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id
+                 WHERE m.round_id = ? AND m.career_id = ? AND m.is_user = 1',
+                [$roundId, $careerId]
+            );
+            if ($m !== null) {
+                $user = $this->db->fetch('SELECT id FROM career_players WHERE career_id = ? AND is_user = 1', [$careerId]);
+                $oppId = (int) $m['player1_id'] === (int) $user['id'] ? (int) $m['player2_id'] : (int) $m['player1_id'];
+                $opp = $this->db->fetch(
+                    'SELECT p.id, p.first_name, p.last_name, p.country_code, p.origin, a.three_dart_average, a.checkout_pct, a.form, r.position AS oom
+                     FROM career_players p JOIN career_player_attributes a ON a.career_player_id = p.id
+                     LEFT JOIN career_rankings r ON r.career_player_id = p.id AND r.career_id = p.career_id AND r.ranking_system = \'pdc_order_of_merit\'
+                     WHERE p.id = ?',
+                    [$oppId]
+                );
+                $match = [
+                    'id' => (int) $m['id'],
+                    'status' => $m['status'],
+                    'round' => $m['round_name'],
+                    'legs_to_win' => (int) $m['legs_to_win'],
+                    'sets_to_win' => (int) $m['sets_to_win'],
+                    'opponent' => $opp === null ? null : [
+                        'id' => (int) $opp['id'], 'name' => trim($opp['first_name'] . ' ' . $opp['last_name']), 'country' => $opp['country_code'],
+                        'origin' => $opp['origin'], 'average' => round((float) $opp['three_dart_average'], 1), 'checkout_pct' => round((float) $opp['checkout_pct'], 1),
+                        'form' => (int) $opp['form'], 'oom' => $opp['oom'] !== null ? (int) $opp['oom'] : null,
+                    ],
+                ];
+            }
+        }
+
         return [
             'event_id' => (int) $event['id'],
+            'match' => $match,
             'type' => $event['type'],
             'title' => $event['title'],
             'date' => $event['game_date'],

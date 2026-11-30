@@ -35,7 +35,7 @@ if (!function_exists('career_date')) {
             'type' => ['realistic' => 'Realistická', 'sandbox' => 'Volná (sandbox)'],
             'ability' => ['dartiqo_stats' => 'Moje statistiky z Dartiqo', 'beginner' => 'Začínající hráč', 'advanced' => 'Pokročilý hráč', 'professional' => 'Profesionál', 'custom' => 'Vlastní nastavení'],
             'tier' => ['amateur' => 'Amatérský', 'regional' => 'Regionální', 'qschool' => 'Q-School', 'development' => 'Development Tour', 'challenge' => 'Challenge Tour', 'protour' => 'ProTour', 'european' => 'European Tour', 'major' => 'Major', 'other' => 'Ostatní'],
-            'event' => ['registration' => 'Registrace', 'tournament_start' => 'Start turnaje', 'season_end' => 'Konec sezóny'],
+            'event' => ['registration' => 'Registrace', 'tournament_start' => 'Start turnaje', 'round' => 'Zápas v turnaji', 'season_end' => 'Konec sezóny', 'month' => 'Nový měsíc'],
             'status' => ['idle' => 'Připraveno', 'awaiting_decision' => 'Čeká na tvoje rozhodnutí', 'in_match' => 'Rozehraný zápas', 'simulating' => 'Probíhá simulace'],
             'requirement' => ['open' => 'Otevřený pro všechny', 'tour_card' => 'Jen s Tour Card', 'no_tour_card' => 'Jen bez Tour Card', 'invitation' => 'Na pozvánku'],
         ];

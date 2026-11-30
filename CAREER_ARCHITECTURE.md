@@ -1,7 +1,7 @@
 # Dartiqo Career – architektura
 
 Kariérní režim profesionálního šipkaře. Modul uvnitř existujícího Dartiqo, ne samostatná aplikace.
-Tento dokument zachycuje stav po **fázi 1 (Foundation)** a rozhodnutí, na kterých stojí další fáze.
+Tento dokument zachycuje stav po **fázích 1–4** (Foundation, Playable Career, Professional World, Career Immersion) a rozhodnutí, na kterých stojí.
 Plán fází je v [CAREER_ROADMAP.md](CAREER_ROADMAP.md).
 
 ## 1. Výchozí stav projektu (analýza)
@@ -68,7 +68,13 @@ Fáze 1 vytváří jen tabulky, které skutečně používá. Další přibudou 
 | `pdc_tournament_formats` | JSON `format` na edici + formát na kole | formáty se liší po kolech, JSON je verzovaný s edicí |
 | `career_calendar` + `career_events` | jedna tabulka `career_events` | jedna časová osa, kterou `CalendarEngine` zpracovává v pořadí |
 | `career_simulation_jobs` | ve fázi 1 nahrazeno `career_operations` (idempotentní operace) | fáze 1 nemá dlouhé simulace; job tabulka přijde s fází 2 |
-| ostatní (`career_matches*`, `career_rankings*`, finance, sponzoři, …) | odloženo do fází 2–4 | prázdné tabulky bez kódu by jen zastarávaly |
+| `career_match_sets` / `career_match_legs` / `career_match_statistics` | sloupce a JSON `summary` v `career_matches` | simulovaných zápasů jsou za sezónu tisíce; souhrn na řádku je rychlý a stačí |
+| `career_match_visits` | `career_match_darts` (každá šipka, idempotentní přes `dart_id`) | aplikace hraje šipku po šipce (stejně jako online X01); návštěvy jdou ze šipek přehráním |
+| `career_tour_cards`, `career_qualifications` | `career_players.tour_card_until` + `tour_card_route`, pravidla v `pdc_rules` | karta je vlastnost hráče v daném světě; historie je v trofejích a shrnutí sezón |
+| `pdc_tour_card_rules`, `pdc_qualification_*`, `pdc_entry_fees` | jedna tabulka `pdc_rules` (klíč, sezóna, JSON hodnota, stav ověření) | pravidla verzovaná sezónou bez desítky malých tabulek |
+| `career_player_form`, `career_player_development` | sloupce `form`, `fatigue`, `last_played_on` v atributech; vývoj při uzavření sezóny | forma je aktuální stav, ne historie |
+| `career_history`, `career_records` | `career_season_summaries` + dotazy nad zápasy | rekordy a rivalita se počítají ze zápasů |
+| `career_notifications`, `career_simulation_jobs`, `career_contracts` | zprávy = `career_news`; simulace běží synchronně po dnech (max 400 dní na požadavek); smlouvy = `career_sponsors` | žádná úloha na pozadí nesmí posouvat čas (ADR-4) |
 
 ## 3. Datový model (fáze 1)
 
@@ -102,9 +108,14 @@ Všechny `career_*` tabulky mají `career_id` s FK na `career_saves(id) ON DELET
 | `CareerAccess` | vlastnictví kariéry | 1 |
 | `CareerMigrator`, `CareerDiagnostics` | migrace, kontrola integrity | 1 |
 | `DeterministicRandom` | reprodukovatelná náhoda ze seedu | 1 |
-| `MatchEngine`, `TournamentEngine`, `DrawEngine`, `RankingEngine`, `SimulationEngine` | zápasy, pavouk, žebříčky, simulace světa | 2 |
-| `QualificationEngine`, `TourCardEngine` | Q‑School, Tour Card, kvalifikace | 3 |
-| `FinanceEngine`, `TrainingEngine`, `FormEngine`, `PlayerDevelopmentEngine`, `NewsEngine` | ekonomika a immersion | 4 |
+| `MatchSimulator` (SimulationEngine) | simulace zápasu leg po legu: šipky na leg z průměru a konzistence, double podle checkout %, výhoda začínajícího, tlak v rozhodujícím legu; kalibrováno tak, že simulovaný průměr ≈ atribut | 2 |
+| `DartAI` | AI soupeř pro zápas v aplikaci: šipka po šipce na terč, cíl podle checkout cest, zásah podle atributů | 2 |
+| `MatchEngine` | zápas v aplikaci nad serverovým X01 enginem Dartiqo (`OnlineX01`): autosave každé šipky, idempotence, undo, obnova přehráním | 2 |
+| `TournamentEngine` (+ DrawEngine, QualificationEngine) | pole podle okruhu a žebříčků, nasazení, volné postupy, kola rozložená do dní, prize money, Q‑School karty | 2–3 |
+| `RankingEngine` | Order of Merit z transakcí podle pravidel a herního data, výchozí stav ze skutečného žebříčku | 2 |
+| `SeasonCloser` (+ TourCardEngine, PlayerDevelopmentEngine) | konec sezóny: karty (top 64, Challenge/Development), vývoj a stárnutí, konce kariér, talenti, shrnutí | 3–4 |
+| `FinanceEngine`, `CareerChronicle` (NewsEngine), `CareerWorld` | finance a sponzoři, zprávy a trofeje, měsíční zpracování | 4 |
+| `CareerQueries` | čtení pro obrazovky (žebříčky, hráči, H2H, pavouk, finance, historie) | 2–4 |
 
 ## 5. API
 
@@ -119,9 +130,25 @@ Web (session + CSRF, JSON) pod `/app/career/*`, mobil (Bearer) pod `/api/v1/care
 | POST | `/app/career/{id}/events/{eventId}/decide` | `/api/v1/careers/{id}/events/{eventId}/decide` | rozhodnutí `{choice}` |
 | POST | `/app/career/{id}/rename` | `/api/v1/careers/{id}/rename` | přejmenování |
 | POST | `/app/career/{id}/delete` | `/api/v1/careers/{id}/delete` | smazání (soft delete) |
-| GET | `/app/admin/career` | – | Career Administration (jen admin) |
+| GET | `/app/career/{id}/{rankings,players,finance,training,career}` | `/api/v1/careers/{id}/{rankings,players,calendar,finance,news,achievements,history}` | podstránky / čtecí pohledy |
+| GET | `/app/career/{id}/players/{pid}`, `/tournaments/{tid}` | totéž pod `/api/v1/careers/{id}/…` | profil s H2H, turnaj s pavoukem |
+| GET | – | `/api/v1/careers/{id}/matches/{mid}` | stav zápasu v aplikaci |
+| POST | – | `/api/v1/careers/{id}/matches/{mid}/darts` | šipka `{seq, dartId, dart:{segment, multiplier}}` (idempotentní) |
+| POST | – | `/api/v1/careers/{id}/matches/{mid}/undo` | vrácení šipky z vlastní rozehrané návštěvy |
+| POST | `/app/career/{id}/training`, `/equipment`, `/sponsors/{sid}` | totéž pod `/api/v1/careers/{id}/…` | trénink (1× za herní den), vybavení, sponzor |
+| GET/POST | `/app/admin/career` (+ `/import`, `/rule/{id}`, `/ranking/{code}`, `/edition/{id}`, `/player/{id}`) | – | Career Administration (jen admin) |
+
+Zakládání kariéry je jen v aplikaci (`POST /api/v1/careers`); web kariéry zobrazuje a hraje v nich (posun času, rozhodnutí, simulace).
 
 Mutace přijímají `expected_version` (volitelné) a hlavičku `Idempotency-Key` (nebo pole `idempotency_key`). Odpověď vždy obsahuje aktuální `state_version`.
+
+## 5a. Data a simulační hodnoty
+
+- **Skutečná data (zdroj u každého řádku):** držitelé PDC Tour Card 2026 a PDC Order of Merit k 22. 11. 2026, obojí z Wikipedie (`database/career/data/*.json`, stav `unverified`). Konec platnosti karty je odvozený z dvouletého pravidla (`incomplete`).
+- **Bez veřejných statistik:** DartsOrakel a DartsDatabase automatické stahování blokují. Průměr a checkout hráčů PDC jsou proto odhadnuté z pozice v Order of Merit (`source = pdc_ranking_estimate`, u hráče uvedeno). Až budou statistiky, importují se sekcí `player_statistics` a nové kariéry je použijí.
+- **Katalog turnajů od uživatele** (`schema_version` 1.x) převádí `PdcCatalogAdapter`; turnaje bez ověřeného data dostanou typický termín (`date_simulated`), neznámé prize money zůstává null a hra pak použije simulovanou tabulku (`prize_simulated`).
+- **Simulační hodnoty (označené v UI):** prize money turnajů bez dat, startovné, cesty, členský poplatek, počáteční zůstatek, sponzoři, ceny tréninku a vybavení, výchozí formáty kol, minimum karet z Q‑School, fiktivní hráči (amatéři a talenti).
+- **Žebříčky:** výchozí PDC OoM se při založení kariéry rozloží na dvě poloviny s expirací za 1 a 2 roky (rozpis po turnajích není k dispozici). Pak už jen herní transakce.
 
 ## 6. Bezpečnost
 
@@ -150,4 +177,11 @@ Pozor při lokálním `php -S`: stránky aplikace drží otevřené SSE streamy 
 
 MariaDB dělá u DDL implicitní commit, migrace proto nejsou atomické; selhaná migrace se nezapíše do `career_schema_migrations` a po opravě se spustí znovu (piš je tak, aby to šlo).
 
+```bash
+# referenční data hráčů (Wikipedia 2026) – v tomto pořadí
+php scripts/career-import.php database/career/data/pdc-2026-tour-cards.json database/career/data/pdc-2026-order-of-merit.json
+```
+
 Zálohy: `mysqldump dartiqo_carreer` zvlášť od `dartiqo`; obnova jedné DB neovlivní druhou.
+
+Vývoj aplikace proti lokálnímu serveru s kariérou: debug build přijímá proměnnou `DARTIQO_CAREER_SERVER` (např. `SIMCTL_CHILD_DARTIQO_CAREER_SERVER=http://127.0.0.1:8097 xcrun simctl launch …`); ostatní API jde dál na nastavený server, token je stejný (sdílená DB `dartiqo`).

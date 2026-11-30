@@ -50,7 +50,8 @@ function advanceUntilType(int $user, string $id, string $type, string $choiceOnO
             if ($pending['type'] === $type) {
                 return $state;
             }
-            engine()->decide($user, $id, $pending['event_id'], ['choice' => $pending['type'] === 'tournament_start' ? 'withdraw' : $choiceOnOthers], null);
+            $choice = match ($pending['type']) { 'tournament_start', 'round' => 'withdraw', 'season_end' => 'continue', default => $choiceOnOthers };
+            engine()->decide($user, $id, $pending['event_id'], ['choice' => $choice], null);
             continue;
         }
         engine()->advance($user, $id, ['mode' => 'next_event'], null);
@@ -218,7 +219,7 @@ test('během čekajícího rozhodnutí čas stojí', function (): void {
     same($before, engine()->state(USER_A, $c['id'])['career']);
 });
 
-test('registrace, start turnaje a odstoupení', function (): void {
+test('registrace, zápas v turnaji a odstoupení', function (): void {
     $c = newCareer(USER_A);
     $state = engine()->advance(USER_A, $c['id'], ['mode' => 'next_event'], null)['state'];
     $reg = $state['pending_decision'];
@@ -226,24 +227,26 @@ test('registrace, start turnaje a odstoupení', function (): void {
     $r = engine()->decide(USER_A, $c['id'], $reg['event_id'], ['choice' => 'register'], null);
     same('idle', $r['state']['career']['game_status']);
     same([$tournamentId], array_column($r['state']['registrations'], 'id'));
+    ok($r['state']['finance']['balance'] < 500, 'startovné se strhne ze zůstatku');
 
-    // Ostatní registrace odmítat, dokud nezačne přihlášený turnaj
+    // Ostatní registrace odmítat, dokud nepřijde zápas v přihlášeném turnaji
     for ($i = 0; $i < 50; $i++) {
         $s = engine()->advance(USER_A, $c['id'], ['mode' => 'next_event'], null)['state'];
         $p = $s['pending_decision'];
-        if ($p['type'] === 'tournament_start') {
+        if ($p['type'] === 'round') {
             break;
         }
         engine()->decide(USER_A, $c['id'], $p['event_id'], ['choice' => 'decline'], null);
     }
-    same('tournament_start', $p['type']);
+    same('round', $p['type']);
     same($tournamentId, $p['tournament']['id']);
+    ok($p['match'] !== null && $p['match']['opponent'] !== null, 'rozhodnutí ukazuje soupeře');
     same($p['tournament']['start_date'], $s['career']['current_game_date'], 'turnaj se neodehraje za zády uživatele');
-    throws(fn () => engine()->decide(USER_A, $c['id'], $p['event_id'], ['choice' => 'play'], null), 'not_available');
     throws(fn () => engine()->decide(USER_A, $c['id'], $p['event_id'], ['choice' => 'nonsense'], null), 'validation');
+    throws(fn () => engine()->advance(USER_A, $c['id'], ['mode' => 'day'], null), 'decision_pending');
     $done = engine()->decide(USER_A, $c['id'], $p['event_id'], ['choice' => 'withdraw'], null);
     same('idle', $done['state']['career']['game_status']);
-    same('withdrawn', career_db()->fetch('SELECT status FROM career_tournament_entries WHERE career_tournament_id = ?', [$tournamentId])['status']);
+    same('walkover', career_db()->fetch('SELECT status FROM career_matches WHERE id = ?', [$p['match']['id']])['status']);
     throws(fn () => engine()->decide(USER_A, $c['id'], $p['event_id'], ['choice' => 'withdraw'], null), 'not_awaiting');
 });
 
@@ -421,7 +424,7 @@ test('kariéra se svět z importu zkopíruje, pozdější import ji nezmění', 
     same(false, $c['state']['season']['is_simulated']);
     same('pdc_reference', $c['state']['season']['calendar_source']);
     same(2, $c['state']['season']['tournaments']);
-    same(3, $c['state']['world']['players']);
+    same(3, (int) career_db()->fetch('SELECT COUNT(*) AS n FROM career_players WHERE career_id = ? AND origin = \'pdc_reference\'', [$id])['n']);
     $one = career_db()->fetch('SELECT p.*, a.three_dart_average, a.source FROM career_players p JOIN career_player_attributes a ON a.career_player_id = p.id WHERE p.career_id = ? AND p.last_name = \'One\'', [$id]);
     same(92.5, (float) $one['three_dart_average']);
     same('pdc_stats', $one['source']);

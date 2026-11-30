@@ -32,7 +32,7 @@ Další fáze začíná, až předchozí spolehlivě funguje (testy + ověřený
 
 **Vědomě mimo fázi 1:** hraní a simulace zápasů, pavouk, prize money, žebříčky. Událost „turnaj začíná“ u přihlášeného turnaje proto zatím nabízí jen odstoupení; volby *Odehrát* a *Simulovat* přijdou ve fázi 2.
 
-## Fáze 2 – Playable Career
+## Fáze 2 – Playable Career ✅
 
 - Databáze hráčů v kariéře (procházení, profil soupeře), generované doplnění pole hráčů, je‑li referenčních málo
 - `TournamentEngine`, `DrawEngine` (nasazení, volné postupy, formáty kol), `career_tournament_draws/rounds`
@@ -43,17 +43,28 @@ Další fáze začíná, až předchozí spolehlivě funguje (testy + ověřený
 - `RankingEngine`: Order of Merit podle pravidel z dat (okna započítání a expirace podle herního data)
 - iOS modul Career nad `/api/v1/careers/*`
 
-## Fáze 3 – Professional World
+## Fáze 3 – Professional World ✅
 
 - Q‑School, Challenge / Development Tour, regionální kvalifikace (`QualificationEngine`)
 - Tour Card: získání, platnost, udržení, ztráta (`TourCardEngine`), pravidla verzovaná sezónou
 - Více sezón (`SeasonEngine`: uzavření sezóny, nový kalendář, věk hráčů), historie výsledků
 
-## Fáze 4 – Career Immersion
+## Fáze 4 – Career Immersion ✅
 
 - Finance (příjmy, výdaje, startovné, cestování), sponzoři, smlouvy
 - Trénink, forma, únava, vývoj hráčů, nové talenty, konce kariér
 - Rivality, zprávy, trofeje, rekordy
+
+## Stav po fázích 2–4
+
+Hotovo a pokryto testy (`tests/career/CareerWorldTest.php`): simulace světa (všechny turnaje sezóny), pavouk s nasazením a volnými postupy, prize money právě jednou, žebříčky podle pravidel a herního data, zápas v aplikaci šipka po šipce s AI a obnovou, Q‑School a Tour Card, konec sezóny (karty, vývoj, konce kariér, talenti, shrnutí), finance a sponzoři, trénink a vybavení, zprávy a trofeje, rivalové, H2H. Web: dashboard v původním designu + podstránky; aplikace: založení kariéry, dashboard, zápas.
+
+Známá omezení:
+- Katalog turnajů 2026 od uživatele zatím není celý naimportovaný (v chatu přišel useknutý); převod formátu je hotový a otestovaný na výňatku.
+- Statistiky hráčů PDC chybí (zdroje blokují stahování) → odhad z žebříčku.
+- Premier League, World Cup (páry) a World Series se hrají jako vyřazovací turnaje na pozvánku (zjednodušení).
+- Tie-break / sudden death ve finálovém setu MS se nesimuluje.
+- Women's Series se ruší (ve světě nejsou hráčky rozlišené).
 
 ## Fáze 5 – Production Readiness
 

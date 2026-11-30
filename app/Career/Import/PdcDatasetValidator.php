@@ -13,7 +13,7 @@ use App\Career\Support\GameDate;
 final class PdcDatasetValidator
 {
     public const SCHEMA = 'dartiqo.pdc/1';
-    public const SECTIONS = ['countries', 'venues', 'tournaments', 'editions', 'players', 'player_statistics', 'tour_card_holders'];
+    public const SECTIONS = ['countries', 'venues', 'tournaments', 'editions', 'players', 'player_statistics', 'tour_card_holders', 'rankings'];
     private const TOP_LEVEL = ['schema', 'season', 'source', 'verification', 'notes', ...self::SECTIONS];
     private const STATUSES = ['verified', 'unverified', 'incomplete'];
 
@@ -139,7 +139,7 @@ final class PdcDatasetValidator
     /** @param array<string, mixed> $r */
     private function rowEditions(string $p, array $r): ?string
     {
-        $this->known($p, $r, ['tournament', 'season', 'edition', 'name', 'start_date', 'end_date', 'venue', 'field_size', 'entry_fee', 'currency', 'format', 'rounds']);
+        $this->known($p, $r, ['tournament', 'season', 'edition', 'name', 'start_date', 'end_date', 'date_status', 'series', 'venue', 'field_size', 'entry_fee', 'currency', 'format', 'rounds', 'prize_fund', 'prize_money_status', 'ranking_system']);
         $ok = $this->slug($p . '.tournament', $r['tournament'] ?? null);
         $ok = $this->season($p . '.season', $r['season'] ?? null) && $ok;
         $edition = $r['edition'] ?? 1;
@@ -148,8 +148,18 @@ final class PdcDatasetValidator
             $ok = false;
         }
         $this->text($p . '.name', $r['name'] ?? null, 160);
-        $start = $this->date($p . '.start_date', $r['start_date'] ?? null);
-        $end = $this->date($p . '.end_date', $r['end_date'] ?? null);
+        // Katalog může mít turnaj bez ověřeného data (oba údaje null)
+        $start = isset($r['start_date']) ? $this->date($p . '.start_date', $r['start_date']) : false;
+        $end = isset($r['end_date']) ? $this->date($p . '.end_date', $r['end_date']) : false;
+        if (isset($r['start_date']) !== isset($r['end_date'])) {
+            $this->error($p . '.end_date', 'Začátek a konec musí být zadané oba, nebo ani jeden.');
+        }
+        if (isset($r['prize_fund']) && (!is_int($r['prize_fund']) && !is_float($r['prize_fund']) || $r['prize_fund'] < 0)) {
+            $this->error($p . '.prize_fund', 'Nezáporné číslo.');
+        }
+        foreach (['date_status' => 30, 'series' => 60, 'prize_money_status' => 40, 'ranking_system' => 60] as $k => $max) {
+            $this->text($p . '.' . $k, $r[$k] ?? null, $max, false);
+        }
         if ($start && $end && $r['end_date'] < $r['start_date']) {
             $this->error($p . '.end_date', 'Konec je před začátkem.');
         }
@@ -236,6 +246,23 @@ final class PdcDatasetValidator
         $this->int($p . '.legs_played', $r['legs_played'] ?? null, 0, 100000);
 
         return $ok ? $r['player'] . '#' . $r['season'] : null;
+    }
+
+    /** @param array<string, mixed> $r */
+    private function rowRankings(string $p, array $r): ?string
+    {
+        $this->known($p, $r, ['ranking_system', 'as_of', 'position', 'player', 'amount']);
+        $system = $r['ranking_system'] ?? null;
+        $ok = is_string($system) && preg_match('/^[a-z0-9_]{2,60}$/', $system) === 1;
+        if (!$ok) {
+            $this->error($p . '.ranking_system', 'Kód žebříčku, např. pdc_order_of_merit.');
+        }
+        $ok = $this->date($p . '.as_of', $r['as_of'] ?? null) && $ok;
+        $this->int($p . '.position', $r['position'] ?? null, 1, 5000, true);
+        $ok = $this->slug($p . '.player', $r['player'] ?? null) && $ok;
+        $this->number($p . '.amount', $r['amount'] ?? null, 0, 100000000);
+
+        return $ok ? $system . '#' . $r['as_of'] . '#' . $r['player'] : null;
     }
 
     /** @param array<string, mixed> $r */

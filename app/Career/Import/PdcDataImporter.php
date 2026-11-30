@@ -53,6 +53,10 @@ final class PdcDataImporter
             $data = null;
             $parseError = $e->getMessage();
         }
+        // Katalog turnajů (schema_version 1.x) se nejdřív převede na dartiqo.pdc/1
+        if (!isset($parseError) && PdcCatalogAdapter::accepts($data)) {
+            $data = PdcCatalogAdapter::convert($data, $fileName);
+        }
         $report = isset($parseError)
             ? ['errors' => [['$', 'Neplatný JSON: ' . $parseError]], 'warnings' => []]
             : (new PdcDatasetValidator())->validate($data);
@@ -139,6 +143,7 @@ final class PdcDataImporter
         $check('editions', 'venue', $venues, 'pdc_venues', 'slug');
         $check('player_statistics', 'player', $players, 'pdc_players', 'slug');
         $check('tour_card_holders', 'player', $players, 'pdc_players', 'slug');
+        $check('rankings', 'player', $players, 'pdc_players', 'slug');
 
         return $errors;
     }
@@ -195,11 +200,16 @@ final class PdcDataImporter
             $venueId = isset($r['venue']) ? (int) $this->db->fetch('SELECT id FROM pdc_venues WHERE slug = ?', [$r['venue']])['id'] : null;
             $edition = $r['edition'] ?? 1;
             $tally('editions', $this->db->query(
-                "INSERT INTO pdc_tournament_editions (tournament_id, season, edition_no, name, start_date, end_date, venue_id, field_size, entry_fee, currency, format, {$metaCols})
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE name = VALUES(name), start_date = VALUES(start_date), end_date = VALUES(end_date), venue_id = VALUES(venue_id),
-                    field_size = VALUES(field_size), entry_fee = VALUES(entry_fee), currency = VALUES(currency), format = VALUES(format), {$metaUpdate}",
-                [$tournamentId, $r['season'], $edition, $r['name'], $r['start_date'], $r['end_date'], $venueId, $r['field_size'] ?? null, $r['entry_fee'] ?? null, $r['currency'] ?? 'GBP', isset($r['format']) ? json_encode($r['format']) : null, ...$meta($r)]
+                "INSERT INTO pdc_tournament_editions (tournament_id, season, edition_no, series, name, start_date, end_date, date_status, venue_id, field_size, entry_fee,
+                    prize_fund, prize_money_status, ranking_system, currency, format, {$metaCols})
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE series = VALUES(series), name = VALUES(name), start_date = VALUES(start_date), end_date = VALUES(end_date),
+                    date_status = VALUES(date_status), venue_id = VALUES(venue_id), field_size = VALUES(field_size), entry_fee = VALUES(entry_fee),
+                    prize_fund = VALUES(prize_fund), prize_money_status = VALUES(prize_money_status), ranking_system = VALUES(ranking_system),
+                    currency = VALUES(currency), format = VALUES(format), {$metaUpdate}",
+                [$tournamentId, $r['season'], $edition, $r['series'] ?? null, $r['name'], $r['start_date'] ?? null, $r['end_date'] ?? null, $r['date_status'] ?? null,
+                    $venueId, $r['field_size'] ?? null, $r['entry_fee'] ?? null, $r['prize_fund'] ?? null, $r['prize_money_status'] ?? null,
+                    $r['ranking_system'] ?? null, $r['currency'] ?? 'GBP', isset($r['format']) ? json_encode($r['format']) : null, ...$meta($r)]
             )->rowCount());
             if (isset($r['rounds'])) {
                 $editionId = (int) $this->db->fetch('SELECT id FROM pdc_tournament_editions WHERE tournament_id = ? AND season = ? AND edition_no = ?', [$tournamentId, $r['season'], $edition])['id'];
@@ -246,6 +256,15 @@ final class PdcDataImporter
             )->rowCount());
         }
 
+        foreach ($data['rankings'] ?? [] as $r) {
+            $playerId = (int) $this->db->fetch('SELECT id FROM pdc_players WHERE slug = ?', [$r['player']])['id'];
+            $tally('rankings', $this->db->query(
+                "INSERT INTO pdc_ranking_history (ranking_system, as_of, position, player_id, amount, {$metaCols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE position = VALUES(position), amount = VALUES(amount), {$metaUpdate}",
+                [$r['ranking_system'], $r['as_of'], $r['position'], $playerId, $r['amount'] ?? null, ...$meta($r)]
+            )->rowCount());
+        }
+
         return $counts;
     }
 
@@ -270,7 +289,8 @@ final class PdcDataImporter
                     SUM(e.verification_status = \'incomplete\') AS incomplete,
                     SUM(NOT EXISTS (SELECT 1 FROM pdc_tournament_rounds r WHERE r.edition_id = e.id)) AS without_rounds,
                     SUM(NOT EXISTS (SELECT 1 FROM pdc_tournament_rounds r WHERE r.edition_id = e.id AND r.prize_amount IS NOT NULL)) AS without_prize,
-                    SUM(e.venue_id IS NULL) AS without_venue
+                    SUM(e.venue_id IS NULL) AS without_venue,
+                    SUM(e.start_date IS NULL) AS without_dates
              FROM pdc_tournament_editions e GROUP BY e.season ORDER BY e.season DESC'
         );
     }

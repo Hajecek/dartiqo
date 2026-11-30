@@ -1,0 +1,2028 @@
+{
+ "schema": "dartiqo.pdc/1",
+ "season": 2026,
+ "notes": "Držitelé PDC Tour Card 2026 podle Wikipedie (převzato 2026-11-29). Konec platnosti karty je odvozený z pravidla dvouletých karet a cesty zisku, proto stav incomplete. Data narození a statistiky stránka neuvádí.",
+ "source": {
+  "code": "wikipedia-tour-card-holders-2026",
+  "name": "Wikipedia: List of players with a 2026 PDC Tour Card",
+  "url": "https://en.wikipedia.org/wiki/List_of_players_with_a_2026_PDC_Tour_Card",
+  "retrieved_at": "2026-11-29"
+ },
+ "verification": {
+  "status": "unverified"
+ },
+ "countries": [
+  {
+   "code": "AUS",
+   "name": "Australia"
+  },
+  {
+   "code": "AUT",
+   "name": "Austria"
+  },
+  {
+   "code": "BEL",
+   "name": "Belgium"
+  },
+  {
+   "code": "CAN",
+   "name": "Canada"
+  },
+  {
+   "code": "CRO",
+   "name": "Croatia"
+  },
+  {
+   "code": "CZE",
+   "name": "Czech Republic"
+  },
+  {
+   "code": "ENG",
+   "name": "England"
+  },
+  {
+   "code": "ESP",
+   "name": "Spain"
+  },
+  {
+   "code": "FRA",
+   "name": "France"
+  },
+  {
+   "code": "GER",
+   "name": "Germany"
+  },
+  {
+   "code": "IRL",
+   "name": "Republic of Ireland"
+  },
+  {
+   "code": "LAT",
+   "name": "Latvia"
+  },
+  {
+   "code": "LTU",
+   "name": "Lithuania"
+  },
+  {
+   "code": "NED",
+   "name": "Netherlands"
+  },
+  {
+   "code": "NIR",
+   "name": "Northern Ireland"
+  },
+  {
+   "code": "NOR",
+   "name": "Norway"
+  },
+  {
+   "code": "POL",
+   "name": "Poland"
+  },
+  {
+   "code": "SCO",
+   "name": "Scotland"
+  },
+  {
+   "code": "SLO",
+   "name": "Slovenia"
+  },
+  {
+   "code": "SUI",
+   "name": "Switzerland"
+  },
+  {
+   "code": "SWE",
+   "name": "Sweden"
+  },
+  {
+   "code": "WAL",
+   "name": "Wales"
+  }
+ ],
+ "players": [
+  {
+   "slug": "luke-littler",
+   "first_name": "Luke",
+   "last_name": "Littler",
+   "country": "ENG"
+  },
+  {
+   "slug": "luke-humphries",
+   "first_name": "Luke",
+   "last_name": "Humphries",
+   "country": "ENG"
+  },
+  {
+   "slug": "gian-van-veen",
+   "first_name": "Gian",
+   "last_name": "van Veen",
+   "country": "NED"
+  },
+  {
+   "slug": "michael-van-gerwen",
+   "first_name": "Michael",
+   "last_name": "van Gerwen",
+   "country": "NED"
+  },
+  {
+   "slug": "jonny-clayton",
+   "first_name": "Jonny",
+   "last_name": "Clayton",
+   "country": "WAL"
+  },
+  {
+   "slug": "gary-anderson",
+   "first_name": "Gary",
+   "last_name": "Anderson",
+   "country": "SCO"
+  },
+  {
+   "slug": "stephen-bunting",
+   "first_name": "Stephen",
+   "last_name": "Bunting",
+   "country": "ENG"
+  },
+  {
+   "slug": "ryan-searle",
+   "first_name": "Ryan",
+   "last_name": "Searle",
+   "country": "ENG"
+  },
+  {
+   "slug": "josh-rock",
+   "first_name": "Josh",
+   "last_name": "Rock",
+   "country": "NIR"
+  },
+  {
+   "slug": "danny-noppert",
+   "first_name": "Danny",
+   "last_name": "Noppert",
+   "country": "NED"
+  },
+  {
+   "slug": "james-wade",
+   "first_name": "James",
+   "last_name": "Wade",
+   "country": "ENG"
+  },
+  {
+   "slug": "gerwyn-price",
+   "first_name": "Gerwyn",
+   "last_name": "Price",
+   "country": "WAL"
+  },
+  {
+   "slug": "chris-dobey",
+   "first_name": "Chris",
+   "last_name": "Dobey",
+   "country": "ENG"
+  },
+  {
+   "slug": "nathan-aspinall",
+   "first_name": "Nathan",
+   "last_name": "Aspinall",
+   "country": "ENG"
+  },
+  {
+   "slug": "martin-schindler",
+   "first_name": "Martin",
+   "last_name": "Schindler",
+   "country": "GER"
+  },
+  {
+   "slug": "ross-smith",
+   "first_name": "Ross",
+   "last_name": "Smith",
+   "country": "ENG"
+  },
+  {
+   "slug": "damon-heta",
+   "first_name": "Damon",
+   "last_name": "Heta",
+   "country": "AUS"
+  },
+  {
+   "slug": "jermaine-wattimena",
+   "first_name": "Jermaine",
+   "last_name": "Wattimena",
+   "country": "NED"
+  },
+  {
+   "slug": "mike-de-decker",
+   "first_name": "Mike",
+   "last_name": "De Decker",
+   "country": "BEL"
+  },
+  {
+   "slug": "rob-cross",
+   "first_name": "Rob",
+   "last_name": "Cross",
+   "country": "ENG"
+  },
+  {
+   "slug": "luke-woodhouse",
+   "first_name": "Luke",
+   "last_name": "Woodhouse",
+   "country": "ENG"
+  },
+  {
+   "slug": "dave-chisnall",
+   "first_name": "Dave",
+   "last_name": "Chisnall",
+   "country": "ENG"
+  },
+  {
+   "slug": "daryl-gurney",
+   "first_name": "Daryl",
+   "last_name": "Gurney",
+   "country": "NIR"
+  },
+  {
+   "slug": "ryan-joyce",
+   "first_name": "Ryan",
+   "last_name": "Joyce",
+   "country": "ENG"
+  },
+  {
+   "slug": "dimitri-van-den-bergh",
+   "first_name": "Dimitri",
+   "last_name": "Van den Bergh",
+   "country": "BEL"
+  },
+  {
+   "slug": "cameron-menzies",
+   "first_name": "Cameron",
+   "last_name": "Menzies",
+   "country": "SCO"
+  },
+  {
+   "slug": "ritchie-edhouse",
+   "first_name": "Ritchie",
+   "last_name": "Edhouse",
+   "country": "ENG"
+  },
+  {
+   "slug": "krzysztof-ratajski",
+   "first_name": "Krzysztof",
+   "last_name": "Ratajski",
+   "country": "POL"
+  },
+  {
+   "slug": "wessel-nijman",
+   "first_name": "Wessel",
+   "last_name": "Nijman",
+   "country": "NED"
+  },
+  {
+   "slug": "dirk-van-duijvenbode",
+   "first_name": "Dirk",
+   "last_name": "van Duijvenbode",
+   "country": "NED"
+  },
+  {
+   "slug": "peter-wright",
+   "first_name": "Peter",
+   "last_name": "Wright",
+   "country": "SCO"
+  },
+  {
+   "slug": "michael-smith",
+   "first_name": "Michael",
+   "last_name": "Smith",
+   "country": "ENG"
+  },
+  {
+   "slug": "andrew-gilding",
+   "first_name": "Andrew",
+   "last_name": "Gilding",
+   "country": "ENG"
+  },
+  {
+   "slug": "ricardo-pietreczko",
+   "first_name": "Ricardo",
+   "last_name": "Pietreczko",
+   "country": "GER"
+  },
+  {
+   "slug": "joe-cullen",
+   "first_name": "Joe",
+   "last_name": "Cullen",
+   "country": "ENG"
+  },
+  {
+   "slug": "raymond-van-barneveld",
+   "first_name": "Raymond",
+   "last_name": "van Barneveld",
+   "country": "NED"
+  },
+  {
+   "slug": "martin-lukeman",
+   "first_name": "Martin",
+   "last_name": "Lukeman",
+   "country": "ENG"
+  },
+  {
+   "slug": "kevin-doets",
+   "first_name": "Kevin",
+   "last_name": "Doets",
+   "country": "NED"
+  },
+  {
+   "slug": "callan-rydz",
+   "first_name": "Callan",
+   "last_name": "Rydz",
+   "country": "ENG"
+  },
+  {
+   "slug": "ricky-evans",
+   "first_name": "Ricky",
+   "last_name": "Evans",
+   "country": "ENG"
+  },
+  {
+   "slug": "brendan-dolan",
+   "first_name": "Brendan",
+   "last_name": "Dolan",
+   "country": "IRL"
+  },
+  {
+   "slug": "niels-zonneveld",
+   "first_name": "Niels",
+   "last_name": "Zonneveld",
+   "country": "NED"
+  },
+  {
+   "slug": "william-o-connor",
+   "first_name": "William",
+   "last_name": "O'Connor",
+   "country": "IRL"
+  },
+  {
+   "slug": "scott-williams",
+   "first_name": "Scott",
+   "last_name": "Williams",
+   "country": "ENG"
+  },
+  {
+   "slug": "madars-razma",
+   "first_name": "Madars",
+   "last_name": "Razma",
+   "country": "LAT"
+  },
+  {
+   "slug": "mickey-mansell",
+   "first_name": "Mickey",
+   "last_name": "Mansell",
+   "country": "IRL"
+  },
+  {
+   "slug": "gabriel-clemens",
+   "first_name": "Gabriel",
+   "last_name": "Clemens",
+   "country": "GER"
+  },
+  {
+   "slug": "james-hurrell",
+   "first_name": "James",
+   "last_name": "Hurrell",
+   "country": "ENG"
+  },
+  {
+   "slug": "connor-scutt",
+   "first_name": "Connor",
+   "last_name": "Scutt",
+   "country": "ENG"
+  },
+  {
+   "slug": "justin-hood",
+   "first_name": "Justin",
+   "last_name": "Hood",
+   "country": "ENG"
+  },
+  {
+   "slug": "jeffrey-de-graaf",
+   "first_name": "Jeffrey",
+   "last_name": "de Graaf",
+   "country": "SWE"
+  },
+  {
+   "slug": "ian-white",
+   "first_name": "Ian",
+   "last_name": "White",
+   "country": "ENG"
+  },
+  {
+   "slug": "alan-soutar",
+   "first_name": "Alan",
+   "last_name": "Soutar",
+   "country": "SCO"
+  },
+  {
+   "slug": "niko-springer",
+   "first_name": "Niko",
+   "last_name": "Springer",
+   "country": "GER"
+  },
+  {
+   "slug": "mensur-suljovic",
+   "first_name": "Mensur",
+   "last_name": "Suljović",
+   "country": "AUT"
+  },
+  {
+   "slug": "ryan-meikle",
+   "first_name": "Ryan",
+   "last_name": "Meikle",
+   "country": "ENG"
+  },
+  {
+   "slug": "richard-veenstra",
+   "first_name": "Richard",
+   "last_name": "Veenstra",
+   "country": "NED"
+  },
+  {
+   "slug": "keane-barry",
+   "first_name": "Keane",
+   "last_name": "Barry",
+   "country": "IRL"
+  },
+  {
+   "slug": "nick-kenny",
+   "first_name": "Nick",
+   "last_name": "Kenny",
+   "country": "WAL"
+  },
+  {
+   "slug": "kim-huybrechts",
+   "first_name": "Kim",
+   "last_name": "Huybrechts",
+   "country": "BEL"
+  },
+  {
+   "slug": "thibault-tricole",
+   "first_name": "Thibault",
+   "last_name": "Tricole",
+   "country": "FRA"
+  },
+  {
+   "slug": "lukas-wenig",
+   "first_name": "Lukas",
+   "last_name": "Wenig",
+   "country": "GER"
+  },
+  {
+   "slug": "rob-owen",
+   "first_name": "Rob",
+   "last_name": "Owen",
+   "country": "WAL"
+  },
+  {
+   "slug": "mario-vandenbogaerde",
+   "first_name": "Mario",
+   "last_name": "Vandenbogaerde",
+   "country": "BEL"
+  },
+  {
+   "slug": "karel-sedlacek",
+   "first_name": "Karel",
+   "last_name": "Sedláček",
+   "country": "CZE"
+  },
+  {
+   "slug": "bradley-brooks",
+   "first_name": "Bradley",
+   "last_name": "Brooks",
+   "country": "ENG"
+  },
+  {
+   "slug": "cam-crabtree",
+   "first_name": "Cam",
+   "last_name": "Crabtree",
+   "country": "ENG"
+  },
+  {
+   "slug": "wesley-plaisier",
+   "first_name": "Wesley",
+   "last_name": "Plaisier",
+   "country": "NED"
+  },
+  {
+   "slug": "sebastian-bialecki",
+   "first_name": "Sebastian",
+   "last_name": "Białecki",
+   "country": "POL"
+  },
+  {
+   "slug": "max-hopp",
+   "first_name": "Max",
+   "last_name": "Hopp",
+   "country": "GER"
+  },
+  {
+   "slug": "adam-lipscombe",
+   "first_name": "Adam",
+   "last_name": "Lipscombe",
+   "country": "ENG"
+  },
+  {
+   "slug": "dominik-grullich",
+   "first_name": "Dominik",
+   "last_name": "Grüllich",
+   "country": "GER"
+  },
+  {
+   "slug": "cor-dekker",
+   "first_name": "Cor",
+   "last_name": "Dekker",
+   "country": "NOR"
+  },
+  {
+   "slug": "maik-kuivenhoven",
+   "first_name": "Maik",
+   "last_name": "Kuivenhoven",
+   "country": "NED"
+  },
+  {
+   "slug": "andy-boulton",
+   "first_name": "Andy",
+   "last_name": "Boulton",
+   "country": "SCO"
+  },
+  {
+   "slug": "tavis-dudeney",
+   "first_name": "Tavis",
+   "last_name": "Dudeney",
+   "country": "ENG"
+  },
+  {
+   "slug": "oskar-lukasiak",
+   "first_name": "Oskar",
+   "last_name": "Lukasiak",
+   "country": "SWE"
+  },
+  {
+   "slug": "darryl-pilgrim",
+   "first_name": "Darryl",
+   "last_name": "Pilgrim",
+   "country": "ENG"
+  },
+  {
+   "slug": "tom-bissell",
+   "first_name": "Tom",
+   "last_name": "Bissell",
+   "country": "ENG"
+  },
+  {
+   "slug": "christian-kist",
+   "first_name": "Christian",
+   "last_name": "Kist",
+   "country": "NED"
+  },
+  {
+   "slug": "leon-weber",
+   "first_name": "Leon",
+   "last_name": "Weber",
+   "country": "GER"
+  },
+  {
+   "slug": "dennie-olde-kalter",
+   "first_name": "Dennie",
+   "last_name": "Olde Kalter",
+   "country": "NED"
+  },
+  {
+   "slug": "jim-long",
+   "first_name": "Jim",
+   "last_name": "Long",
+   "country": "CAN"
+  },
+  {
+   "slug": "thomas-lovely",
+   "first_name": "Thomas",
+   "last_name": "Lovely",
+   "country": "ENG"
+  },
+  {
+   "slug": "marvin-van-velzen",
+   "first_name": "Marvin",
+   "last_name": "van Velzen",
+   "country": "NED"
+  },
+  {
+   "slug": "viktor-tingstrom",
+   "first_name": "Viktor",
+   "last_name": "Tingström",
+   "country": "SWE"
+  },
+  {
+   "slug": "adam-warner",
+   "first_name": "Adam",
+   "last_name": "Warner",
+   "country": "ENG"
+  },
+  {
+   "slug": "greg-ritchie",
+   "first_name": "Greg",
+   "last_name": "Ritchie",
+   "country": "SCO"
+  },
+  {
+   "slug": "adam-paxton",
+   "first_name": "Adam",
+   "last_name": "Paxton",
+   "country": "ENG"
+  },
+  {
+   "slug": "maximilian-czerwinski",
+   "first_name": "Maximilian",
+   "last_name": "Czerwinski",
+   "country": "GER"
+  },
+  {
+   "slug": "tytus-kanik",
+   "first_name": "Tytus",
+   "last_name": "Kanik",
+   "country": "POL"
+  },
+  {
+   "slug": "stefaan-henderyck",
+   "first_name": "Stefaan",
+   "last_name": "Henderyck",
+   "country": "BEL"
+  },
+  {
+   "slug": "rusty-jake-rodriguez",
+   "first_name": "Rusty-Jake",
+   "last_name": "Rodriguez",
+   "country": "AUT"
+  },
+  {
+   "slug": "pero-ljubic",
+   "first_name": "Pero",
+   "last_name": "Ljubić",
+   "country": "CRO"
+  },
+  {
+   "slug": "kai-gotthardt",
+   "first_name": "Kai",
+   "last_name": "Gotthardt",
+   "country": "GER"
+  },
+  {
+   "slug": "beau-greaves",
+   "first_name": "Beau",
+   "last_name": "Greaves",
+   "country": "ENG"
+  },
+  {
+   "slug": "owen-bates",
+   "first_name": "Owen",
+   "last_name": "Bates",
+   "country": "ENG"
+  },
+  {
+   "slug": "stefan-bellmont",
+   "first_name": "Stefan",
+   "last_name": "Bellmont",
+   "country": "SUI"
+  },
+  {
+   "slug": "darius-labanauskas",
+   "first_name": "Darius",
+   "last_name": "Labanauskas",
+   "country": "LTU"
+  },
+  {
+   "slug": "arno-merk",
+   "first_name": "Arno",
+   "last_name": "Merk",
+   "country": "GER"
+  },
+  {
+   "slug": "filip-bereza",
+   "first_name": "Filip",
+   "last_name": "Bereza",
+   "country": "POL"
+  },
+  {
+   "slug": "rhys-griffin",
+   "first_name": "Rhys",
+   "last_name": "Griffin",
+   "country": "WAL"
+  },
+  {
+   "slug": "adam-leek",
+   "first_name": "Adam",
+   "last_name": "Leek",
+   "country": "AUS"
+  },
+  {
+   "slug": "cristo-reyes",
+   "first_name": "Cristo",
+   "last_name": "Reyes",
+   "country": "ESP"
+  },
+  {
+   "slug": "jeffrey-sparidaans",
+   "first_name": "Jeffrey",
+   "last_name": "Sparidaans",
+   "country": "NED"
+  },
+  {
+   "slug": "carl-sneyd",
+   "first_name": "Carl",
+   "last_name": "Sneyd",
+   "country": "ENG"
+  },
+  {
+   "slug": "niall-culleton",
+   "first_name": "Niall",
+   "last_name": "Culleton",
+   "country": "IRL"
+  },
+  {
+   "slug": "matthias-ehlers",
+   "first_name": "Matthias",
+   "last_name": "Ehlers",
+   "country": "GER"
+  },
+  {
+   "slug": "yorick-hofkens",
+   "first_name": "Yorick",
+   "last_name": "Hofkens",
+   "country": "GER"
+  },
+  {
+   "slug": "tom-sykes",
+   "first_name": "Tom",
+   "last_name": "Sykes",
+   "country": "ENG"
+  },
+  {
+   "slug": "shane-mcguirk",
+   "first_name": "Shane",
+   "last_name": "McGuirk",
+   "country": "IRL"
+  },
+  {
+   "slug": "jimmy-van-schie",
+   "first_name": "Jimmy",
+   "last_name": "van Schie",
+   "country": "NED"
+  },
+  {
+   "slug": "stephen-burton",
+   "first_name": "Stephen",
+   "last_name": "Burton",
+   "country": "ENG"
+  },
+  {
+   "slug": "chris-landman",
+   "first_name": "Chris",
+   "last_name": "Landman",
+   "country": "NED"
+  },
+  {
+   "slug": "benjamin-pratnemer",
+   "first_name": "Benjamin",
+   "last_name": "Pratnemer",
+   "country": "SLO"
+  },
+  {
+   "slug": "marvin-kraft",
+   "first_name": "Marvin",
+   "last_name": "Kraft",
+   "country": "GER"
+  },
+  {
+   "slug": "adam-gawlas",
+   "first_name": "Adam",
+   "last_name": "Gawlas",
+   "country": "CZE"
+  },
+  {
+   "slug": "stephen-rosney",
+   "first_name": "Stephen",
+   "last_name": "Rosney",
+   "country": "IRL"
+  },
+  {
+   "slug": "charlie-manby",
+   "first_name": "Charlie",
+   "last_name": "Manby",
+   "country": "ENG"
+  },
+  {
+   "slug": "tyler-thorpe",
+   "first_name": "Tyler",
+   "last_name": "Thorpe",
+   "country": "ENG"
+  },
+  {
+   "slug": "jeffrey-de-zwaan",
+   "first_name": "Jeffrey",
+   "last_name": "de Zwaan",
+   "country": "NED"
+  },
+  {
+   "slug": "mervyn-king",
+   "first_name": "Mervyn",
+   "last_name": "King",
+   "country": "ENG"
+  },
+  {
+   "slug": "david-sharp",
+   "first_name": "David",
+   "last_name": "Sharp",
+   "country": "SCO"
+  },
+  {
+   "slug": "jurjen-van-der-velde",
+   "first_name": "Jurjen",
+   "last_name": "van der Velde",
+   "country": "NED"
+  },
+  {
+   "slug": "alexander-merkx",
+   "first_name": "Alexander",
+   "last_name": "Merkx",
+   "country": "NED"
+  },
+  {
+   "slug": "pascal-rupprecht",
+   "first_name": "Pascal",
+   "last_name": "Rupprecht",
+   "country": "GER"
+  },
+  {
+   "slug": "samuel-price",
+   "first_name": "Samuel",
+   "last_name": "Price",
+   "country": "ENG"
+  },
+  {
+   "slug": "sietse-lap",
+   "first_name": "Sietse",
+   "last_name": "Lap",
+   "country": "NED"
+  }
+ ],
+ "tour_card_holders": [
+  {
+   "player": "luke-littler",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "luke-humphries",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "gian-van-veen",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "michael-van-gerwen",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "jonny-clayton",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "gary-anderson",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "stephen-bunting",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "ryan-searle",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "josh-rock",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "danny-noppert",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "james-wade",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "gerwyn-price",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "chris-dobey",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "nathan-aspinall",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "martin-schindler",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "ross-smith",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "damon-heta",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "jermaine-wattimena",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "mike-de-decker",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "rob-cross",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "luke-woodhouse",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "dave-chisnall",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "daryl-gurney",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "ryan-joyce",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "dimitri-van-den-bergh",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "cameron-menzies",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "ritchie-edhouse",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "krzysztof-ratajski",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "wessel-nijman",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "dirk-van-duijvenbode",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "peter-wright",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "michael-smith",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "andrew-gilding",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "ricardo-pietreczko",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "joe-cullen",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "raymond-van-barneveld",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "martin-lukeman",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "kevin-doets",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "callan-rydz",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "ricky-evans",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "brendan-dolan",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "niels-zonneveld",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "william-o-connor",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "scott-williams",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "madars-razma",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "mickey-mansell",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "gabriel-clemens",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "james-hurrell",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "connor-scutt",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "justin-hood",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "jeffrey-de-graaf",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "ian-white",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "alan-soutar",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "niko-springer",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "mensur-suljovic",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "ryan-meikle",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "richard-veenstra",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "keane-barry",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "nick-kenny",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "kim-huybrechts",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "thibault-tricole",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "lukas-wenig",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "rob-owen",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "mario-vandenbogaerde",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "Top 64 of Order of Merit",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "karel-sedlacek",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "bradley-brooks",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "cam-crabtree",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "wesley-plaisier",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2024 Challenge Tour",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "sebastian-bialecki",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2024 Development Tour",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "max-hopp",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "adam-lipscombe",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "dominik-grullich",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "cor-dekker",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "maik-kuivenhoven",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "andy-boulton",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "tavis-dudeney",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "oskar-lukasiak",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "darryl-pilgrim",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "tom-bissell",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "christian-kist",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2024 Challenge Tour",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "leon-weber",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "dennie-olde-kalter",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "jim-long",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "thomas-lovely",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "marvin-van-velzen",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "viktor-tingstrom",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "adam-warner",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "greg-ritchie",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "adam-paxton",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "maximilian-czerwinski",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "tytus-kanik",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "stefaan-henderyck",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "rusty-jake-rodriguez",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "pero-ljubic",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "kai-gotthardt",
+   "season_from": 2025,
+   "season_to": 2026,
+   "route": "2025 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "beau-greaves",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2025 Development Tour",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "owen-bates",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2025 Development Tour",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "stefan-bellmont",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2025 Challenge Tour",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "darius-labanauskas",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2025 Challenge Tour",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "arno-merk",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "filip-bereza",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "rhys-griffin",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "adam-leek",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "cristo-reyes",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "jeffrey-sparidaans",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "carl-sneyd",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "niall-culleton",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "matthias-ehlers",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "yorick-hofkens",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "tom-sykes",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "shane-mcguirk",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "jimmy-van-schie",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "stephen-burton",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "chris-landman",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "benjamin-pratnemer",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "marvin-kraft",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "adam-gawlas",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "stephen-rosney",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "charlie-manby",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "tyler-thorpe",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "jeffrey-de-zwaan",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "mervyn-king",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "david-sharp",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "jurjen-van-der-velde",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "alexander-merkx",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "pascal-rupprecht",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "samuel-price",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  },
+  {
+   "player": "sietse-lap",
+   "season_from": 2026,
+   "season_to": 2027,
+   "route": "2026 Q-School",
+   "verification": {
+    "status": "incomplete"
+   }
+  }
+ ]
+}

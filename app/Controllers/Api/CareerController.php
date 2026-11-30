@@ -6,6 +6,7 @@ namespace App\Controllers\Api;
 
 use App\Career\CareerEngine;
 use App\Career\Http\CareerJson;
+use App\Career\Http\CareerViews;
 use App\Core\Request;
 
 /**
@@ -66,5 +67,56 @@ final class CareerController extends ApiController
     {
         $userId = (int) $this->requireUser($request)['id'];
         CareerJson::run(static fn (): array => CareerEngine::make()->delete($userId, (string) ($params['id'] ?? ''), CareerJson::idempotencyKey($request)));
+    }
+
+    // ───────────── fáze 2–4 ─────────────
+
+    /** @param array<string, string> $params */
+    public function match(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->match($userId, (string) ($params['id'] ?? ''), (int) ($params['matchId'] ?? 0)));
+    }
+
+    /** @param array<string, string> $params */
+    public function dart(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->dart($userId, (string) ($params['id'] ?? ''), (int) ($params['matchId'] ?? 0), $request->all()));
+    }
+
+    /** @param array<string, string> $params */
+    public function undo(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->undoDart($userId, (string) ($params['id'] ?? ''), (int) ($params['matchId'] ?? 0)));
+    }
+
+    /** @param array<string, string> $params */
+    public function training(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->train($userId, (string) ($params['id'] ?? ''), $request->all(), CareerJson::idempotencyKey($request)));
+    }
+
+    /** @param array<string, string> $params */
+    public function equipment(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->buyEquipment($userId, (string) ($params['id'] ?? ''), $request->all(), CareerJson::idempotencyKey($request)));
+    }
+
+    /** @param array<string, string> $params */
+    public function sponsor(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->sponsor($userId, (string) ($params['id'] ?? ''), (int) ($params['sponsorId'] ?? 0), $request->all(), CareerJson::idempotencyKey($request)));
+    }
+
+    /** @param array<string, string> $params */
+    public function view(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerViews::data($userId, (string) ($params['id'] ?? ''), (string) ($params['view'] ?? ''), $request, $params));
     }
 }

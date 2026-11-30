@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Career;
 
 use App\Career\Engine\CalendarEngine;
+use App\Career\Engine\CareerQueries;
+use App\Career\Engine\CareerWorld;
+use App\Career\Engine\FinanceEngine;
 use App\Career\Engine\CareerStateReader;
 use App\Career\Engine\DartiqoStatsReader;
 use App\Career\Engine\PlayerProfileFactory;
@@ -34,6 +37,8 @@ final class CareerEngine
     private readonly SeasonEngine $seasons;
     private readonly CalendarEngine $calendar;
     private readonly PlayerProfileFactory $profiles;
+    public readonly CareerWorld $world;
+    public readonly CareerQueries $queries;
 
     public function __construct(private readonly Database $careerDb, private readonly ?Database $mainDb = null)
     {
@@ -41,8 +46,10 @@ final class CareerEngine
         $this->reader = new CareerStateReader($careerDb);
         $this->saves = new SaveGameEngine($careerDb, $this->access, $this->reader);
         $this->seasons = new SeasonEngine($careerDb);
-        $this->calendar = new CalendarEngine($careerDb, $this->seasons);
         $this->profiles = new PlayerProfileFactory();
+        $this->world = new CareerWorld($careerDb, $this->profiles);
+        $this->calendar = new CalendarEngine($careerDb, $this->seasons, $this->world);
+        $this->queries = new CareerQueries($careerDb, $this->access, $this->world);
     }
 
     public static function make(): self
@@ -74,6 +81,12 @@ final class CareerEngine
             ],
             'registrations' => (int) $r['registrations'],
         ], $rows);
+    }
+
+    /** @return array<string, mixed> řádek career_saves po ověření vlastnictví */
+    public function careerRow(int $userId, string $publicId): array
+    {
+        return $this->access->own($userId, $publicId);
     }
 
     /** @return array<string, mixed> */
@@ -154,6 +167,7 @@ final class CareerEngine
                     'hand' => $input['hand'],
                     'avatar' => $input['avatar'],
                     'tour_card_until' => $tourCardUntil,
+                    'tour_card_route' => $tourCardUntil !== null ? 'Start kariéry' : null,
                 ]);
                 $this->careerDb->insert('career_player_attributes', [
                     'career_player_id' => $playerId,
@@ -173,6 +187,11 @@ final class CareerEngine
                 ]);
 
                 $world = (new WorldSeeder($this->careerDb, $this->profiles))->seedPlayers($careerId, $season, $seed);
+                // Amatérská a regionální scéna + mladí talenti (fiktivní, označení jako vygenerovaní)
+                $generated = $this->world->generator->generate($careerId, $seed, 420, 'amateur', $season, 'start')
+                    + $this->world->generator->generate($careerId, $seed, 30, 'talent', $season, 'start');
+                $rankedFromReference = $this->world->rankings->seedFromReference($careerId, $season);
+                $balance = (float) ($this->world->rules->get('starting_balance', $season, [])[$input['start_level']] ?? 0);
                 $row = $this->careerDb->fetch('SELECT * FROM career_saves WHERE id = ?', [$careerId]);
                 $player = $this->careerDb->fetch('SELECT * FROM career_players WHERE id = ?', [$playerId]);
                 $opened = $this->seasons->openSeason($row, $season, $player, $startDate);
@@ -182,8 +201,18 @@ final class CareerEngine
                     'player_batches' => $world['batches'],
                     'reference_players' => $world['players'],
                     'reference_players_with_stats' => $world['with_stats'],
+                    'generated_players' => $generated,
+                    'reference_ranking_players' => $rankedFromReference,
                     'calendar' => $opened,
                 ])], 'id = :career_id', ['career_id' => $careerId]);
+                if ($balance > 0) {
+                    $this->world->finance->book($careerId, $startDate, 'starting_balance', $balance, 'Počáteční zůstatek kariéry', 'start-balance', true);
+                }
+                if ($tourCardUntil !== null) {
+                    $this->world->finance->membership($this->careerDb->fetch('SELECT * FROM career_saves WHERE id = ?', [$careerId]), $season, $startDate);
+                }
+                $this->world->chronicle->news($careerId, $startDate, 'career', 'Začíná kariéra ' . trim($input['first_name'] . ' ' . $input['last_name']),
+                    'Sezóna ' . $season . ', start: ' . $input['start_level'] . '.', 'career-start', 2, true);
 
                 $row = $this->careerDb->fetch('SELECT * FROM career_saves WHERE id = ?', [$careerId]);
                 $this->saves->checkpoint($row, 'created');
@@ -238,6 +267,157 @@ final class CareerEngine
 
         return $this->saves->mutate($userId, $publicId, 'rename', $idempotencyKey, $expected, ['name' => $name],
             static fn (array $career): array => ['changes' => ['name' => $name], 'result' => ['name' => $name], 'reason' => 'rename']);
+    }
+
+    // ───────────── zápas v aplikaci ─────────────
+
+    /** @return array<string, mixed> */
+    public function match(int $userId, string $publicId, int $matchId): array
+    {
+        $career = $this->access->own($userId, $publicId);
+
+        return ['match' => $this->world->matches->view($career, $matchId), 'career' => CareerStateReader::summary($career)];
+    }
+
+    /**
+     * Šipka uživatele (autosave po každé šipce). Idempotentní přes dartId.
+     *
+     * @param array<string, mixed> $raw
+     * @return array<string, mixed>
+     */
+    public function dart(int $userId, string $publicId, int $matchId, array $raw): array
+    {
+        $response = $this->saves->mutate($userId, $publicId, 'dart', null, null, $raw, function (array $career) use ($matchId, $raw): array {
+            if ($career['game_status'] !== 'in_match' || (int) $career['active_match_id'] !== $matchId) {
+                throw new CareerException('Tenhle zápas teď neběží.', 409, 'not_in_match');
+            }
+            $r = $this->world->matches->dart($career, $matchId, $raw);
+            $changes = $r['finished'] ? ['game_status' => 'idle', 'active_match_id' => null, 'active_event_id' => null, 'active_tournament_id' => null] : [];
+
+            return ['changes' => $changes, 'result' => $r, 'reason' => $r['finished'] ? 'match_finished' : 'dart', 'checkpoint' => $r['finished']];
+        });
+        $career = $this->access->own($userId, $publicId);
+        $response['match'] = $this->world->matches->view($career, $matchId);
+
+        return $response;
+    }
+
+    /** @return array<string, mixed> */
+    public function undoDart(int $userId, string $publicId, int $matchId): array
+    {
+        $response = $this->saves->mutate($userId, $publicId, 'undo', null, null, ['match' => $matchId, 'n' => microtime(true)], function (array $career) use ($matchId): array {
+            if ($career['game_status'] !== 'in_match' || (int) $career['active_match_id'] !== $matchId) {
+                throw new CareerException('Tenhle zápas teď neběží.', 409, 'not_in_match');
+            }
+            $this->world->matches->undo($career, $matchId);
+
+            return ['result' => ['undone' => true], 'reason' => 'undo', 'checkpoint' => false];
+        });
+        $response['match'] = $this->world->matches->view($this->access->own($userId, $publicId), $matchId);
+
+        return $response;
+    }
+
+    // ───────────── trénink, vybavení, sponzoři ─────────────
+
+    /**
+     * TrainingEngine: jeden trénink za herní den. Zlepšení se zmenšuje s úrovní, přidává únavu, něco stojí.
+     *
+     * @param array<string, mixed> $raw
+     * @return array<string, mixed>
+     */
+    public function train(int $userId, string $publicId, array $raw, ?string $idempotencyKey): array
+    {
+        $focus = is_string($raw['focus'] ?? null) && in_array($raw['focus'], ['scoring', 'finishing', 'consistency', 'mental', 'rest'], true) ? $raw['focus'] : null;
+        $intensity = is_string($raw['intensity'] ?? null) && isset(FinanceEngine::TRAINING[$raw['intensity']]) ? $raw['intensity'] : 'normal';
+        if ($focus === null) {
+            throw CareerException::validation(['focus' => 'Vyber zaměření tréninku.']);
+        }
+
+        return $this->saves->mutate($userId, $publicId, 'train', $idempotencyKey, null, ['focus' => $focus, 'intensity' => $intensity], function (array $career) use ($focus, $intensity): array {
+            if ($career['game_status'] !== 'idle') {
+                throw new CareerException('Trénovat jde, jen když nic nečeká na rozhodnutí.', 409, 'decision_pending');
+            }
+            $careerId = (int) $career['id'];
+            $date = (string) $career['current_game_date'];
+            if ($this->careerDb->fetch('SELECT 1 FROM career_training WHERE career_id = ? AND game_date = ?', [$careerId, $date]) !== null) {
+                throw new CareerException('Dnes už jsi trénoval. Posuň čas o den.', 409, 'already_trained');
+            }
+            $plan = FinanceEngine::TRAINING[$intensity];
+            $user = $this->careerDb->fetch('SELECT p.id, a.* FROM career_players p JOIN career_player_attributes a ON a.career_player_id = p.id WHERE p.career_id = ? AND p.is_user = 1', [$careerId]);
+            if ($plan['cost'] > 0 && $career['career_type'] === 'realistic' && $this->world->finance->balance($careerId) < $plan['cost']) {
+                throw new CareerException('Na trénink s koučem nemáš dost peněz.', 409, 'insufficient_funds');
+            }
+            $effect = [];
+            $fatigue = (int) $user['fatigue'];
+            if ($focus === 'rest') {
+                $fatigue = max(0, $fatigue - 12);
+                $effect['fatigue'] = -12;
+            } else {
+                // Klesající výnos: čím lepší atribut, tím menší zisk
+                $gain = $plan['gain'] * (1 - min(0.9, (float) $user['three_dart_average'] / 120)) * 2;
+                $updates = match ($focus) {
+                    'scoring' => ['three_dart_average' => round((float) $user['three_dart_average'] + $gain, 2), 'first9_average' => round((float) $user['first9_average'] + $gain * 1.1, 2), 'scoring' => min(99, (int) $user['scoring'] + ($gain > 0.25 ? 1 : 0))],
+                    'finishing' => ['checkout_pct' => round(min(60, (float) $user['checkout_pct'] + $gain * 0.8), 2), 'finishing' => min(99, (int) $user['finishing'] + ($gain > 0.2 ? 1 : 0))],
+                    'consistency' => ['consistency' => min(99, (int) $user['consistency'] + 1)],
+                    'mental' => ['pressure' => min(99, (int) $user['pressure'] + 1), 'mental' => min(99, (int) $user['mental'] + 1), 'deciding_leg' => min(99, (int) $user['deciding_leg'] + ($intensity === 'hard' ? 1 : 0))],
+                };
+                $this->careerDb->update('career_player_attributes', $updates, 'career_player_id = :pid', ['pid' => (int) $user['id']]);
+                $effect = $updates;
+                $fatigue = min(60, $fatigue + $plan['fatigue']);
+                $effect['fatigue'] = $plan['fatigue'];
+            }
+            $this->careerDb->query('UPDATE career_player_attributes SET fatigue = ? WHERE career_player_id = ?', [$fatigue, (int) $user['id']]);
+            if ($plan['cost'] > 0 && $focus !== 'rest') {
+                $this->world->finance->book($careerId, $date, 'training', -$plan['cost'], 'Trénink s koučem (' . $focus . ')', 'training:' . $date, true);
+            }
+            $this->careerDb->insert('career_training', ['career_id' => $careerId, 'game_date' => $date, 'focus' => $focus, 'intensity' => $intensity, 'cost' => $focus === 'rest' ? 0 : $plan['cost'], 'effect' => json_encode($effect)]);
+
+            return ['result' => ['focus' => $focus, 'intensity' => $intensity, 'effect' => $effect], 'reason' => 'training'];
+        });
+    }
+
+    /** @return array<string, mixed> */
+    public function buyEquipment(int $userId, string $publicId, array $raw, ?string $idempotencyKey): array
+    {
+        $item = is_string($raw['item'] ?? null) && isset(FinanceEngine::EQUIPMENT[$raw['item']]) ? $raw['item'] : null;
+        if ($item === null) {
+            throw CareerException::validation(['item' => 'Neznámé vybavení.']);
+        }
+
+        return $this->saves->mutate($userId, $publicId, 'equipment', $idempotencyKey, null, ['item' => $item], function (array $career) use ($item): array {
+            $careerId = (int) $career['id'];
+            $spec = FinanceEngine::EQUIPMENT[$item];
+            if ($this->careerDb->fetch('SELECT 1 FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$careerId, 'equipment:' . $item]) !== null) {
+                throw new CareerException('Tohle vybavení už máš.', 409, 'already_owned');
+            }
+            if ($career['career_type'] === 'realistic' && $this->world->finance->balance($careerId) < $spec['cost']) {
+                throw new CareerException('Na ' . $spec['name'] . ' nemáš dost peněz.', 409, 'insufficient_funds');
+            }
+            $user = $this->careerDb->fetch('SELECT p.id, a.* FROM career_players p JOIN career_player_attributes a ON a.career_player_id = p.id WHERE p.career_id = ? AND p.is_user = 1', [$careerId]);
+            $updates = [];
+            foreach (['consistency', 'scoring', 'finishing', 'mental'] as $attr) {
+                if (isset($spec[$attr])) {
+                    $updates[$attr] = min(99, (int) $user[$attr] + $spec[$attr]);
+                }
+            }
+            $this->careerDb->update('career_player_attributes', $updates, 'career_player_id = :pid', ['pid' => (int) $user['id']]);
+            $this->world->finance->book($careerId, (string) $career['current_game_date'], 'equipment', -$spec['cost'], $spec['name'], 'equipment:' . $item, true);
+
+            return ['result' => ['item' => $item, 'effect' => $updates], 'reason' => 'equipment'];
+        });
+    }
+
+    /** @return array<string, mixed> */
+    public function sponsor(int $userId, string $publicId, int $sponsorId, array $raw, ?string $idempotencyKey): array
+    {
+        $accept = ($raw['choice'] ?? '') === 'accept';
+
+        return $this->saves->mutate($userId, $publicId, 'sponsor', $idempotencyKey, null, ['sponsor' => $sponsorId, 'accept' => $accept], function (array $career) use ($sponsorId, $accept): array {
+            $this->world->finance->decideSponsor((int) $career['id'], $sponsorId, $accept, (string) $career['current_game_date']);
+
+            return ['result' => ['sponsor' => $sponsorId, 'accepted' => $accept], 'reason' => 'sponsor'];
+        });
     }
 
     /** Měkké smazání: kariéra zmizí uživateli, data zůstanou pro diagnostiku a obnovu adminem. */

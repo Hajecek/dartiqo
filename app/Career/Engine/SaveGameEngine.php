@@ -64,7 +64,10 @@ final class SaveGameEngine
             $this->db->update('career_saves', $changes, 'id = :career_id', ['career_id' => $careerId]);
 
             $fresh = $this->db->fetch('SELECT * FROM career_saves WHERE id = ?', [$careerId]) ?? $career;
-            $this->checkpoint($fresh, $outcome['reason'] ?? $operation);
+            // Šipky se ukládají samy (career_match_darts); checkpoint jen u důležitých okamžiků
+            if (($outcome['checkpoint'] ?? true) === true) {
+                $this->checkpoint($fresh, $outcome['reason'] ?? $operation);
+            }
             $response = [
                 'ok' => true,
                 'operation' => $operation,
