@@ -160,6 +160,8 @@ final class MatchEngine
             'sets_to_win' => (int) ($round['sets_to_win'] ?? 1),
             'active_slot' => (int) $m['active_slot'],
             'user_slot' => $state !== null ? (int) $state['userSlot'] : null,
+            // Po simulaci se živý stav maže; kdo je uživatel, musí aplikace poznat i u dohraného zápasu
+            'user_player_id' => (int) ($this->tournaments->userPlayer((int) $career['id'])['id'] ?? 0) ?: null,
             'next_seq' => count($darts),
             'state_version' => (int) $m['state_version'],
             'players' => $state === null ? [] : array_map(static fn (int $i) => [
