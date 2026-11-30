@@ -37,7 +37,7 @@ if (!function_exists('career_date')) {
             'tier' => ['amateur' => 'Amatérský', 'regional' => 'Regionální', 'qschool' => 'Q-School', 'development' => 'Development Tour', 'challenge' => 'Challenge Tour', 'protour' => 'ProTour', 'european' => 'European Tour', 'major' => 'Major', 'other' => 'Ostatní'],
             'event' => ['registration' => 'Registrace', 'tournament_start' => 'Start turnaje', 'round' => 'Zápas v turnaji', 'season_end' => 'Konec sezóny', 'month' => 'Nový měsíc'],
             'status' => ['idle' => 'Připraveno', 'awaiting_decision' => 'Čeká na tvoje rozhodnutí', 'in_match' => 'Rozehraný zápas', 'simulating' => 'Probíhá simulace'],
-            'requirement' => ['open' => 'Otevřený pro všechny', 'tour_card' => 'Jen s Tour Card', 'no_tour_card' => 'Jen bez Tour Card', 'invitation' => 'Na pozvánku'],
+            'requirement' => ['open' => 'Otevřený pro všechny', 'tour_card' => 'Jen s Tour Card', 'no_tour_card' => 'Jen bez Tour Card', 'invitation' => 'Kvalifikace z žebříčků'],
         ];
 
         return $labels[$group][$value ?? ''] ?? (string) $value;
