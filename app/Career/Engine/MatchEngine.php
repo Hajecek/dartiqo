@@ -185,8 +185,8 @@ final class MatchEngine
             'mode' => $m['mode'],
             'simulation' => self::simulation($m),
             'result' => $m['status'] === 'completed' ? [
-                'p1' => ['id' => (int) $m['player1_id'], 'name' => $names[(int) $m['player1_id']] ?? '', 'legs' => (int) $m['p1_legs'], 'sets' => (int) $m['p1_sets'], 'average' => $m['p1_average'] !== null ? (float) $m['p1_average'] : null, 's180' => (int) $m['p1_180s'], 'high_checkout' => $m['p1_high_checkout'] !== null ? (int) $m['p1_high_checkout'] : null],
-                'p2' => ['id' => (int) $m['player2_id'], 'name' => $names[(int) $m['player2_id']] ?? '', 'legs' => (int) $m['p2_legs'], 'sets' => (int) $m['p2_sets'], 'average' => $m['p2_average'] !== null ? (float) $m['p2_average'] : null, 's180' => (int) $m['p2_180s'], 'high_checkout' => $m['p2_high_checkout'] !== null ? (int) $m['p2_high_checkout'] : null],
+                'p1' => ['id' => (int) $m['player1_id'], 'photo' => CareerPhotos::url((int) $m['player1_id']), 'name' => $names[(int) $m['player1_id']] ?? '', 'legs' => (int) $m['p1_legs'], 'sets' => (int) $m['p1_sets'], 'average' => $m['p1_average'] !== null ? (float) $m['p1_average'] : null, 's180' => (int) $m['p1_180s'], 'high_checkout' => $m['p1_high_checkout'] !== null ? (int) $m['p1_high_checkout'] : null],
+                'p2' => ['id' => (int) $m['player2_id'], 'photo' => CareerPhotos::url((int) $m['player2_id']), 'name' => $names[(int) $m['player2_id']] ?? '', 'legs' => (int) $m['p2_legs'], 'sets' => (int) $m['p2_sets'], 'average' => $m['p2_average'] !== null ? (float) $m['p2_average'] : null, 's180' => (int) $m['p2_180s'], 'high_checkout' => $m['p2_high_checkout'] !== null ? (int) $m['p2_high_checkout'] : null],
             ] : null,
             'darts' => array_map(static fn (array $d): array => [
                 'seq' => (int) $d['seq'], 'slot' => (int) $d['slot'], 'ai' => (bool) $d['by_ai'], 'set' => (int) $d['set_no'], 'leg' => (int) $d['leg_no'],
