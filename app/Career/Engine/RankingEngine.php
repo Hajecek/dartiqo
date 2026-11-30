@@ -125,6 +125,35 @@ final class RankingEngine
     }
 
     /** @return array<int, int> career_player_id => pozice */
+    /**
+     * Pořadí k datu jen pro čtení (kvalifikace). Uložený žebříček ani pohyb v něm nemění.
+     *
+     * @return list<array{player_id:int, position:int, amount:float}>
+     */
+    public function standings(int $careerId, string $system, string $date): array
+    {
+        $rows = $this->db->fetchAll(
+            'SELECT t.career_player_id, SUM(t.amount) AS total
+             FROM career_ranking_transactions t JOIN career_players p ON p.id = t.career_player_id
+             WHERE t.career_id = ? AND t.ranking_system = ? AND t.earned_on <= ? AND (t.expires_on IS NULL OR t.expires_on > ?) AND p.status = \'active\'
+             GROUP BY t.career_player_id HAVING total > 0
+             ORDER BY total DESC, t.career_player_id',
+            [$careerId, $system, $date, $date]
+        );
+        $out = [];
+        $position = 0;
+        $last = null;
+        foreach ($rows as $i => $r) {
+            if ($last === null || (float) $r['total'] !== $last) {
+                $position = $i + 1;
+                $last = (float) $r['total'];
+            }
+            $out[] = ['player_id' => (int) $r['career_player_id'], 'position' => $position, 'amount' => (float) $r['total']];
+        }
+
+        return $out;
+    }
+
     public function positions(int $careerId, string $system): array
     {
         $out = [];
