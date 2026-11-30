@@ -226,7 +226,7 @@ final class SeasonEngine
             [$start, $days] = $this->typicalSlot($t, $season);
             $end = GameDate::addDays($start, $days - 1);
             // Liga večerů se hraje souběžně s ostatními turnaji: neposouvá se a nic neblokuje
-            $eveningLeague = stripos((string) $t['name'], 'premier league') !== false;
+            $eveningLeague = self::isEveningLeague($t);
             for ($tries = 0; !$eveningLeague && $tries < 8 && $collides($start, $end) && in_array($t['tier'], ['major', 'european', 'protour'], true); $tries++) {
                 $start = GameDate::addDays($start, 7);
                 $end = GameDate::addDays($start, $days - 1);
@@ -263,7 +263,7 @@ final class SeasonEngine
             str_contains($name, 'masters') => [self::nth($season, 1, 3, 4), 5],
             str_contains($name, 'uk open') => [self::nth($season, 3, 5, 1), 3],
             // Liga večerů: první čtvrtek v únoru, jednou týdně, play-off po posledním večeru
-            str_contains($name, 'premier league') => [self::nth($season, 2, 4, 1), 7 * 16 + 1],
+            self::isEveningLeague($t) => [self::nth($season, 2, 4, 1), 7 * 16 + 1],
             str_contains($name, 'world cup') => [self::nth($season, 6, 4, 2), 4],
             str_contains($name, 'matchplay') => [self::nth($season, 7, 6, 3), 9],
             str_contains($name, 'grand prix') => [self::nth($season, 10, 1, 1), 7],
@@ -279,6 +279,12 @@ final class SeasonEngine
             $t['tier'] === 'qschool' => [self::nth($season, 1, 1, 2), 4],
             default => $spread(3, 11, 6, 1),
         };
+    }
+
+    /** Premier League PDC (liga večerů); regionální ligy jako ANZ Premier League jsou běžné turnaje. */
+    private static function isEveningLeague(array $t): bool
+    {
+        return ($t['tier'] ?? '') === 'major' && stripos((string) $t['name'], 'premier league') !== false;
     }
 
     public static function tierFor(string $category, string $name = '', string $series = ''): string
