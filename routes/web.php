@@ -129,6 +129,7 @@ $router->post('/api/v1/careers/{id}/events/{eventId}/decide', [ApiCareerControll
 $router->post('/api/v1/careers/{id}/rename', [ApiCareerController::class, 'rename']);
 $router->post('/api/v1/careers/{id}/delete', [ApiCareerController::class, 'destroy']);
 $router->get('/api/v1/careers/{id}/matches/{matchId}', [ApiCareerController::class, 'match']);
+$router->get('/api/v1/careers/{id}/matches/{matchId}/forecast', [ApiCareerController::class, 'forecast']);
 $router->post('/api/v1/careers/{id}/matches/{matchId}/darts', [ApiCareerController::class, 'dart']);
 $router->post('/api/v1/careers/{id}/matches/{matchId}/undo', [ApiCareerController::class, 'undo']);
 $router->post('/api/v1/careers/{id}/training', [ApiCareerController::class, 'training']);

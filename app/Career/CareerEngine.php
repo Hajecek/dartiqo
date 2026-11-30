@@ -280,6 +280,18 @@ final class CareerEngine
     }
 
     /**
+     * Předpověď zápasu uživatele (jen čte, nic neukládá). Vlastnictví kariéry ověří access->own.
+     *
+     * @return array<string, mixed>
+     */
+    public function forecast(int $userId, string $publicId, int $matchId): array
+    {
+        $career = $this->access->own($userId, $publicId);
+
+        return ['forecast' => $this->world->tournaments->forecastUserMatch($career, $matchId)];
+    }
+
+    /**
      * Šipka uživatele (autosave po každé šipce). Idempotentní přes dartId.
      *
      * @param array<string, mixed> $raw

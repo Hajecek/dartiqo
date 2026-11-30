@@ -31,6 +31,7 @@ final class TournamentEngine
     ];
 
     private readonly MatchSimulator $simulator;
+    private readonly VisitSimulator $visits;
     public readonly QualificationEngine $qualification;
 
     public function __construct(
@@ -41,6 +42,7 @@ final class TournamentEngine
         private readonly CareerRules $rules,
     ) {
         $this->simulator = new MatchSimulator();
+        $this->visits = new VisitSimulator();
         $this->qualification = new QualificationEngine($db, $rankings);
     }
 
@@ -226,17 +228,7 @@ final class TournamentEngine
             $this->db->update('career_matches', ['status' => 'walkover', 'winner_id' => $winner, 'game_date' => $date, 'state' => null], 'id = :mid', ['mid' => (int) $m['id']]);
             $this->chronicle->news($careerId, $date, 'match', 'Odstoupil jsi ze zápasu: ' . $t['name'], null, 'withdraw:' . $m['id'], 1, true);
         } else {
-            $from = null;
-            if ($m['status'] === 'in_progress' && $m['state'] !== null) {
-                $state = json_decode((string) $m['state'], true) ?: [];
-                $slots = $state['slots'] ?? [(int) $m['player1_id'], (int) $m['player2_id']];
-                $p1Slot = $slots[0] === (int) $m['player1_id'] ? 0 : 1;
-                $from = [
-                    'p1_legs' => (int) ($state['players'][$p1Slot]['legs'] ?? 0), 'p2_legs' => (int) ($state['players'][1 - $p1Slot]['legs'] ?? 0),
-                    'p1_sets' => (int) ($state['players'][$p1Slot]['sets'] ?? 0), 'p2_sets' => (int) ($state['players'][1 - $p1Slot]['sets'] ?? 0),
-                ];
-            }
-            $this->simulateMatch($career, $t, $round, $m, $date, $from);
+            $this->simulateMatch($career, $t, $round, $m, $date, $this->resumeFrom($m));
         }
         $this->finishRound($career, $t, $round, $date);
     }
@@ -846,18 +838,90 @@ final class TournamentEngine
 
     // ───────────── simulace ─────────────
 
-    /** @param array<string, int>|null $from */
-    private function simulateMatch(array $career, array $t, array $round, array $m, string $date, ?array $from = null): void
+    /**
+     * Rozehraný zápas uživatele jako výchozí bod simulace (skóre v legu, odehrané statistiky).
+     *
+     * @param array<string, mixed> $m
+     * @return array<string, mixed>|null
+     */
+    private function resumeFrom(array $m): ?array
     {
-        $attrs = $this->attributes([(int) $m['player1_id'], (int) $m['player2_id']]);
+        if ($m['status'] !== 'in_progress' || $m['state'] === null) {
+            return null;
+        }
+        $state = json_decode((string) $m['state'], true) ?: [];
+        $slots = $state['slots'] ?? [(int) $m['player1_id'], (int) $m['player2_id']];
+
+        return VisitSimulator::fromState($state, $slots[0] === (int) $m['player1_id'] ? 0 : 1, (int) $m['active_slot']);
+    }
+
+    /** @return array{legs_to_win:int, sets_to_win:int, stage:float} */
+    private function format(array $t, array $round): array
+    {
         $roundsTotal = (int) ($this->db->fetch('SELECT MAX(round_no) AS n FROM career_tournament_rounds WHERE career_tournament_id = ?', [(int) $t['id']])['n'] ?? 1);
-        $rng = DeterministicRandom::for((int) $career['simulation_seed'], 'match', (string) $m['id']);
-        $r = $this->simulator->simulate($attrs[(int) $m['player1_id']], $attrs[(int) $m['player2_id']], [
+
+        return [
             'legs_to_win' => (int) $round['legs_to_win'],
             'sets_to_win' => (int) $round['sets_to_win'],
             'stage' => $roundsTotal > 0 ? (int) $round['round_no'] / $roundsTotal : 0,
-            'from' => $from ?? [],
-        ], $rng);
+        ];
+    }
+
+    /**
+     * Předpověď zápasu uživatele z aktuálního stavu (Monte Carlo modelem VisitSimulator), z pohledu uživatele.
+     *
+     * @param array<string, mixed> $career
+     * @return array<string, mixed>
+     */
+    public function forecastUserMatch(array $career, int $matchId): array
+    {
+        $careerId = (int) $career['id'];
+        $m = $this->db->fetch('SELECT * FROM career_matches WHERE id = ? AND career_id = ? AND is_user = 1', [$matchId, $careerId]);
+        if ($m === null) {
+            throw new CareerException('Zápas nenalezen.', 404, 'not_found');
+        }
+        if (!in_array($m['status'], ['scheduled', 'in_progress'], true)) {
+            throw new CareerException('Zápas už skončil.', 409, 'match_finished');
+        }
+        $round = $this->db->fetch('SELECT * FROM career_tournament_rounds WHERE id = ?', [(int) $m['round_id']]);
+        $t = $this->tournament($careerId, (int) $round['career_tournament_id']);
+        $attrs = $this->attributes([(int) $m['player1_id'], (int) $m['player2_id']]);
+        $from = $this->resumeFrom($m);
+        $format = $this->format($t, $round) + ['from' => $from ?? []];
+        $f = $this->visits->forecast($attrs[(int) $m['player1_id']], $attrs[(int) $m['player2_id']], $format, (int) $career['simulation_seed'], $m['id'] . ':' . $m['state_version']);
+        $userIsP1 = (int) $m['player1_id'] === (int) ($this->userPlayer($careerId)['id'] ?? 0);
+        $flip = static fn (array $o): array => ['me' => $userIsP1 ? $o['p1'] : $o['p2'], 'them' => $userIsP1 ? $o['p2'] : $o['p1'], 'probability' => $o['probability']];
+
+        return [
+            'model' => VisitSimulator::MODEL,
+            'runs' => $f['runs'],
+            'win_probability' => $userIsP1 ? $f['p1_win'] : round(1 - $f['p1_win'], 3),
+            'outcomes' => array_map($flip, $f['outcomes']),
+            'my_average' => $userIsP1 ? $f['p1_average'] : $f['p2_average'],
+            'their_average' => $userIsP1 ? $f['p2_average'] : $f['p1_average'],
+            'my_skill' => (float) $attrs[$userIsP1 ? (int) $m['player1_id'] : (int) $m['player2_id']]['three_dart_average'],
+            'their_skill' => (float) $attrs[$userIsP1 ? (int) $m['player2_id'] : (int) $m['player1_id']]['three_dart_average'],
+            'my_checkout' => (float) $attrs[$userIsP1 ? (int) $m['player1_id'] : (int) $m['player2_id']]['checkout_pct'],
+            'their_checkout' => (float) $attrs[$userIsP1 ? (int) $m['player2_id'] : (int) $m['player1_id']]['checkout_pct'],
+            'sets' => (int) $round['sets_to_win'] > 1,
+            'resumed' => $from !== null,
+        ];
+    }
+
+    /** @param array<string, mixed>|null $from */
+    private function simulateMatch(array $career, array $t, array $round, array $m, string $date, ?array $from = null): void
+    {
+        $attrs = $this->attributes([(int) $m['player1_id'], (int) $m['player2_id']]);
+        $rng = DeterministicRandom::for((int) $career['simulation_seed'], 'match', (string) $m['id']);
+        $format = $this->format($t, $round) + ['from' => $from ?? []];
+        // Zápas uživatele počítá podrobný model návštěva po návštěvě, ostatní zápasy rychlý model po legech
+        $detailed = (int) $m['is_user'] === 1;
+        $r = $detailed
+            ? $this->visits->simulate($attrs[(int) $m['player1_id']], $attrs[(int) $m['player2_id']], $format, $rng)
+            : $this->simulator->simulate($attrs[(int) $m['player1_id']], $attrs[(int) $m['player2_id']], $format, $rng);
+        $summary = $detailed
+            ? ['model' => VisitSimulator::MODEL, 'simulated' => true, 'resumed' => $from !== null, 'legs' => $r['legs'], 'timeline' => $r['timeline'], 'stats' => $r['stats']]
+            : ['legs' => $r['legs'], 'simulated' => true, 'resumed_from' => $from];
         $this->db->update('career_matches', [
             'status' => 'completed',
             'mode' => 'simulated',
@@ -867,7 +931,7 @@ final class TournamentEngine
             'p1_180s' => $r['p1_180s'], 'p2_180s' => $r['p2_180s'],
             'p1_high_checkout' => $r['p1_high_checkout'], 'p2_high_checkout' => $r['p2_high_checkout'],
             'p1_checkout_pct' => $r['p1_checkout_pct'], 'p2_checkout_pct' => $r['p2_checkout_pct'],
-            'summary' => json_encode(['legs' => $r['legs'], 'simulated' => true, 'resumed_from' => $from]),
+            'summary' => json_encode($summary),
             'game_date' => $date,
             'state' => null,
         ], 'id = :mid', ['mid' => (int) $m['id']]);
