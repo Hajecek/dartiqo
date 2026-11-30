@@ -25,6 +25,17 @@ $h2h = $info['head_to_head'];
 <?php require __DIR__ . '/_section_header.php'; ?>
 <div class="grid gap-4 lg:grid-cols-12">
 <section class="panel lg:col-span-7">
+<div class="mb-5 flex items-center gap-4">
+<?= career_player_photo($pl, $accountPhoto ?? null, 'size-24 text-2xl') ?>
+<div class="min-w-0 text-xs text-zinc-500">
+<?php if (!empty($info['photo'])): $ph = $info['photo']; ?>
+Foto: <?= e((string) ($ph['author'] ?? 'neznámý autor')) ?>, <?php if ($ph['license_url']): ?><a class="underline hover:text-zinc-300" href="<?= e($ph['license_url']) ?>" target="_blank" rel="noopener"><?= e((string) $ph['license']) ?></a><?php else: ?><?= e((string) $ph['license']) ?><?php endif; ?>, <a class="underline hover:text-zinc-300" href="<?= e((string) $ph['page_url']) ?>" target="_blank" rel="noopener">Wikimedia Commons</a>.
+<?php elseif ($pl['is_user']): ?>Tvoje profilová fotka z Dartiqo.
+<?php elseif ($pl['origin'] === 'generated'): ?>Fiktivní hráč, fotku nemá.
+<?php else: ?>Volně licencovaná fotka tohoto hráče není k dispozici.
+<?php endif; ?>
+</div>
+</div>
 <div class="flex items-baseline justify-between gap-3"><h2 class="text-lg">Hráčský profil</h2><span class="text-xs text-zinc-500"><?= e($sourceLabel) ?></span></div>
 <dl class="mt-4 grid grid-cols-3 gap-3 [&_dd]:num [&_dd]:mt-0.5 [&_dd]:text-2xl [&_dt]:text-xs [&_dt]:text-zinc-500">
 <div><dt>Průměr</dt><dd><?= number_format($a['three_dart_average'], 1, ',', '') ?></dd></div>
