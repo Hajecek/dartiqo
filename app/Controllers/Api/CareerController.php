@@ -79,6 +79,13 @@ final class CareerController extends ApiController
     }
 
     /** @param array<string, string> $params */
+    public function forecast(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->forecast($userId, (string) ($params['id'] ?? ''), (int) ($params['matchId'] ?? 0)));
+    }
+
+    /** @param array<string, string> $params */
     public function dart(Request $request, array $params = []): void
     {
         $userId = (int) $this->requireUser($request)['id'];

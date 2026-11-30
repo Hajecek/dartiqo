@@ -57,6 +57,26 @@ test('simulátor: stejný seed = stejný zápas, silnější hráč vyhrává č
     same(4, max($sets['p1_sets'], $sets['p2_sets']));
 });
 
+test('model návštěv: průměr, checkout a 180 odpovídají atributům hráče', function (): void {
+    $mk = fn (float $avg, float $co, float $p) => ['three_dart_average' => $avg, 'checkout_pct' => $co, 'consistency' => 60, 'pressure' => 55, 'deciding_leg' => 55, 'per_leg_180' => $p, 'form' => 50, 'fatigue' => 0];
+    $sim = new \App\Career\Engine\VisitSimulator();
+    same($sim->simulate($mk(95, 40, .3), $mk(90, 37, .2), ['legs_to_win' => 6, 'sets_to_win' => 1], DeterministicRandom::for(5, 'v')), $sim->simulate($mk(95, 40, .3), $mk(90, 37, .2), ['legs_to_win' => 6, 'sets_to_win' => 1], DeterministicRandom::for(5, 'v')));
+    foreach ([[70, 28], [95, 40]] as [$avg, $co]) {
+        $sum = 0.0; $hit = 0; $att = 0;
+        for ($i = 0; $i < 60; $i++) {
+            $r = $sim->simulate($mk($avg, $co, .25), $mk($avg, $co, .25), ['legs_to_win' => 6, 'sets_to_win' => 1], DeterministicRandom::for(3, (string) $avg, (string) $i));
+            $sum += $r['stats'][0]['average'];
+            $hit += $r['stats'][0]['checkout_hits'];
+            $att += $r['stats'][0]['checkout_attempts'];
+        }
+        ok(abs($sum / 60 - $avg) < 2.5, 'průměr ' . round($sum / 60, 1) . ' u hráče s ' . $avg);
+        ok(abs($hit / $att * 100 - $co) < 5, 'checkout ' . round($hit / $att * 100, 1) . ' % u hráče s ' . $co);
+    }
+    $sets = $sim->simulate($mk(95, 40, .3), $mk(95, 40, .3), ['legs_to_win' => 3, 'sets_to_win' => 4], DeterministicRandom::for(2, 's'));
+    same(4, max($sets['p1_sets'], $sets['p2_sets']));
+    same($sets['p1_legs'] + $sets['p2_legs'], count($sets['timeline']));
+});
+
 test('svět: turnaje se odehrají, pavouk sedí a prize money je jen jednou', function (): void {
     $c = newCareer(USER_W, ['start_level' => 'tour_card']);
     autoDecline($c['id']);
@@ -157,11 +177,18 @@ test('rozehraný zápas jde dosimulovat z aktuálního skóre', function (): voi
     for ($i = 0; $i < 9; $i++) {
         $m = engine()->dart(USER_W, $c['id'], $matchId, perfectDart($m))['match'];
     }
+    $f = engine()->forecast(USER_W, $c['id'], $matchId)['forecast'];
+    ok($f['win_probability'] >= 0 && $f['win_probability'] <= 1 && $f['resumed'], 'předpověď z rozehraného stavu');
+    ok(abs(array_sum(array_column($f['outcomes'], 'probability')) - 1) < 0.01, 'pravděpodobnosti výsledků dají 1');
     $sim = engine()->decide(USER_W, $c['id'], $s['pending_decision']['event_id'], ['choice' => 'simulate'], null);
     same('idle', $sim['state']['career']['game_status']);
     $row = career_db()->fetch('SELECT status, mode, summary FROM career_matches WHERE id = ?', [$matchId]);
     same('completed', $row['status']);
-    ok(json_decode($row['summary'], true)['resumed_from'] !== null, 'simulace navázala na rozehrané skóre');
+    $summary = json_decode($row['summary'], true);
+    ok($summary['resumed'] === true && $summary['model'] === 'visit-v1', 'simulace navázala na rozehrané skóre');
+    $view = engine()->match(USER_W, $c['id'], $matchId)['match'];
+    ok(count($view['simulation']['legs']) === $view['result']['p1']['legs'] + $view['result']['p2']['legs'], 'každý leg je v průběhu zápasu');
+    ok($view['simulation']['p1']['darts'] + $view['simulation']['p2']['darts'] >= 9, 'statistiky zahrnují odehrané šipky');
 });
 
 test('Q-School rozdá Tour Card a konec sezóny posune svět', function (): void {
