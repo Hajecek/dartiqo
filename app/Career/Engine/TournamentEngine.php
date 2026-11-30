@@ -850,6 +850,11 @@ final class TournamentEngine
             return null;
         }
         $state = json_decode((string) $m['state'], true) ?: [];
+        // Zahájený zápas bez jediné šipky uživatele je pořád celý ke simulaci
+        $thrown = $this->db->fetch('SELECT 1 FROM career_match_darts WHERE match_id = ? AND by_ai = 0 LIMIT 1', [(int) $m['id']]);
+        if ($thrown === null) {
+            return null;
+        }
         $slots = $state['slots'] ?? [(int) $m['player1_id'], (int) $m['player2_id']];
 
         return VisitSimulator::fromState($state, $slots[0] === (int) $m['player1_id'] ? 0 : 1, (int) $m['active_slot']);
