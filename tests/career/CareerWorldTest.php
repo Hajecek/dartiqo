@@ -376,3 +376,12 @@ test('Premier League: večery, tabulka, play-off, výplaty za místa a bonusy za
     $after = (float) $db->fetch('SELECT SUM(a.career_earnings) AS s FROM career_player_attributes a JOIN career_players p ON p.id = a.career_player_id WHERE p.career_id = ?', [(int) row($c['id'])['id']])['s'];
     same(1250000, (int) round($after - $before), 'celý fond včetně bonusů');
 });
+
+test('kalendář: jen Premier League PDC je liga večerů, regionální ANZ Premier League ne', function (): void {
+    $slot = new ReflectionMethod(App\Career\Engine\SeasonEngine::class, 'typicalSlot');
+    $engine = (new ReflectionClass(App\Career\Engine\SeasonEngine::class))->newInstanceWithoutConstructor();
+    [, $pl] = $slot->invoke($engine, ['name' => 'Premier League Darts', 'category' => 'premier_invitational', 'tier' => 'major'], 2026);
+    [, $anz] = $slot->invoke($engine, ['name' => 'ANZ Premier League', 'category' => 'affiliate', 'tier' => 'regional'], 2026);
+    same(113, $pl);
+    same(1, $anz);
+});
