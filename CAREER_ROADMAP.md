@@ -60,7 +60,9 @@ Další fáze začíná, až předchozí spolehlivě funguje (testy + ověřený
 Hotovo a pokryto testy (`tests/career/CareerWorldTest.php`): simulace světa (všechny turnaje sezóny), pavouk s nasazením a volnými postupy, prize money právě jednou, žebříčky podle pravidel a herního data, zápas v aplikaci šipka po šipce s AI a obnovou, Q‑School a Tour Card, konec sezóny (karty, vývoj, konce kariér, talenti, shrnutí), finance a sponzoři, trénink a vybavení, zprávy a trofeje, rivalové, H2H. Web: dashboard v původním designu + podstránky; aplikace: založení kariéry, dashboard, zápas.
 
 Známá omezení:
-- Katalog turnajů 2026 od uživatele zatím není celý naimportovaný (v chatu přišel useknutý); převod formátu je hotový a otestovaný na výňatku.
+- Katalog turnajů 2026 (`database/career/data/pdc-2026-catalog.json`, 146 turnajů) je naimportovaný: 115 s ověřeným datem, 31 bez data (hra jim přidělí odhadnutý termín, označený `*`). Turnaje bez zveřejněného prize money (World Series, World Cup, World Youth, Q-School, affiliate) mají simulované částky.
+- Výplaty mimo vyřazovací pavouk (skupiny Grand Slamu, 5.–8. místo a bonus za večer v Premier League) se zatím nevyplácejí; v datech jsou uložené.
+- World Youth Championship se hraje podle pravidel Development Tour (věkový limit).
 - Statistiky hráčů PDC chybí (zdroje blokují stahování) → odhad z žebříčku.
 - Premier League, World Cup (páry) a World Series se hrají jako vyřazovací turnaje na pozvánku (zjednodušení).
 - Tie-break / sudden death ve finálovém setu MS se nesimuluje.

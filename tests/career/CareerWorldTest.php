@@ -250,3 +250,17 @@ test('obrazovky: žebříčky, hráči, profil s H2H, pavouk, zprávy', function
     throws(fn () => engine()->queries->tournament(USER_A, $c['id'], $tid), 'not_found');
     ok(engine()->queries->news(row($c['id'])) !== []);
 });
+
+test('katalog: úroveň turnaje podle kategorie, názvu a série', function (): void {
+    $tier = [App\Career\Engine\SeasonEngine::class, 'tierFor'];
+    same('european', $tier('pro_tour', 'Poland Darts Open', 'European Tour'));
+    same('protour', $tier('pro_tour', 'Players Championship 7', 'Players Championship'));
+    same('major', $tier('premier_ranked', 'Players Championship Finals'));
+    same('major', $tier('premier_ranked', 'European Championship'));
+    same('major', $tier('world_series_global', 'Bahrain Darts Masters', 'World Series of Darts'));
+    same('regional', $tier('affiliate', 'ANZ Premier League'));
+    same('development', $tier('youth', 'World Youth Championship'));
+    same('qschool', $tier('qualification', 'UK Q-School'));
+    same('challenge', $tier('secondary_tour', 'Challenge Tour 3', 'Challenge Tour'));
+    same('womens', $tier('women_tour', 'Women’s World Matchplay'));
+});

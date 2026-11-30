@@ -168,7 +168,7 @@ final class SeasonEngine
      */
     private function fromEdition(array $e): array
     {
-        $tier = self::tierFor((string) $e['category'], (string) $e['name']);
+        $tier = self::tierFor((string) $e['category'], (string) $e['name'], (string) ($e['series'] ?? ''));
         $format = $e['format'] !== null ? json_decode((string) $e['format'], true) : null;
 
         return [
@@ -278,21 +278,21 @@ final class SeasonEngine
         };
     }
 
-    public static function tierFor(string $category, string $name = ''): string
+    public static function tierFor(string $category, string $name = '', string $series = ''): string
     {
-        $c = strtolower($category . ' ' . $name);
+        $c = strtolower($category . ' ' . $name . ' ' . $series);
 
         return match (true) {
+            str_contains($c, 'affiliate') || str_contains($c, 'regional') || str_contains($c, 'amateur') => 'regional',
             str_contains($c, 'q-school') || str_contains($c, 'q_school') || str_contains($c, 'qschool') || str_contains($c, 'qualifying') => 'qschool',
             str_contains($c, 'challenge') => 'challenge',
-            str_contains($c, 'development') => 'development',
+            str_contains($c, 'development') || str_contains($c, 'youth') => 'development',
             str_contains($c, 'women') => 'womens',
             str_contains($c, 'players championship final') => 'major',
-            str_contains($c, 'players') || str_contains($c, 'protour') || str_contains($c, 'pro-tour') || str_contains($c, 'pro_tour') => 'protour',
             str_contains($c, 'european tour') || str_contains($c, 'european_tour') => 'european',
+            str_contains($c, 'players') || str_contains($c, 'protour') || str_contains($c, 'pro-tour') || str_contains($c, 'pro_tour') => 'protour',
             str_contains($c, 'major') || str_contains($c, 'world') || str_contains($c, 'premier') || str_contains($c, 'invitation') || str_contains($c, 'non_ranked') || str_contains($c, 'masters') => 'major',
             str_contains($c, 'european') => 'european',
-            str_contains($c, 'regional') || str_contains($c, 'affiliate') || str_contains($c, 'amateur') => 'regional',
             default => 'other',
         };
     }
