@@ -80,7 +80,8 @@ foreach ($players as $p) {
         $photo = [
             'photo_url' => (string) ($ii['thumburl'] ?? $ii['url']),
             'photo_page_url' => (string) ($ii['descriptionurl'] ?? ''),
-            'photo_author' => mb_substr(trim(html_entity_decode(strip_tags((string) ($meta['Artist']['value'] ?? '')))), 0, 255) ?: null,
+            // „Sandro Halank, Wikimedia Commons“ → „Sandro Halank“ (Commons uvádíme zvlášť)
+            'photo_author' => mb_substr(trim((string) preg_replace('/,?\s*Wikimedia Commons\s*$/i', '', trim(html_entity_decode(strip_tags((string) ($meta['Artist']['value'] ?? '')))))), 0, 255) ?: null,
             'photo_license' => mb_substr($license, 0, 80),
             'photo_license_url' => isset($meta['LicenseUrl']['value']) ? (string) $meta['LicenseUrl']['value'] : null,
         ];
