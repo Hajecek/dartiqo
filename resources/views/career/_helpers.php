@@ -53,4 +53,29 @@ if (!function_exists('career_date')) {
 
         return '<span class="grid shrink-0 place-items-center rounded-2xl bg-accent font-bold text-black [&_svg]:size-1/2 ' . e($class) . '">' . ($icon !== null && $avatar !== 'dart' ? dartiqo_i($icon) : e($initials)) . '</span>';
     }
+
+    /**
+     * Fotka hráče kariéry: ty = fotka z účtu Dartiqo, skutečný hráč PDC = fotka z Wikimedia Commons,
+     * jinak kolečko s iniciálami (barva podle hráče). Žádné vymyšlené obličeje.
+     *
+     * @param array<string, mixed> $player řádek hráče z API (id, name, is_user, photo)
+     */
+    function career_player_photo(array $player, ?string $accountPhoto = null, string $class = 'size-9 text-xs'): string
+    {
+        $name = (string) ($player['name'] ?? '');
+        $parts = preg_split('/\s+/u', trim($name)) ?: [];
+        $initials = mb_strtoupper(mb_substr($parts[0] ?? '', 0, 1) . mb_substr(end($parts) ?: '', 0, 1));
+        $src = null;
+        if (!empty($player['is_user']) && $accountPhoto) {
+            $src = url('/' . ltrim($accountPhoto, '/'));
+        } elseif (!empty($player['photo'])) {
+            $src = (string) $player['photo'];
+        }
+        if ($src !== null) {
+            return '<span class="block shrink-0 overflow-hidden rounded-full bg-white/[.06] ' . e($class) . '"><img class="size-full object-cover object-top" src="' . e($src) . '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>';
+        }
+        $hue = ((int) ($player['id'] ?? 0) * 47) % 360;
+
+        return '<span class="grid shrink-0 place-items-center rounded-full font-semibold text-white/90 ' . e($class) . '" style="background: hsl(' . $hue . ' 35% 30%)" aria-hidden="true">' . e($initials) . '</span>';
+    }
 }

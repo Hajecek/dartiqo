@@ -26,6 +26,7 @@ final class CareerQueries
     public function rankings(int $userId, string $publicId, string $system, int $page = 1): array
     {
         $career = $this->access->own($userId, $publicId);
+        CareerPhotos::load($this->db, (int) $career['id']);
         $rules = $this->world->rankings->rules();
         if (!isset($rules[$system])) {
             throw CareerException::validation(['system' => 'Neznámý žebříček.']);
@@ -76,6 +77,7 @@ final class CareerQueries
      */
     public function around(array $career, string $system, int $span = 2): array
     {
+        CareerPhotos::load($this->db, (int) $career['id']);
         $careerId = (int) $career['id'];
         $me = $this->db->fetch(
             'SELECT r.position FROM career_rankings r JOIN career_players p ON p.id = r.career_player_id WHERE r.career_id = ? AND r.ranking_system = ? AND p.is_user = 1',
@@ -109,6 +111,7 @@ final class CareerQueries
     public function players(int $userId, string $publicId, string $search = '', string $filter = 'all', int $page = 1): array
     {
         $career = $this->access->own($userId, $publicId);
+        CareerPhotos::load($this->db, (int) $career['id']);
         $careerId = (int) $career['id'];
         $season = (int) $career['current_season'];
         $where = 'p.career_id = ? AND p.status = \'active\'';
@@ -157,6 +160,7 @@ final class CareerQueries
     public function player(int $userId, string $publicId, int $playerId): array
     {
         $career = $this->access->own($userId, $publicId);
+        CareerPhotos::load($this->db, (int) $career['id']);
         $careerId = (int) $career['id'];
         $p = $this->db->fetch(
             'SELECT p.*, a.* FROM career_players p JOIN career_player_attributes a ON a.career_player_id = p.id WHERE p.id = ? AND p.career_id = ?',
@@ -205,6 +209,7 @@ final class CareerQueries
             'career' => ['titles' => (int) $p['titles'], 'matches' => (int) $p['matches_played'], 'won' => (int) $p['matches_won'], 'earnings' => (float) $p['career_earnings']],
             'rankings' => $ranks,
             'reference' => $pdc,
+            'photo' => CareerPhotos::credit($this->db, $playerId),
             'head_to_head' => $h2h,
             'recent' => array_map(fn (array $m): array => $this->matchRow($m, $playerId), $recent),
         ];
@@ -242,6 +247,7 @@ final class CareerQueries
     /** Rivalové: soupeři, se kterými uživatel hrál nejčastěji. */
     public function rivals(array $career, int $limit = 5): array
     {
+        CareerPhotos::load($this->db, (int) $career['id']);
         $careerId = (int) $career['id'];
         $user = $this->world->tournaments->userPlayer($careerId);
         if ($user === null) {
@@ -267,6 +273,7 @@ final class CareerQueries
     public function tournament(int $userId, string $publicId, int $tournamentId): array
     {
         $career = $this->access->own($userId, $publicId);
+        CareerPhotos::load($this->db, (int) $career['id']);
         $careerId = (int) $career['id'];
         $t = $this->db->fetch('SELECT * FROM career_tournaments WHERE id = ? AND career_id = ?', [$tournamentId, $careerId]);
         if ($t === null) {
@@ -366,6 +373,7 @@ final class CareerQueries
     public function finance(int $userId, string $publicId, int $page = 1): array
     {
         $career = $this->access->own($userId, $publicId);
+        CareerPhotos::load($this->db, (int) $career['id']);
         $careerId = (int) $career['id'];
         $total = (int) ($this->db->fetch('SELECT COUNT(*) AS n FROM career_financial_transactions WHERE career_id = ?', [$careerId])['n'] ?? 0);
         $page = max(1, min($page, max(1, (int) ceil($total / self::PAGE))));
@@ -461,7 +469,7 @@ final class CareerQueries
         $ids = array_values(array_filter([(int) $m['player1_id'], (int) $m['player2_id']]));
         if ($ids !== []) {
             foreach ($this->db->fetchAll('SELECT id, first_name, last_name, country_code, is_user, origin FROM career_players WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids) as $p) {
-                $names[(int) $p['id']] = ['id' => (int) $p['id'], 'name' => trim($p['first_name'] . ' ' . $p['last_name']), 'country' => $p['country_code'], 'is_user' => (bool) $p['is_user'], 'origin' => $p['origin']];
+                $names[(int) $p['id']] = ['id' => (int) $p['id'], 'name' => trim($p['first_name'] . ' ' . $p['last_name']), 'country' => $p['country_code'], 'is_user' => (bool) $p['is_user'], 'origin' => $p['origin'], 'photo' => CareerPhotos::url((int) $p['id'])];
             }
         }
         $sets = (int) $m['p1_sets'] + (int) $m['p2_sets'] > 0;
@@ -513,6 +521,7 @@ final class CareerQueries
             'is_user' => (bool) $r['is_user'],
             'origin' => $r['origin'],
             'tour_card' => $r['tour_card_until'] !== null && (int) $r['tour_card_until'] >= $season,
+            'photo' => CareerPhotos::url((int) $r['id']),
         ];
     }
 }

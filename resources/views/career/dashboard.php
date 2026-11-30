@@ -282,6 +282,7 @@ $advanceMax = GameDate::addDays($today, CareerInput::MAX_ADVANCE_DAYS);
 <?php foreach ($ladder['rows'] as $row): $isMe = $row['player']['is_user']; $gap = $myRank ? $row['amount'] - $myRank['amount'] : 0; $mv = $row['previous_position'] !== null ? $row['previous_position'] - $row['position'] : 0; ?>
 <a class="flex items-center gap-3 rounded-2xl px-3 <?= $isMe ? 'bg-accent py-3.5 text-black shadow-[0_14px_36px_-14px_#faff00]' : 'tile py-2.5 hover:bg-white/[.06]' ?>" href="<?= e(url($base . '/players/' . $row['player']['id'])) ?>">
 <b class="num grid size-8 shrink-0 place-items-center rounded-lg text-xs <?= [1 => 'bg-accent text-black', 2 => 'bg-zinc-200 text-black', 3 => 'bg-orange-400 text-black'][$row['position']] ?? ($isMe ? 'bg-black text-[#faff00]' : ($gap > 0 ? 'bg-rose-400/15 text-rose-300' : 'bg-emerald-400/15 text-emerald-300')) ?>"><?= (int) $row['position'] ?></b>
+<?= career_player_photo($row['player'], $accountPhoto ?? null, 'size-8 text-[10px]') ?>
 <span class="min-w-0 flex-1"><strong class="block truncate text-sm"><?= e($row['player']['name']) ?></strong><small class="block truncate text-xs <?= $isMe ? 'text-black/60' : 'text-zinc-500' ?>"><?= e($row['player']['country']) ?>, Ø <?= number_format($row['average'], 1, ',', '') ?><?= $mv !== 0 ? ', ' . ($mv > 0 ? '▲' : '▼') . abs($mv) : '' ?></small></span>
 <span class="w-20 shrink-0 text-right"><strong class="num block text-sm leading-tight"><?= e($money($row['amount'])) ?></strong><small class="num block text-[10px] leading-tight <?= $isMe ? 'font-semibold text-black/60' : ($gap > 0 ? 'text-rose-300' : 'text-emerald-300') ?>"><?= $isMe ? 'ty' : ($myRank ? ($gap > 0 ? '+' : '−') . e($money(abs($gap))) : '') ?></small></span>
 </a>
@@ -481,7 +482,7 @@ $advanceMax = GameDate::addDays($today, CareerInput::MAX_ADVANCE_DAYS);
 <ol class="relative grid grid-cols-3 items-end gap-2 sm:gap-3" aria-label="První tři místa">
 <?php foreach ([1, 0, 2] as $idx): $row = $podium[$idx]; [$height, $block, $ring] = [1 => ['h-28', 'bg-accent text-black shadow-[0_0_40px_-8px_#faff0099]', 'ring-accent'], 2 => ['h-20', 'bg-zinc-200 text-black', 'ring-zinc-200'], 3 => ['h-14', 'bg-orange-400 text-black', 'ring-orange-400']][$idx + 1]; ?>
 <li class="flex min-w-0 flex-col items-center text-center">
-<span class="grid place-items-center rounded-full bg-zinc-900 font-bold ring-2 <?= e($ring) ?> <?= $idx === 0 ? 'size-14 text-base' : 'size-12 text-sm' ?>"><?= e(mb_substr($row['player']['first_name'], 0, 1) . mb_substr($row['player']['last_name'], 0, 1)) ?></span>
+<span class="rounded-full ring-2 <?= e($ring) ?>"><?= career_player_photo($row['player'], $accountPhoto ?? null, $idx === 0 ? 'size-14 text-base' : 'size-12 text-sm') ?></span>
 <strong class="mt-2 block w-full truncate text-sm"><?= e($row['player']['name']) ?></strong>
 <small class="num block text-xs text-zinc-400"><?= e($money($row['amount'])) ?></small>
 <span class="mt-3 grid w-full place-items-center rounded-t-2xl <?= e($height . ' ' . $block) ?>"><b class="num text-3xl leading-none"><?= (int) $row['position'] ?></b></span>
@@ -497,7 +498,7 @@ $advanceMax = GameDate::addDays($today, CareerInput::MAX_ADVANCE_DAYS);
 <?php foreach (array_slice($full, count($podium) === 3 ? 3 : 0) as $row): $isMe = $row['player']['is_user']; ?>
 <a class="<?= e($tableCols) ?> -mx-3 rounded-xl border-b border-white/[.04] px-3 py-2.5 last:border-0 <?= $isMe ? 'border-transparent bg-accent/[.08] ring-1 ring-accent/30 ring-inset' : 'hover:bg-white/[.03]' ?>" href="<?= e(url($base . '/players/' . $row['player']['id'])) ?>">
 <b class="num text-sm <?= $isMe ? 'text-accent' : 'text-zinc-500' ?>"><?= (int) $row['position'] ?></b>
-<span class="min-w-0"><strong class="block truncate text-sm font-medium"><?= e($row['player']['name']) ?></strong><small class="block truncate text-xs text-zinc-500"><?= e($row['player']['country']) ?><?= $row['player']['origin'] === 'generated' ? ', fiktivní hráč' : '' ?></small></span>
+<span class="flex min-w-0 items-center gap-3"><?= career_player_photo($row['player'], $accountPhoto ?? null, 'size-8 text-[10px]') ?><span class="min-w-0"><strong class="block truncate text-sm font-medium"><?= e($row['player']['name']) ?></strong><small class="block truncate text-xs text-zinc-500"><?= e($row['player']['country']) ?><?= $row['player']['origin'] === 'generated' ? ', fiktivní hráč' : '' ?></small></span></span>
 <span class="num text-right text-sm text-zinc-400"><?= number_format($row['average'], 1, ',', '') ?></span>
 <strong class="num text-right text-sm <?= $isMe ? 'text-accent' : '' ?>"><?= e($money($row['amount'])) ?></strong>
 </a>

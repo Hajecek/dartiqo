@@ -25,7 +25,7 @@ $filters = ['all' => 'Všichni', 'tour_card' => 'S Tour Card', 'pdc' => 'Hráči
 <?php foreach ($info['rows'] as $p): ?>
 <a class="grid grid-cols-[3rem_minmax(0,1fr)_3.5rem_3.5rem_4rem] items-center gap-3 border-b border-white/[.04] px-5 py-2.5 last:border-0 hover:bg-white/[.03] sm:grid-cols-[3rem_minmax(0,1fr)_3rem_3.5rem_3.5rem_3rem_4rem] <?= $p['is_user'] ? 'bg-accent/[.08]' : '' ?>" href="<?= e(url($base . '/players/' . $p['id'])) ?>">
 <b class="num text-sm text-zinc-400"><?= $p['oom'] !== null ? '#' . (int) $p['oom'] : '–' ?></b>
-<span class="min-w-0"><strong class="block truncate text-sm font-medium"><?= e($p['name']) ?><?= $p['is_user'] ? ' (ty)' : '' ?></strong><small class="block truncate text-xs text-zinc-500"><?= e($p['country']) ?><?= $p['tour_card'] ? ', Tour Card' : '' ?><?= $p['origin'] === 'generated' ? ', fiktivní' : '' ?><?= $p['titles'] > 0 ? ', ' . (int) $p['titles'] . '× titul' : '' ?></small></span>
+<span class="flex min-w-0 items-center gap-3"><?= career_player_photo($p, $accountPhoto ?? null) ?><span class="min-w-0"><strong class="block truncate text-sm font-medium"><?= e($p['name']) ?><?= $p['is_user'] ? ' (ty)' : '' ?></strong><small class="block truncate text-xs text-zinc-500"><?= e($p['country']) ?><?= $p['tour_card'] ? ', Tour Card' : '' ?><?= $p['origin'] === 'generated' ? ', fiktivní' : '' ?><?= $p['titles'] > 0 ? ', ' . (int) $p['titles'] . '× titul' : '' ?></small></span></span>
 <span class="num hidden text-right text-sm text-zinc-400 sm:block"><?= $p['age'] ?? '–' ?></span>
 <span class="num text-right text-sm"><?= number_format($p['average'], 1, ',', '') ?></span>
 <span class="num text-right text-sm text-zinc-400"><?= number_format($p['checkout_pct'], 1, ',', '') ?></span>

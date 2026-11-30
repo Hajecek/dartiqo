@@ -33,7 +33,7 @@ $money = static fn (float $v): string => '£' . number_format($v, 0, ',', ' ');
 <a class="grid grid-cols-[2.5rem_2rem_minmax(0,1fr)_3.5rem_3rem_6rem] items-center gap-3 border-b border-white/[.04] px-5 py-2.5 last:border-0 <?= $isMe ? 'bg-accent/[.08]' : 'hover:bg-white/[.03]' ?>" href="<?= e(url($base . '/players/' . $row['player']['id'])) ?>">
 <b class="num text-sm <?= $isMe ? 'text-accent' : 'text-zinc-400' ?>"><?= (int) $row['position'] ?></b>
 <span class="num text-[11px] <?= $mv > 0 ? 'text-emerald-300' : ($mv < 0 ? 'text-rose-300' : 'text-zinc-600') ?>"><?= $mv > 0 ? '▲' . $mv : ($mv < 0 ? '▼' . abs($mv) : '–') ?></span>
-<span class="min-w-0"><strong class="block truncate text-sm font-medium"><?= e($row['player']['name']) ?></strong><small class="block truncate text-xs text-zinc-500"><?= e($row['player']['country']) ?><?= $row['player']['tour_card'] ? ', Tour Card' : '' ?><?= $row['player']['origin'] === 'generated' ? ', fiktivní hráč' : '' ?></small></span>
+<span class="flex min-w-0 items-center gap-3"><?= career_player_photo($row['player'], $accountPhoto ?? null) ?><span class="min-w-0"><strong class="block truncate text-sm font-medium"><?= e($row['player']['name']) ?></strong><small class="block truncate text-xs text-zinc-500"><?= e($row['player']['country']) ?><?= $row['player']['tour_card'] ? ', Tour Card' : '' ?><?= $row['player']['origin'] === 'generated' ? ', fiktivní hráč' : '' ?></small></span></span>
 <span class="num text-right text-sm text-zinc-400"><?= number_format($row['average'], 1, ',', '') ?></span>
 <span class="num text-right text-sm text-zinc-400"><?= (int) $row['titles'] ?></span>
 <strong class="num text-right text-sm <?= $isMe ? 'text-accent' : '' ?>"><?= e($money($row['amount'])) ?></strong>

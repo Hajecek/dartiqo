@@ -149,6 +149,7 @@ final class MatchEngine
         $round = $this->db->fetch('SELECT r.name, r.legs_to_win, r.sets_to_win, t.name AS tournament FROM career_tournament_rounds r JOIN career_tournaments t ON t.id = r.career_tournament_id WHERE r.id = ?', [(int) $m['round_id']]);
         $darts = $this->db->fetchAll('SELECT seq, dart_id, slot, by_ai, set_no, leg_no, segment, multiplier, score FROM career_match_darts WHERE match_id = ? ORDER BY seq', [$matchId]);
         $names = $this->names([(int) $m['player1_id'], (int) $m['player2_id']]);
+        CareerPhotos::load($this->db, (int) $career['id']);
         $attrs = $this->tournaments->attributes([(int) $m['player1_id'], (int) $m['player2_id']]);
 
         return [
@@ -165,6 +166,7 @@ final class MatchEngine
             'next_seq' => count($darts),
             'state_version' => (int) $m['state_version'],
             'players' => $state === null ? [] : array_map(static fn (int $i) => [
+                'photo' => CareerPhotos::url((int) $state['slots'][$i]),
                 'id' => $state['slots'][$i],
                 'name' => $state['players'][$i]['name'],
                 'remaining' => (int) $state['players'][$i]['remaining'],

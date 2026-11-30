@@ -245,6 +245,11 @@ final class CareerStateReader
                     'sets_to_win' => (int) $m['sets_to_win'],
                     'opponent' => $opp === null ? null : [
                         'id' => (int) $opp['id'], 'name' => trim($opp['first_name'] . ' ' . $opp['last_name']), 'country' => $opp['country_code'],
+                        'photo' => (function () use ($career, $opp): ?string {
+                            CareerPhotos::load($this->db, (int) $career['id']);
+
+                            return CareerPhotos::url((int) $opp['id']);
+                        })(),
                         'origin' => $opp['origin'], 'average' => round((float) $opp['three_dart_average'], 1), 'checkout_pct' => round((float) $opp['checkout_pct'], 1),
                         'form' => (int) $opp['form'], 'oom' => $opp['oom'] !== null ? (int) $opp['oom'] : null,
                     ],

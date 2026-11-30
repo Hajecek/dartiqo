@@ -145,6 +145,7 @@ final class CareerController
             'state' => $state,
             'info' => $data,
             'section' => $section,
+            'accountPhoto' => $user['avatar_path'] ?? null,
         ], 'layouts.app');
     }
 
