@@ -1,1 +1,4 @@
 Options -Indexes
+# Na disku bez rozlišení velikosti písmen (macOS) je /app/career složka app/Career:
+# bez přidání lomítka jde požadavek na router, ne na přesměrování.
+DirectorySlash Off
