@@ -322,6 +322,9 @@ final class CareerQueries
             'rounds' => $rounds,
             'structure' => $t['structure'],
             'standings' => $this->standings($t, $rounds !== []),
+            // Kvalifikace z žebříčků: u naplánovaného turnaje stav k dnešku, jinak ke startu turnaje
+            'qualification' => $user !== null ? $this->world->tournaments->qualification->status($careerId,
+                $t['status'] === 'scheduled' ? ['start_date' => (string) $career['current_game_date']] + $t : $t, (int) $user['id']) : null,
         ];
     }
 

@@ -68,6 +68,19 @@ $systemNames = ['pdc_order_of_merit' => 'PDC Order of Merit', 'protour_order_of_
 <?php endforeach; ?>
 </ul>
 <?php endif; ?>
+<?php if (!empty($info['qualification'])): $q = $info['qualification']; $sched = $t['status'] === 'scheduled'; ?>
+<h3 class="mt-5 text-sm font-semibold">Kvalifikace (pole <?= (int) $q['field_size'] ?> hráčů)</h3>
+<p class="mt-2 flex items-start gap-2 text-sm <?= $q['qualified'] ? 'text-emerald-300' : 'text-zinc-300' ?>">
+<span aria-hidden="true"><?= $q['qualified'] ? '✓' : '✕' ?></span>
+<span><?= e($q['qualified'] ? ($sched ? 'Teď bys postoupil' : 'Kvalifikoval ses') : ($sched ? 'Teď bys nepostoupil' : 'Nekvalifikoval ses')) ?><?php if ($q['via']): ?><small class="block text-xs text-zinc-500"><?= e($q['via']) ?></small><?php endif; ?></span>
+</p>
+<ul class="mt-2 grid gap-1.5 text-xs text-zinc-400">
+<?php foreach ($q['paths'] as $p): if ($p['system'] === null) { continue; } ?>
+<li><span class="text-zinc-300"><?= e($p['label']) ?></span><br><?= $p['position'] !== null ? 'Jsi ' . (int) $p['position'] . '.' : 'V žebříčku zatím nejsi' ?><?= $p['last_position'] !== null ? ', postupuje se do ' . (int) $p['last_position'] . '. místa' : '' ?></li>
+<?php endforeach; ?>
+</ul>
+<?php if ($sched): ?><p class="mt-2 text-xs text-zinc-500">Podle žebříčků k dnešku, rozhoduje stav v den startu.</p><?php endif; ?>
+<?php endif; ?>
 <p class="mt-4 text-xs text-zinc-500">
 <?= $t['is_simulated'] ? 'Turnaj vygenerovala hra, nejde o oficiální turnaj PDC. ' : '' ?>
 <?= $t['date_simulated'] && !$t['is_simulated'] ? 'Datum není ověřené, hra ho umístila na typický termín. ' : '' ?>

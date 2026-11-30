@@ -385,3 +385,80 @@ test('kalendář: jen Premier League PDC je liga večerů, regionální ANZ Prem
     same(113, $pl);
     same(1, $anz);
 });
+
+test('kvalifikace: Matchplay = top 16 OoM + 16 dalších z ProTour, uživatel postoupí přes ProTour', function (): void {
+    $c = newCareer(USER_W, ['start_level' => 'tour_card']);
+    $career = row($c['id']);
+    $db = career_db();
+    $world = engine()->world;
+    $user = $world->tournaments->userPlayer((int) $career['id']);
+    $date = '2026-07-01';
+    $t = ['id' => 0, 'name' => 'World Matchplay', 'tier' => 'major', 'season' => 2026, 'start_date' => $date];
+    $q = $world->tournaments->qualification;
+    $rule = $q->ruleFor($t);
+    same('world_matchplay', $rule['rule_key']);
+    same('european_tour_event', $q->ruleFor(['name' => 'German Darts Grand Prix', 'tier' => 'european', 'season' => 2026])['rule_key']);
+    same(null, $q->ruleFor(['name' => 'Players Championship 4', 'tier' => 'protour', 'season' => 2026]));
+    same('world_series_event', $q->ruleFor(['name' => 'Bahrain Darts Masters', 'tier' => 'major', 'season' => 2026])['rule_key']);
+
+    // Bez ProTour výsledků uživatel nepostupuje a vidí svou pozici
+    $before = $q->status((int) $career['id'], $t, (int) $user['id']);
+    same(false, $before['qualified']);
+
+    // Známé žebříčky: OoM hráči 0–19, ProTour hráči 10–39 (10–15 už postoupili přes OoM) a uživatel
+    $cid = (int) $career['id'];
+    $others = array_map('intval', array_column($db->fetchAll('SELECT id FROM career_players WHERE career_id = ? AND is_user = 0 ORDER BY id LIMIT 40', [$cid]), 'id'));
+    $db->query('DELETE FROM career_ranking_transactions WHERE career_id = ?', [$cid]);
+    foreach (array_slice($others, 0, 20) as $i => $pid) {
+        $world->rankings->credit($cid, $pid, null, 'pdc_order_of_merit', 'test', 1000000 - $i * 1000, '2026-06-01', '2028-06-01', 'test-oom-' . $pid);
+    }
+    foreach (array_slice($others, 10, 30) as $i => $pid) {
+        $world->rankings->credit($cid, $pid, null, 'protour_order_of_merit', 'test', 100000 - $i * 1000, '2026-06-01', '2027-06-01', 'test-pt-' . $pid);
+    }
+    $world->rankings->credit($cid, (int) $user['id'], null, 'protour_order_of_merit', 'test', 500000, '2026-06-01', '2027-06-01', 'test-pt-user');
+    $sel = $q->select($cid, $t, $rule);
+    same(32, count($sel['ids']));
+    same(array_slice($others, 0, 16), array_slice($sel['ids'], 0, 16), 'prvních 16 je top 16 OoM');
+    // ProTour: uživatel (1.), pak hráči 16–30 v pořadí ProTour (10–15 už mají místo z OoM)
+    same(array_merge([(int) $user['id']], array_slice($others, 16, 15)), array_slice($sel['ids'], 16, 16), 'dalších 16 z ProTour bez již kvalifikovaných');
+    ok(in_array((int) $user['id'], $sel['ids'], true));
+    $after = $q->status((int) $career['id'], $t, (int) $user['id']);
+    same(true, $after['qualified']);
+    ok(str_contains($after['via'], 'ProTour'));
+    same(1, $after['paths'][1]['position']);
+});
+
+test('žebříčky: European Tour a Players Championship jsou sezónní, ProTour klouzavý rok', function (): void {
+    $r = engine()->world->rankings;
+    same('2027-01-20', $r->expiresOn('european_tour_order_of_merit', '2026-05-10', 2026));
+    same('2027-01-20', $r->expiresOn('players_championship_order_of_merit', '2026-05-10', 2026));
+    same('2027-05-10', $r->expiresOn('protour_order_of_merit', '2026-05-10', 2026));
+    same('2028-05-10', $r->expiresOn('pdc_order_of_merit', '2026-05-10', 2026));
+    $systems = $r->systemsFor(['tier' => 'european', 'is_ranking' => 1]);
+    sort($systems);
+    same(['european_tour_order_of_merit', 'pdc_order_of_merit', 'protour_order_of_merit'], $systems);
+    $pc = $r->systemsFor(['tier' => 'protour', 'is_ranking' => 1]);
+    sort($pc);
+    same(['pdc_order_of_merit', 'players_championship_order_of_merit', 'protour_order_of_merit'], $pc);
+});
+
+test('kvalifikace: European Tour = 16 OoM + 16 ProTour + 16 losovaných držitelů Tour Card', function (): void {
+    $c = newCareer(USER_W, ['start_level' => 'tour_card']);
+    $cid = (int) row($c['id'])['id'];
+    $db = career_db();
+    $world = engine()->world;
+    $db->query('UPDATE career_players SET tour_card_until = 2027 WHERE career_id = ? AND is_user = 0 ORDER BY id LIMIT 80', [$cid]);
+    $others = array_map('intval', array_column($db->fetchAll('SELECT id FROM career_players WHERE career_id = ? AND is_user = 0 ORDER BY id LIMIT 80', [$cid]), 'id'));
+    $db->query('DELETE FROM career_ranking_transactions WHERE career_id = ?', [$cid]);
+    foreach (array_slice($others, 0, 20) as $i => $pid) {
+        $world->rankings->credit($cid, $pid, null, 'pdc_order_of_merit', 'test', 900000 - $i * 1000, '2026-01-01', '2028-01-01', 'et-oom-' . $pid);
+        $world->rankings->credit($cid, $pid, null, 'protour_order_of_merit', 'test', 90000 - $i * 1000, '2026-01-01', '2027-01-01', 'et-pt-' . $pid);
+    }
+    $t = ['id' => 99, 'name' => 'Czech Darts Open', 'tier' => 'european', 'season' => 2026, 'start_date' => '2026-09-04'];
+    $q = $world->tournaments->qualification;
+    $sel = $q->select($cid, $t, $q->ruleFor($t));
+    same(48, count($sel['ids']));
+    same(array_slice($others, 0, 16), array_slice($sel['ids'], 0, 16));
+    same(array_slice($others, 16, 4), array_slice($sel['ids'], 16, 4), 'ProTour bere jen ty, kdo nepostoupili z OoM');
+    same($sel['ids'], $q->select($cid, $t, $q->ruleFor($t))['ids'], 'los je deterministický');
+});

@@ -149,8 +149,20 @@ final class CareerStateReader
         );
         $today = (string) $career['current_game_date'];
         $active = $career['active_event_id'] !== null ? (int) $career['active_event_id'] : null;
+        $userId = (int) ($this->db->fetch('SELECT id FROM career_players WHERE career_id = ? AND is_user = 1', [$careerId])['id'] ?? 0);
+        $qualification = new QualificationEngine($this->db, new RankingEngine($this->db));
+        // Naplánované majory: postupoval bys, kdyby turnaj začínal dnes?
+        $qualified = static function (array $t) use ($qualification, $careerId, $userId, $today): ?string {
+            if ($userId === 0 || $t['status'] !== 'scheduled' || $t['tier'] !== 'major') {
+                return null;
+            }
+            $status = $qualification->status($careerId, ['start_date' => $today] + $t, $userId);
+
+            return $status === null ? null : ($status['qualified'] ? 'qualified' : 'not_qualified');
+        };
 
         return array_map(static fn (array $t): array => self::tournament($t, $today) + [
+            'qualification' => $qualified($t),
             'category' => $t['category'],
             // registered | declined | withdrawn | null
             'entry' => $t['entry_status'],
@@ -245,8 +257,8 @@ final class CareerStateReader
                     'sets_to_win' => (int) $m['sets_to_win'],
                     'opponent' => $opp === null ? null : [
                         'id' => (int) $opp['id'], 'name' => trim($opp['first_name'] . ' ' . $opp['last_name']), 'country' => $opp['country_code'],
-                        'photo' => (function () use ($career, $opp): ?string {
-                            CareerPhotos::load($this->db, (int) $career['id']);
+                        'photo' => (function () use ($careerId, $opp): ?string {
+                            CareerPhotos::load($this->db, $careerId);
 
                             return CareerPhotos::url((int) $opp['id']);
                         })(),

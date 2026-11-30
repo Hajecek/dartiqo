@@ -31,6 +31,7 @@ final class TournamentEngine
     ];
 
     private readonly MatchSimulator $simulator;
+    public readonly QualificationEngine $qualification;
 
     public function __construct(
         private readonly Database $db,
@@ -40,6 +41,7 @@ final class TournamentEngine
         private readonly CareerRules $rules,
     ) {
         $this->simulator = new MatchSimulator();
+        $this->qualification = new QualificationEngine($db, $rankings);
     }
 
     /**
@@ -482,6 +484,11 @@ final class TournamentEngine
     {
         $careerId = (int) $career['id'];
         $season = (int) $t['season'];
+        // Turnaje na pozvánku: pole podle kvalifikačních pravidel z žebříčků
+        $rule = $this->qualification->ruleFor($t);
+        if ($rule !== null) {
+            return $this->qualifiedField($career, $t, $user, $rule);
+        }
         $size = (int) ($t['field_size'] ?? 0) ?: self::defaultField((string) $t['tier']);
         $minAge = (int) $this->rules->get('min_age', $season, 16);
         $players = $this->db->fetchAll(
@@ -568,6 +575,46 @@ final class TournamentEngine
         }
 
         return array_slice($ids, 0, $size);
+    }
+
+    /**
+     * Pole majoru z kvalifikace. Uživatel v něm je jen tehdy, když se kvalifikoval (pozvánka + zpráva).
+     *
+     * @return list<int> seřazené podle nasazení (PDC Order of Merit)
+     */
+    private function qualifiedField(array $career, array $t, ?array $user, array $rule): array
+    {
+        $careerId = (int) $career['id'];
+        $result = $this->qualification->select($careerId, $t, $rule);
+        $size = min((int) $rule['field_size'], (int) ($t['field_size'] ?? 0) ?: (int) $rule['field_size']);
+        $declined = $user !== null && $this->db->fetch(
+            'SELECT 1 FROM career_tournament_entries WHERE career_tournament_id = ? AND career_player_id = ? AND status IN (\'declined\', \'withdrawn\')',
+            [(int) $t['id'], (int) $user['id']]
+        ) !== null;
+        $ids = array_slice(array_values(array_filter($result['ids'], static fn (int $pid): bool => !$declined || $pid !== (int) $user['id'])), 0, $size);
+        // Přihlášený hráč (European Tour s Tour Card) bere kvalifikační místo, pokud nepostoupil z žebříčku
+        if ($user !== null && !in_array((int) $user['id'], $ids, true) && $this->db->fetch(
+            'SELECT 1 FROM career_tournament_entries WHERE career_tournament_id = ? AND career_player_id = ? AND status = \'registered\'',
+            [(int) $t['id'], (int) $user['id']]
+        ) !== null) {
+            $last = count($ids) >= $size ? array_pop($ids) : null;
+            $ids[] = (int) $user['id'];
+            $result['via'][(int) $user['id']] = 'Kvalifikace držitelů Tour Card';
+            unset($result['via'][$last ?? 0]);
+        }
+        if ($user !== null && in_array((int) $user['id'], $ids, true)) {
+            $this->db->query(
+                'INSERT INTO career_tournament_entries (career_id, career_tournament_id, career_player_id, status, decided_on_game_date) VALUES (?, ?, ?, \'registered\', ?)
+                 ON DUPLICATE KEY UPDATE status = \'registered\'',
+                [$careerId, (int) $t['id'], (int) $user['id'], (string) $t['start_date']]
+            );
+            $this->chronicle->news($careerId, (string) $t['start_date'], 'invitation', 'Kvalifikace na ' . $t['name'],
+                'Postupuješ: ' . $result['via'][(int) $user['id']] . '. V poli je ' . count($ids) . ' hráčů.', 'invite:' . $t['id'], 3, true);
+        }
+        $order = $this->seedOrder($careerId, 'major');
+        usort($ids, static fn (int $x, int $y): int => [$order[$x] ?? PHP_INT_MAX, $x] <=> [$order[$y] ?? PHP_INT_MAX, $y]);
+
+        return $ids;
     }
 
     /** @return array<int, int> pořadí pro nasazení (nižší = výš) */
