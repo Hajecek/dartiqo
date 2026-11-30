@@ -1,0 +1,1044 @@
+{
+ "schema": "dartiqo.pdc/1",
+ "season": 2026,
+ "notes": "PDC Order of Merit (PDC World Rankings) k 22. 11. 2026 podle Wikipedie, převzato 2026-11-29. Částky jsou prize money v GBP za dvouleté okno. Pořadí 127+ nebylo načteno.",
+ "source": {
+  "code": "wikipedia-pdc-world-rankings",
+  "name": "Wikipedia: PDC World Rankings (Order of Merit)",
+  "url": "https://en.wikipedia.org/wiki/PDC_Order_of_Merit",
+  "retrieved_at": "2026-11-29"
+ },
+ "verification": {
+  "status": "unverified"
+ },
+ "countries": [
+  {
+   "code": "AUS",
+   "name": "Australia"
+  },
+  {
+   "code": "AUT",
+   "name": "Austria"
+  },
+  {
+   "code": "BEL",
+   "name": "Belgium"
+  },
+  {
+   "code": "CAN",
+   "name": "Canada"
+  },
+  {
+   "code": "CRO",
+   "name": "Croatia"
+  },
+  {
+   "code": "CZE",
+   "name": "Czech Republic"
+  },
+  {
+   "code": "ENG",
+   "name": "England"
+  },
+  {
+   "code": "ESP",
+   "name": "Spain"
+  },
+  {
+   "code": "FRA",
+   "name": "France"
+  },
+  {
+   "code": "GER",
+   "name": "Germany"
+  },
+  {
+   "code": "IRL",
+   "name": "Republic of Ireland"
+  },
+  {
+   "code": "LAT",
+   "name": "Latvia"
+  },
+  {
+   "code": "LTU",
+   "name": "Lithuania"
+  },
+  {
+   "code": "NED",
+   "name": "Netherlands"
+  },
+  {
+   "code": "NIR",
+   "name": "Northern Ireland"
+  },
+  {
+   "code": "NOR",
+   "name": "Norway"
+  },
+  {
+   "code": "POL",
+   "name": "Poland"
+  },
+  {
+   "code": "SCO",
+   "name": "Scotland"
+  },
+  {
+   "code": "SLO",
+   "name": "Slovenia"
+  },
+  {
+   "code": "SUI",
+   "name": "Switzerland"
+  },
+  {
+   "code": "SWE",
+   "name": "Sweden"
+  },
+  {
+   "code": "WAL",
+   "name": "Wales"
+  }
+ ],
+ "players": [
+  {
+   "slug": "tommy-morris",
+   "first_name": "Tommy",
+   "last_name": "Morris",
+   "country": "ENG"
+  },
+  {
+   "slug": "joe-hunt",
+   "first_name": "Joe",
+   "last_name": "Hunt",
+   "country": "ENG"
+  },
+  {
+   "slug": "henry-coates",
+   "first_name": "Henry",
+   "last_name": "Coates",
+   "country": "ENG"
+  },
+  {
+   "slug": "martijn-dragt",
+   "first_name": "Martijn",
+   "last_name": "Dragt",
+   "country": "NED"
+  },
+  {
+   "slug": "tommy-lishman",
+   "first_name": "Tommy",
+   "last_name": "Lishman",
+   "country": "ENG"
+  },
+  {
+   "slug": "derek-coulson",
+   "first_name": "Derek",
+   "last_name": "Coulson",
+   "country": "WAL"
+  },
+  {
+   "slug": "scott-waites",
+   "first_name": "Scott",
+   "last_name": "Waites",
+   "country": "ENG"
+  },
+  {
+   "slug": "steve-lennon",
+   "first_name": "Steve",
+   "last_name": "Lennon",
+   "country": "IRL"
+  },
+  {
+   "slug": "jack-tweddell",
+   "first_name": "Jack",
+   "last_name": "Tweddell",
+   "country": "ENG"
+  }
+ ],
+ "rankings": [
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 1,
+   "player": "luke-littler",
+   "amount": 2947500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 2,
+   "player": "gian-van-veen",
+   "amount": 1127250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 3,
+   "player": "gerwyn-price",
+   "amount": 1030500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 4,
+   "player": "luke-humphries",
+   "amount": 954500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 5,
+   "player": "jonny-clayton",
+   "amount": 719250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 6,
+   "player": "ross-smith",
+   "amount": 678000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 7,
+   "player": "james-wade",
+   "amount": 674000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 8,
+   "player": "michael-van-gerwen",
+   "amount": 644500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 9,
+   "player": "nathan-aspinall",
+   "amount": 624000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 10,
+   "player": "wessel-nijman",
+   "amount": 595250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 10,
+   "player": "stephen-bunting",
+   "amount": 595250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 12,
+   "player": "josh-rock",
+   "amount": 594250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 13,
+   "player": "ryan-searle",
+   "amount": 576000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 14,
+   "player": "danny-noppert",
+   "amount": 570000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 15,
+   "player": "chris-dobey",
+   "amount": 560000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 16,
+   "player": "gary-anderson",
+   "amount": 515500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 17,
+   "player": "luke-woodhouse",
+   "amount": 511000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 18,
+   "player": "jermaine-wattimena",
+   "amount": 504000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 19,
+   "player": "krzysztof-ratajski",
+   "amount": 498750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 20,
+   "player": "martin-schindler",
+   "amount": 468000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 21,
+   "player": "kevin-doets",
+   "amount": 456750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 22,
+   "player": "damon-heta",
+   "amount": 416750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 23,
+   "player": "dirk-van-duijvenbode",
+   "amount": 396750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 24,
+   "player": "rob-cross",
+   "amount": 390250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 25,
+   "player": "cameron-menzies",
+   "amount": 375500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 26,
+   "player": "ryan-joyce",
+   "amount": 365250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 27,
+   "player": "andrew-gilding",
+   "amount": 355500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 28,
+   "player": "niels-zonneveld",
+   "amount": 338750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 29,
+   "player": "william-o-connor",
+   "amount": 287500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 30,
+   "player": "niko-springer",
+   "amount": 286750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 31,
+   "player": "daryl-gurney",
+   "amount": 280500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 32,
+   "player": "dave-chisnall",
+   "amount": 276250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 33,
+   "player": "joe-cullen",
+   "amount": 275500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 34,
+   "player": "ricardo-pietreczko",
+   "amount": 227250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 35,
+   "player": "mike-de-decker",
+   "amount": 220250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 36,
+   "player": "peter-wright",
+   "amount": 220000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 37,
+   "player": "michael-smith",
+   "amount": 208250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 38,
+   "player": "karel-sedlacek",
+   "amount": 198500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 38,
+   "player": "justin-hood",
+   "amount": 198500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 40,
+   "player": "callan-rydz",
+   "amount": 191250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 41,
+   "player": "jeffrey-de-graaf",
+   "amount": 190000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 42,
+   "player": "sebastian-bialecki",
+   "amount": 181250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 43,
+   "player": "gabriel-clemens",
+   "amount": 177000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 43,
+   "player": "ricky-evans",
+   "amount": 177000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 45,
+   "player": "james-hurrell",
+   "amount": 174500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 46,
+   "player": "kim-huybrechts",
+   "amount": 174000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 47,
+   "player": "brendan-dolan",
+   "amount": 169250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 48,
+   "player": "madars-razma",
+   "amount": 168750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 49,
+   "player": "raymond-van-barneveld",
+   "amount": 166500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 50,
+   "player": "scott-williams",
+   "amount": 157750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 51,
+   "player": "bradley-brooks",
+   "amount": 148250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 52,
+   "player": "mensur-suljovic",
+   "amount": 147750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 53,
+   "player": "mickey-mansell",
+   "amount": 143750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 54,
+   "player": "keane-barry",
+   "amount": 143000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 55,
+   "player": "connor-scutt",
+   "amount": 141750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 56,
+   "player": "alan-soutar",
+   "amount": 140000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 57,
+   "player": "richard-veenstra",
+   "amount": 137250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 57,
+   "player": "ian-white",
+   "amount": 137250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 59,
+   "player": "ritchie-edhouse",
+   "amount": 134000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 60,
+   "player": "rob-owen",
+   "amount": 128250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 61,
+   "player": "dimitri-van-den-bergh",
+   "amount": 120250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 62,
+   "player": "lukas-wenig",
+   "amount": 119500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 63,
+   "player": "cristo-reyes",
+   "amount": 117250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 64,
+   "player": "max-hopp",
+   "amount": 116250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 65,
+   "player": "nick-kenny",
+   "amount": 116000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 66,
+   "player": "cam-crabtree",
+   "amount": 112750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 67,
+   "player": "maik-kuivenhoven",
+   "amount": 111250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 68,
+   "player": "martin-lukeman",
+   "amount": 110000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 69,
+   "player": "ryan-meikle",
+   "amount": 109250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 70,
+   "player": "mario-vandenbogaerde",
+   "amount": 107500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 71,
+   "player": "wesley-plaisier",
+   "amount": 103500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 72,
+   "player": "tom-sykes",
+   "amount": 97250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 73,
+   "player": "thibault-tricole",
+   "amount": 92000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 74,
+   "player": "beau-greaves",
+   "amount": 86750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 75,
+   "player": "tom-bissell",
+   "amount": 84250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 76,
+   "player": "adam-lipscombe",
+   "amount": 81250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 77,
+   "player": "charlie-manby",
+   "amount": 74250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 78,
+   "player": "darryl-pilgrim",
+   "amount": 72000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 79,
+   "player": "tommy-morris",
+   "amount": 69750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 80,
+   "player": "cor-dekker",
+   "amount": 68750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 81,
+   "player": "dominik-grullich",
+   "amount": 65250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 82,
+   "player": "christian-kist",
+   "amount": 63000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 83,
+   "player": "andy-boulton",
+   "amount": 57250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 84,
+   "player": "jim-long",
+   "amount": 56500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 85,
+   "player": "joe-hunt",
+   "amount": 53000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 86,
+   "player": "henry-coates",
+   "amount": 49750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 86,
+   "player": "oskar-lukasiak",
+   "amount": 49750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 88,
+   "player": "darius-labanauskas",
+   "amount": 46250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 88,
+   "player": "jimmy-van-schie",
+   "amount": 46250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 90,
+   "player": "thomas-lovely",
+   "amount": 44250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 91,
+   "player": "leon-weber",
+   "amount": 41250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 92,
+   "player": "viktor-tingstrom",
+   "amount": 41000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 93,
+   "player": "shane-mcguirk",
+   "amount": 39250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 94,
+   "player": "marvin-van-velzen",
+   "amount": 39000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 95,
+   "player": "alexander-merkx",
+   "amount": 38000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 96,
+   "player": "owen-bates",
+   "amount": 37500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 97,
+   "player": "tavis-dudeney",
+   "amount": 37250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 98,
+   "player": "adam-gawlas",
+   "amount": 37000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 99,
+   "player": "jurjen-van-der-velde",
+   "amount": 35000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 100,
+   "player": "greg-ritchie",
+   "amount": 34750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 101,
+   "player": "jeffrey-de-zwaan",
+   "amount": 34000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 102,
+   "player": "kai-gotthardt",
+   "amount": 33000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 103,
+   "player": "adam-paxton",
+   "amount": 32750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 104,
+   "player": "david-sharp",
+   "amount": 32500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 105,
+   "player": "stephen-burton",
+   "amount": 32250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 106,
+   "player": "chris-landman",
+   "amount": 30750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 107,
+   "player": "mervyn-king",
+   "amount": 30250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 108,
+   "player": "benjamin-pratnemer",
+   "amount": 29750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 109,
+   "player": "martijn-dragt",
+   "amount": 29500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 110,
+   "player": "dennie-olde-kalter",
+   "amount": 28750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 110,
+   "player": "adam-warner",
+   "amount": 28750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 112,
+   "player": "tyler-thorpe",
+   "amount": 28250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 112,
+   "player": "jeffrey-sparidaans",
+   "amount": 28250
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 114,
+   "player": "tommy-lishman",
+   "amount": 27000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 115,
+   "player": "sietse-lap",
+   "amount": 24500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 116,
+   "player": "derek-coulson",
+   "amount": 24000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 116,
+   "player": "niall-culleton",
+   "amount": 24000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 118,
+   "player": "rusty-jake-rodriguez",
+   "amount": 22500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 118,
+   "player": "stefan-bellmont",
+   "amount": 22500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 118,
+   "player": "adam-leek",
+   "amount": 22500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 118,
+   "player": "scott-waites",
+   "amount": 22500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 122,
+   "player": "steve-lennon",
+   "amount": 22000
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 123,
+   "player": "carl-sneyd",
+   "amount": 21750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 123,
+   "player": "jack-tweddell",
+   "amount": 21750
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 125,
+   "player": "arno-merk",
+   "amount": 21500
+  },
+  {
+   "ranking_system": "pdc_order_of_merit",
+   "as_of": "2026-11-22",
+   "position": 126,
+   "player": "maximilian-czerwinski",
+   "amount": 20000
+  }
+ ]
+}

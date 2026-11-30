@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.2",
+  "season": 2026,
+  "notes": ["Výňatek katalogu od uživatele pro test převodu (2 turnaje + 1 bez data)."],
+  "sources": ["https://pdpa.co.uk/news/2026-pdc-calendar/"],
+  "tournaments": [
+    {"id": "world_darts_championship", "name": "World Darts Championship", "category": "premier_ranked", "ranking": true, "series": null, "sequence": null, "season": 2026,
+     "start_date": "2026-12-11", "end_date": "2027-01-03", "date_status": "verified_calendar", "currency": "GBP", "prize_fund_gbp": 5000000,
+     "prize_money_by_result_gbp": {"winner": 1000000, "runner_up": 400000, "semi_final": 200000, "quarter_final": 100000, "last_16": 60000, "last_32": 35000, "last_64": 25000, "last_128": 15000},
+     "ranking_system": "pdc_order_of_merit", "counts_toward_pdc_order_of_merit": true, "prize_money_status": "published_2026"},
+    {"id": "world_masters", "name": "World Masters", "category": "premier_ranked", "ranking": true, "series": null, "sequence": null, "season": 2026,
+     "start_date": "2026-01-28", "end_date": "2026-02-01", "date_status": "verified_calendar", "currency": "GBP", "prize_fund_gbp": 500000,
+     "prize_money_by_result_gbp": {"winner": 100000, "runner_up": 50000, "semi_final": 30000, "quarter_final": 17500, "last_16": 10000, "last_32": 5000, "last_64": 2500, "preliminary_last_32": 1000, "preliminary_last_64": 750},
+     "ranking_system": "pdc_order_of_merit", "counts_toward_pdc_order_of_merit": true, "prize_money_status": "published_2026"},
+    {"id": "uk_open", "name": "UK Open", "category": "premier_ranked", "ranking": true, "series": null, "sequence": null, "season": 2026,
+     "start_date": null, "end_date": null, "date_status": "not_verified", "currency": "GBP", "prize_fund_gbp": 750000,
+     "prize_money_by_result_gbp": {"winner": 120000, "runner_up": 60000, "semi_final": 35000, "quarter_final": 20000},
+     "ranking_system": "pdc_order_of_merit", "counts_toward_pdc_order_of_merit": true, "prize_money_status": "published_2026"}
+  ]
+}

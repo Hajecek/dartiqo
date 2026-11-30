@@ -101,6 +101,27 @@ final class MatchInsights
         ];
     }
 
+    /**
+     * Souhrn X01 výkonu pro počáteční profil kariéry. Jen čte už načtené zápasy.
+     *
+     * @return array{matches:int,legs:int,average:?float,first9:?float,checkoutRate:int,attempts:int,scores180:int}
+     */
+    public function careerSnapshot(): array
+    {
+        $x01 = array_values(array_filter($this->finished($this->facts), static fn (array $f): bool => $f['mode'] === 'x01'));
+        $totals = $this->totals($x01);
+
+        return [
+            'matches' => count($x01),
+            'legs' => array_sum(array_map(static fn (array $f): int => (int) $f['legsPlayed'], $x01)),
+            'average' => $totals['average'] !== null ? round($totals['average'], 2) : null,
+            'first9' => $totals['first9'] !== null ? round($totals['first9'], 2) : null,
+            'checkoutRate' => $totals['checkoutRate'],
+            'attempts' => $totals['attempts'],
+            'scores180' => $totals['scores180'],
+        ];
+    }
+
     /** @return array<string, mixed> data pro stránku Statistiky (dash-data) */
     public function statistics(): array
     {

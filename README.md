@@ -16,3 +16,7 @@ Otevři http://localhost/dartiqo/.
 3. Apache (uživatel `daemon`) musí mít zápis do `uploads/avatars`: `chmod 777 uploads/avatars`.
 
 Registrace a přihlášení ukládají uživatele do tabulky `users`. Online hra a statistiky jsou zatím ukázková data.
+
+## Kariéra (Dartiqo Career)
+
+Samostatná DB `dartiqo_carreer`, vlastní migrace a importér referenčních dat PDC. Viz [CAREER_ARCHITECTURE.md](CAREER_ARCHITECTURE.md) a [CAREER_ROADMAP.md](CAREER_ROADMAP.md).

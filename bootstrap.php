@@ -18,3 +18,6 @@ spl_autoload_register(static function (string $class): void {
 });
 
 require __DIR__ . '/app/Support/helpers.php';
+
+// Volitelný .env (mimo git). Proměnné prostředí serveru mají přednost.
+load_env_file(__DIR__ . '/.env');

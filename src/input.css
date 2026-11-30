@@ -2,6 +2,7 @@
 
 @source "../assets/js/app.js";
 @source "../assets/js/board.js";
+@source "../assets/js/career.js";
 @source "../resources/views";
 
 @custom-variant home (&:is(.is-home, .is-home *));
