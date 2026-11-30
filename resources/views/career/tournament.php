@@ -11,15 +11,38 @@ $pageLead = career_label('tier', $t['tier']) . ', ' . career_date($t['start_date
 $money = static fn (float $v): string => '£' . number_format($v, 0, ',', ' ');
 $statusLabel = ['scheduled' => 'Naplánováno', 'in_progress' => 'Probíhá', 'completed' => 'Odehráno', 'cancelled' => 'Zrušeno'][$t['status']] ?? $t['status'];
 $prizeNames = \App\Career\Import\PdcCatalogAdapter::RESULT_NAMES;
+if (($info['structure'] ?? '') === 'groups') {
+    // Výplaty ze skupin podle místa (viz TournamentStages::GROUP_PLACE_KEYS)
+    foreach (\App\Career\Engine\TournamentStages::GROUP_PLACE_KEYS as $place => $key) {
+        $prizeNames[$key] = $place . '. místo ve skupině';
+    }
+}
+$standings = $info['standings'] ?? null;
+// Pavouk: u skupin jen vyřazovací část, u ligy aktuální večer a play-off
+$bracketRounds = $info['rounds'];
+$bracketTitle = null;
+if (($info['structure'] ?? 'knockout') === 'groups') {
+    $bracketRounds = array_values(array_filter($info['rounds'], static fn (array $r): bool => $r['stage'] !== 'group'));
+    $bracketTitle = 'Vyřazovací část';
+} elseif (($info['structure'] ?? 'knockout') === 'league') {
+    $night = 1;
+    foreach ($info['rounds'] as $r) {
+        if ($r['stage'] === 'night' && $r['matches'] !== []) {
+            $night = (int) $r['stage_no'];
+        }
+    }
+    $bracketRounds = array_values(array_filter($info['rounds'], static fn (array $r): bool => $r['stage'] === 'playoff' || ($r['stage'] === 'night' && (int) $r['stage_no'] === $night)));
+    $bracketTitle = $night . '. večer a play-off';
+}
 // Okno pěti kol kolem aktuálního stavu: poslední kolo s vylosovanými zápasy a kola okolo
 $lastDrawn = 0;
-foreach ($info['rounds'] as $i => $r) {
+foreach ($bracketRounds as $i => $r) {
     if ($r['matches'] !== []) {
         $lastDrawn = $i;
     }
 }
-$from = max(0, min($lastDrawn - 3, count($info['rounds']) - 5));
-$roundsShown = array_slice($info['rounds'], $from, 5);
+$from = max(0, min($lastDrawn - 3, count($bracketRounds) - 5));
+$roundsShown = array_slice($bracketRounds, $from, 5);
 $systemNames = ['pdc_order_of_merit' => 'PDC Order of Merit', 'protour_order_of_merit' => 'ProTour OoM', 'european_tour_order_of_merit' => 'European Tour OoM', 'players_championship_order_of_merit' => 'Players Championship OoM', 'challenge_tour_order_of_merit' => 'Challenge Tour OoM', 'development_tour_order_of_merit' => 'Development Tour OoM', 'qschool_order_of_merit' => 'Q-School OoM', 'regional_order_of_merit' => 'regionální žebříček', 'womens_series_order_of_merit' => "Women's Series OoM"];
 ?>
 <main class="mx-auto w-full max-w-7xl">
@@ -54,7 +77,7 @@ $systemNames = ['pdc_order_of_merit' => 'PDC Order of Merit', 'protour_order_of_
 </section>
 
 <section class="panel lg:col-span-8" aria-labelledby="bracket-title">
-<div class="mb-4 flex items-end justify-between gap-3"><div><p class="eyebrow">Pavouk</p><h2 class="mt-1" id="bracket-title"><?= count($info['rounds']) > count($roundsShown) ? 'Kola ' . ($from + 1) . '–' . ($from + count($roundsShown)) . ' z ' . count($info['rounds']) : 'Celý turnaj' ?></h2></div></div>
+<div class="mb-4 flex items-end justify-between gap-3"><div><p class="eyebrow">Pavouk</p><h2 class="mt-1" id="bracket-title"><?= $bracketTitle !== null ? e($bracketTitle) : (count($bracketRounds) > count($roundsShown) ? 'Kola ' . ($from + 1) . '–' . ($from + count($roundsShown)) . ' z ' . count($bracketRounds) : 'Celý turnaj') ?></h2></div></div>
 <?php if ($info['rounds'] === []): ?>
 <p class="tile p-5 text-sm text-zinc-400">Pavouk se vylosuje v den startu turnaje.</p>
 <?php else: ?>
@@ -81,5 +104,40 @@ $systemNames = ['pdc_order_of_merit' => 'PDC Order of Merit', 'protour_order_of_
 <?php if ($roundsShown !== [] && $roundsShown[0]['matches'] !== [] && count($roundsShown[0]['matches']) > 16): ?><p class="mt-3 text-xs text-zinc-500">V prvních kolech velkého pole jsou volné postupy skryté.</p><?php endif; ?>
 <?php endif; ?>
 </section>
+<?php if ($standings !== null): $league = $standings['type'] === 'league'; ?>
+<section class="panel lg:col-span-12" aria-labelledby="standings-title">
+<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+<div><p class="eyebrow"><?= $league ? 'Liga' : 'Skupinová fáze' ?></p><h2 class="mt-1" id="standings-title"><?= $league ? 'Tabulka po večerech' : 'Skupiny' ?></h2></div>
+<p class="text-xs text-zinc-500"><?= $league ? 'Body za večer: vítěz, finalista, semifinalista. První čtyři hrají play-off.' : '2 body za výhru, pak rozdíl legů. Dva nejlepší postupují do osmifinále.' ?></p>
+</div>
+<div class="grid gap-3 <?= $league ? '' : 'md:grid-cols-2' ?>">
+<?php foreach ($standings['tables'] as $table): ?>
+<div class="tile overflow-x-auto p-3">
+<?php if (!$league): ?><p class="mb-2 text-xs font-semibold text-zinc-400"><?= e($table['label']) ?></p><?php endif; ?>
+<table class="w-full text-xs">
+<thead class="text-zinc-500"><tr class="text-left">
+<th class="py-1 pr-2 font-normal">#</th><th class="py-1 pr-2 font-normal">Hráč</th>
+<?php if ($league): ?><th class="py-1 pr-3 text-right font-normal">Večery</th><?php endif; ?>
+<th class="py-1 pr-3 text-right font-normal">Z</th><th class="py-1 pr-3 text-right font-normal">V</th><th class="py-1 pr-3 text-right font-normal">Legy</th><th class="py-1 text-right font-normal">Body</th>
+</tr></thead>
+<tbody>
+<?php foreach ($table['rows'] as $row): $pl = $row['player']; $diff = $row['legs_for'] - $row['legs_against']; ?>
+<tr class="border-t border-white/[.05] <?= $row['advances'] ? 'text-zinc-100' : 'text-zinc-500' ?>">
+<td class="num py-1.5 pr-2"><span class="<?= $row['advances'] ? 'text-accent' : '' ?>"><?= (int) $row['position'] ?></span></td>
+<td class="w-full max-w-0 truncate py-1.5 pr-2"><?php if ($pl): ?><a class="hover:underline <?= $pl['is_user'] ? 'font-semibold text-accent' : '' ?>" href="<?= e(url($base . '/players/' . $pl['id'])) ?>"><?= e($pl['name']) ?></a><?php endif; ?></td>
+<?php if ($league): ?><td class="num whitespace-nowrap py-1.5 pr-3 text-right"><?= (int) $row['nights_won'] ?></td><?php endif; ?>
+<td class="num whitespace-nowrap py-1.5 pr-3 text-right"><?= (int) $row['played'] ?></td>
+<td class="num whitespace-nowrap py-1.5 pr-3 text-right"><?= (int) $row['won'] ?></td>
+<td class="num whitespace-nowrap py-1.5 pr-3 text-right"><?= (int) $row['legs_for'] ?>:<?= (int) $row['legs_against'] ?> <span class="text-zinc-600">(<?= $diff > 0 ? '+' : '' ?><?= $diff ?>)</span></td>
+<td class="num py-1.5 text-right font-semibold"><?= (int) $row['points'] ?></td>
+</tr>
+<?php endforeach; ?>
+</tbody>
+</table>
+</div>
+<?php endforeach; ?>
+</div>
+</section>
+<?php endif; ?>
 </div>
 </main>

@@ -11,11 +11,16 @@ namespace App\Career\Import;
  */
 final class PdcCatalogAdapter
 {
-    /** Pořadí výsledků od vyřazení nejdřív po vítěze. */
+    /** Verze převodu; mění se s každou změnou výstupu (viz kontrolní součet v PdcDataImporter). */
+    public const VERSION = 2;
+
+    /** Pořadí výsledků od vyřazení nejdřív po vítěze; bonusy na konci. */
     public const RESULT_ORDER = [
         'preliminary_last_128', 'preliminary_last_64', 'preliminary_last_32', 'preliminary_last_16',
-        'last_1024', 'last_512', 'last_256', 'last_128', 'last_96', 'last_64', 'last_48', 'last_32', 'last_24', 'last_16',
-        'quarter_final', 'semi_final', 'runner_up', 'winner',
+        'last_1024', 'last_512', 'last_256', 'last_128', 'last_96', 'last_64', 'last_48', 'last_32', 'last_24',
+        'group_third', 'group_second', 'last_16',
+        'quarter_final', 'eighth', 'seventh', 'sixth', 'fifth', 'semi_final', 'runner_up', 'winner',
+        'night_winner_bonus',
     ];
 
     public const RESULT_NAMES = [
@@ -23,6 +28,9 @@ final class PdcCatalogAdapter
         'last_16' => 'Osmifinále', 'last_24' => 'Posledních 24', 'last_32' => 'Posledních 32', 'last_48' => 'Posledních 48',
         'last_64' => 'Posledních 64', 'last_96' => 'Posledních 96', 'last_128' => 'Posledních 128', 'last_256' => 'Posledních 256',
         'last_512' => 'Posledních 512', 'last_1024' => 'Posledních 1024',
+        'group_second' => 'Skupina (vyšší výplata)', 'group_third' => 'Skupina (nižší výplata)',
+        'fifth' => '5. místo', 'sixth' => '6. místo', 'seventh' => '7. místo', 'eighth' => '8. místo',
+        'night_winner_bonus' => 'Bonus za vítězství večera',
         'preliminary_last_16' => 'Předkolo (16)', 'preliminary_last_32' => 'Předkolo (32)', 'preliminary_last_64' => 'Předkolo (64)', 'preliminary_last_128' => 'Předkolo (128)',
     ];
 
@@ -91,7 +99,13 @@ final class PdcCatalogAdapter
                 }
             }
             foreach (array_diff(array_keys($prizes), self::RESULT_ORDER) as $unknown) {
-                $rounds[] = ['order' => $order++, 'code' => mb_substr(preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $unknown) ?? 'x', 0, 20), 'name' => mb_substr((string) $unknown, 0, 80)];
+                // Neznámý výsledek: částka zůstane uložená (nic se neztratí), engine ji ale nevyplácí
+                $rounds[] = array_filter([
+                    'order' => $order++,
+                    'code' => mb_substr(preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $unknown) ?? 'x', 0, 20),
+                    'name' => mb_substr((string) $unknown, 0, 80),
+                    'prize' => is_int($prizes[$unknown]) || is_float($prizes[$unknown]) ? $prizes[$unknown] : null,
+                ], static fn ($v): bool => $v !== null);
             }
             $edition = array_filter([
                 'tournament' => $tournamentSlug,

@@ -278,6 +278,8 @@ final class CareerQueries
             $rounds[] = [
                 'id' => (int) $r['id'],
                 'no' => (int) $r['round_no'],
+                'stage' => $r['stage'],
+                'stage_no' => $r['stage_no'] !== null ? (int) $r['stage_no'] : null,
                 'name' => $r['name'],
                 'result_key' => $r['result_key'],
                 'date' => $r['scheduled_date'],
@@ -311,7 +313,53 @@ final class CareerQueries
             ],
             'reference' => $edition,
             'rounds' => $rounds,
+            'structure' => $t['structure'],
+            'standings' => $this->standings($t, $rounds !== []),
         ];
+    }
+
+    /**
+     * Tabulky skupin (Grand Slam) nebo ligy (Premier League) se jmény hráčů.
+     *
+     * @param array<string, mixed> $t
+     * @return array<string, mixed>|null
+     */
+    private function standings(array $t, bool $started): ?array
+    {
+        if (!$started || !in_array($t['structure'], ['groups', 'league'], true)) {
+            return null;
+        }
+        $te = $this->world->tournaments;
+        $tid = (int) $t['id'];
+        $tables = $t['structure'] === 'groups' ? $te->groupTables($tid) : ['league' => $te->leagueTable($tid)];
+        $nights = $t['structure'] === 'league' ? $te->nightWins($tid) : [];
+        $ids = [];
+        foreach ($tables as $table) {
+            foreach ($table as $row) {
+                $ids[] = $row['player_id'];
+            }
+        }
+        $players = [];
+        if ($ids !== []) {
+            foreach ($this->db->fetchAll('SELECT id, first_name, last_name, country_code, origin, tour_card_until, is_user FROM career_players WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids) as $p) {
+                $players[(int) $p['id']] = self::playerRow($p, (int) $t['season']);
+            }
+        }
+        $advance = $t['structure'] === 'groups' ? 2 : TournamentStages::LEAGUE_PLAYOFF;
+        $out = [];
+        foreach ($tables as $key => $table) {
+            $out[] = [
+                'label' => $t['structure'] === 'groups' ? 'Skupina ' . chr(64 + (int) $key) : 'Tabulka',
+                'rows' => array_map(static fn (array $row, int $i): array => $row + [
+                    'position' => $i + 1,
+                    'player' => $players[$row['player_id']] ?? null,
+                    'nights_won' => $nights[$row['player_id']] ?? 0,
+                    'advances' => $i < $advance,
+                ], $table, array_keys($table)),
+            ];
+        }
+
+        return ['type' => $t['structure'], 'advance' => $advance, 'tables' => $out];
     }
 
     /** @return array<string, mixed> */

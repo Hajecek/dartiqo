@@ -55,7 +55,20 @@ final class TournamentEngine
             return;
         }
         $user = $this->userPlayer($careerId);
+        $prize = $t['prize_money'] !== null ? json_decode((string) $t['prize_money'], true) : null;
+        $simulated = !is_array($prize) || $prize === [];
+        $structure = $simulated ? 'knockout' : TournamentStages::structureFor($prize);
+        if ($structure === 'league') {
+            $t['field_size'] = TournamentStages::LEAGUE_SIZE;
+        }
         $field = $this->field($career, $t, $user);
+        // Formát s pevným počtem hráčů; když pole nesedí, hraje se pavouk
+        if ($structure === 'league' && count($field) !== TournamentStages::LEAGUE_SIZE) {
+            $structure = 'knockout';
+        }
+        if ($structure === 'groups' && !in_array(count($field), [16, 32, 64], true)) {
+            $structure = 'knockout';
+        }
         if (count($field) < 2) {
             $this->db->update('career_tournaments', ['status' => 'cancelled', 'entrants' => count($field)], 'id = :tid', ['tid' => $tournamentId]);
             $this->chronicle->news($careerId, $date, 'tournament', $t['name'] . ' se nekoná', 'Turnaj nemá dost hráčů.', 'cancel:' . $tournamentId);
@@ -63,43 +76,83 @@ final class TournamentEngine
             return;
         }
         $rng = DeterministicRandom::for((int) $career['simulation_seed'], 'draw', (string) $tournamentId);
-        $size = 2;
-        while ($size < count($field)) {
-            $size *= 2;
-        }
-        $slots = $this->draw($field, $size, $rng);
-        $roundsTotal = (int) log($size, 2);
         $days = max(1, GameDate::diffDays((string) $t['start_date'], (string) $t['end_date']) + 1);
         $format = $t['format'] !== null ? (json_decode((string) $t['format'], true) ?: []) : [];
+        $groups = [];
+        $slots = [];
+        if ($structure === 'groups') {
+            $groups = TournamentStages::groups($field, $rng);
+            $groupDays = max(1, min($days - 1, intdiv($days * 4, 9)));
+            $specs = [];
+            foreach (array_keys(TournamentStages::GROUP_MATCHDAYS) as $i) {
+                $specs[] = ['stage' => 'group', 'stage_no' => $i + 1, 'result_key' => 'group', 'name' => 'Skupiny: ' . ($i + 1) . '. kolo',
+                    'legs' => 5, 'sets' => 1, 'offset' => (int) round($i * max(0, $groupDays - 1) / 2)];
+            }
+            $specs = array_merge($specs, $this->knockoutSpecs($t, count($groups) * 2, $format, min($groupDays, $days - 1), $days - 1));
+        } elseif ($structure === 'league') {
+            $nights = max(1, (int) $this->rules->get('premier_league_nights', (int) $t['season'], 16));
+            $specs = [];
+            for ($n = 1; $n <= $nights; $n++) {
+                $offset = (int) round(($n - 1) * ($days - 1) / $nights);
+                foreach ([['night_qf', 'čtvrtfinále'], ['night_sf', 'semifinále'], ['night_final', 'finále']] as [$key, $label]) {
+                    $specs[] = ['stage' => 'night', 'stage_no' => $n, 'result_key' => $key, 'name' => $n . '. večer: ' . $label, 'legs' => 6, 'sets' => 1, 'offset' => $offset];
+                }
+            }
+            $specs[] = ['stage' => 'playoff', 'stage_no' => null, 'result_key' => 'semi_final', 'name' => 'Play-off: semifinále', 'legs' => 10, 'sets' => 1, 'offset' => $days - 1];
+            $specs[] = ['stage' => 'playoff', 'stage_no' => null, 'result_key' => 'runner_up', 'name' => 'Play-off: finále', 'legs' => 11, 'sets' => 1, 'offset' => $days - 1];
+        } else {
+            $size = 2;
+            while ($size < count($field)) {
+                $size *= 2;
+            }
+            $slots = $this->draw($field, $size, $rng);
+            $specs = $this->knockoutSpecs($t, $size, $format, 0, $days - 1);
+        }
 
         $roundIds = [];
-        for ($r = 1; $r <= $roundsTotal; $r++) {
-            [$legs, $sets] = self::roundFormat($t, $r, $roundsTotal, $format);
-            $offset = $roundsTotal === 1 ? 0 : (int) round(($r - 1) * ($days - 1) / ($roundsTotal - 1));
-            $remaining = intdiv($size, 2 ** ($r - 1));
+        $roundDates = [];
+        foreach ($specs as $i => $spec) {
+            $r = $i + 1;
+            $roundDates[$r] = GameDate::addDays((string) $t['start_date'], $spec['offset']);
             $roundIds[$r] = $this->db->insert('career_tournament_rounds', [
                 'career_id' => $careerId,
                 'career_tournament_id' => $tournamentId,
                 'round_no' => $r,
-                'result_key' => self::resultKey($remaining),
-                'name' => self::roundName($remaining),
-                'legs_to_win' => $legs,
-                'sets_to_win' => $sets,
-                'scheduled_date' => GameDate::addDays((string) $t['start_date'], $offset),
+                'stage' => $spec['stage'],
+                'stage_no' => $spec['stage_no'],
+                'result_key' => $spec['result_key'],
+                'name' => $spec['name'],
+                'legs_to_win' => $spec['legs'],
+                'sets_to_win' => $spec['sets'],
+                'scheduled_date' => $roundDates[$r],
             ]);
             $this->db->query(
                 'INSERT IGNORE INTO career_events (career_id, game_date, sequence, type, status, requires_decision, career_tournament_id, title, payload, event_key)
                  VALUES (?, ?, ?, \'round\', \'pending\', 0, ?, ?, ?, ?)',
-                [$careerId, GameDate::addDays((string) $t['start_date'], $offset), 60 + $r, $tournamentId, mb_substr($t['name'] . ': ' . self::roundName($remaining), 0, 200), json_encode(['round_id' => $roundIds[$r]]), 'round:' . $roundIds[$r]]
+                [$careerId, $roundDates[$r], 60 + $r, $tournamentId, mb_substr($t['name'] . ': ' . $spec['name'], 0, 200), json_encode(['round_id' => $roundIds[$r]]), 'round:' . $roundIds[$r]]
             );
         }
-        for ($i = 0; $i < $size; $i += 2) {
-            $this->createMatch($careerId, $tournamentId, $roundIds[1], 1, intdiv($i, 2), $slots[$i], $slots[$i + 1], $user, (string) $t['start_date']);
+        if ($structure === 'groups') {
+            // Všechny zápasy skupin jsou známé předem (každý s každým)
+            foreach ($groups as $g => $members) {
+                foreach (TournamentStages::GROUP_MATCHDAYS as $md => $pairs) {
+                    foreach ($pairs as $k => [$x, $y]) {
+                        $this->createMatch($careerId, $tournamentId, $roundIds[$md + 1], $md + 1, $g * 2 + $k, $members[$x], $members[$y], $user, $roundDates[$md + 1], $g + 1);
+                    }
+                }
+            }
+        } elseif ($structure === 'league') {
+            foreach (TournamentStages::nightPairs($field, 1) as $k => [$a, $b]) {
+                $this->createMatch($careerId, $tournamentId, $roundIds[1], 1, $k, $a, $b, $user, $roundDates[1]);
+            }
+        } else {
+            for ($i = 0; $i < count($slots); $i += 2) {
+                $this->createMatch($careerId, $tournamentId, $roundIds[1], 1, intdiv($i, 2), $slots[$i], $slots[$i + 1], $user, (string) $t['start_date']);
+            }
         }
-        $prize = $t['prize_money'] !== null ? json_decode((string) $t['prize_money'], true) : null;
-        $simulated = $prize === null || $prize === [];
         $this->db->update('career_tournaments', [
             'status' => 'in_progress',
+            'structure' => $structure,
             'entrants' => count($field),
             'prize_money' => json_encode($simulated ? (self::SIMULATED_PRIZES[$t['tier']] ?? []) : $prize),
             'prize_simulated' => $simulated ? 1 : 0,
@@ -218,6 +271,39 @@ final class TournamentEngine
             return 'resolved';
         }
         $user = $this->userPlayer($careerId);
+        $tid = (int) $t['id'];
+        $stage = (string) $round['stage'];
+        $nextStage = (string) $next['stage'];
+        if ($round['result_key'] === 'night_final' && isset($matches[0]['winner_id'])) {
+            $this->nightWinnerNews($careerId, $t, $round, (int) $matches[0]['winner_id'], $user, $date);
+        }
+        if ($nextStage === 'group') {
+            return 'resolved'; // zápasy skupin vznikly při startu
+        }
+        if ($stage === 'group') {
+            $qualified = array_map(static fn (array $table): array => [$table[0]['player_id'], $table[1]['player_id']], array_values($this->groupTables($tid)));
+            foreach (TournamentStages::knockoutFromGroups($qualified) as $slot => [$a, $b]) {
+                $this->createMatch($careerId, $tid, (int) $next['id'], (int) $next['round_no'], $slot, $a, $b, $user, (string) $next['scheduled_date']);
+            }
+            $this->stageNews($careerId, $t, $user, array_merge(...$qualified), 'Postup ze skupiny', 'groups-done:' . $tid, $date);
+
+            return 'resolved';
+        }
+        if ($nextStage === 'night' && (int) $next['stage_no'] !== (int) $round['stage_no']) {
+            foreach (TournamentStages::nightPairs($this->leagueSeeds($tid), (int) $next['stage_no']) as $slot => [$a, $b]) {
+                $this->createMatch($careerId, $tid, (int) $next['id'], (int) $next['round_no'], $slot, $a, $b, $user, (string) $next['scheduled_date']);
+            }
+
+            return 'resolved';
+        }
+        if ($stage === 'night' && $nextStage === 'playoff') {
+            $top = array_column(array_slice($this->leagueTable($tid), 0, TournamentStages::LEAGUE_PLAYOFF), 'player_id');
+            $this->createMatch($careerId, $tid, (int) $next['id'], (int) $next['round_no'], 0, $top[0], $top[3], $user, (string) $next['scheduled_date']);
+            $this->createMatch($careerId, $tid, (int) $next['id'], (int) $next['round_no'], 1, $top[1], $top[2], $user, (string) $next['scheduled_date']);
+            $this->stageNews($careerId, $t, $user, $top, 'Postup do play-off', 'playoff:' . $tid, $date);
+
+            return 'resolved';
+        }
         for ($i = 0; $i < count($matches); $i += 2) {
             $a = $matches[$i]['winner_id'] !== null ? (int) $matches[$i]['winner_id'] : null;
             $b = isset($matches[$i + 1]) && $matches[$i + 1]['winner_id'] !== null ? (int) $matches[$i + 1]['winner_id'] : null;
@@ -256,6 +342,19 @@ final class TournamentEngine
             $this->db->query('UPDATE career_player_attributes SET career_earnings = career_earnings + ? WHERE career_player_id = ?', [$amount, $playerId]);
             if ($playerId === $userId) {
                 $this->finance->book($careerId, $date, 'prize_money', $amount, 'Prize money: ' . $t['name'] . ' (' . self::resultLabel($resultKey) . ')', 'prize:' . $tid, (bool) $t['prize_simulated'], $systems !== [], $tid);
+            }
+        }
+        $bonus = $prize['night_winner_bonus'] ?? null;
+        if ((is_int($bonus) || is_float($bonus)) && $bonus > 0) {
+            foreach ($this->nightWins($tid) as $playerId => $wins) {
+                $amount = (float) $bonus * $wins;
+                foreach ($systems as $system) {
+                    $this->rankings->credit($careerId, $playerId, $tid, $system, 'night_winner_bonus', $amount, $date, $this->rankings->expiresOn($system, $date, $season), 'pmb:' . $tid . ':' . $playerId . ':' . $system);
+                }
+                $this->db->query('UPDATE career_player_attributes SET career_earnings = career_earnings + ? WHERE career_player_id = ?', [$amount, $playerId]);
+                if ($playerId === $userId) {
+                    $this->finance->book($careerId, $date, 'prize_money', $amount, 'Bonus za vítězství večera: ' . $t['name'] . ' (' . $wins . '×)', 'prize-bonus:' . $tid, (bool) $t['prize_simulated'], $systems !== [], $tid);
+                }
             }
         }
         foreach ($systems as $system) {
@@ -539,15 +638,163 @@ final class TournamentEngine
         return $slots;
     }
 
-    private function createMatch(int $careerId, int $tournamentId, int $roundId, int $roundNo, int $slot, ?int $a, ?int $b, ?array $user, string $date): void
+    private function createMatch(int $careerId, int $tournamentId, int $roundId, int $roundNo, int $slot, ?int $a, ?int $b, ?array $user, string $date, ?int $groupNo = null): void
     {
         $isUser = $user !== null && in_array((int) $user['id'], [$a, $b], true) ? 1 : 0;
         $bye = $a === null || $b === null;
         $this->db->query(
-            'INSERT IGNORE INTO career_matches (career_id, career_tournament_id, round_id, round_no, slot, player1_id, player2_id, winner_id, status, is_user, game_date)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [$careerId, $tournamentId, $roundId, $roundNo, $slot, $a, $b, $bye ? ($a ?? $b) : null, $bye ? 'bye' : 'scheduled', $bye ? 0 : $isUser, $date]
+            'INSERT IGNORE INTO career_matches (career_id, career_tournament_id, round_id, round_no, slot, group_no, player1_id, player2_id, winner_id, status, is_user, game_date)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$careerId, $tournamentId, $roundId, $roundNo, $slot, $groupNo, $a, $b, $bye ? ($a ?? $b) : null, $bye ? 'bye' : 'scheduled', $bye ? 0 : $isUser, $date]
         );
+    }
+
+    /**
+     * Kola vyřazovacího pavouka rozložená do dní turnaje.
+     *
+     * @param array<string, mixed> $t
+     * @param array<string, mixed> $format
+     * @return list<array<string, mixed>>
+     */
+    private function knockoutSpecs(array $t, int $size, array $format, int $fromDay, int $toDay): array
+    {
+        $total = (int) log($size, 2);
+        $toDay = max($fromDay, $toDay);
+        $specs = [];
+        for ($r = 1; $r <= $total; $r++) {
+            [$legs, $sets] = self::roundFormat($t, $r, $total, $format);
+            $remaining = intdiv($size, 2 ** ($r - 1));
+            $specs[] = [
+                'stage' => 'knockout', 'stage_no' => null,
+                'result_key' => self::resultKey($remaining), 'name' => self::roundName($remaining),
+                'legs' => $legs, 'sets' => $sets,
+                'offset' => $total === 1 ? $fromDay : $fromDay + (int) round(($r - 1) * ($toDay - $fromDay) / ($total - 1)),
+            ];
+        }
+
+        return $specs;
+    }
+
+    // ───────────── skupiny a liga ─────────────
+
+    /**
+     * Tabulky skupin (2 body za výhru).
+     *
+     * @return array<int, list<array<string, int>>> podle čísla skupiny
+     */
+    public function groupTables(int $tournamentId): array
+    {
+        $byGroup = [];
+        $first = [];
+        foreach ($this->db->fetchAll(
+            'SELECT m.*, r.stage_no FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id
+             WHERE m.career_tournament_id = ? AND r.stage = \'group\' ORDER BY m.group_no, r.stage_no, m.slot',
+            [$tournamentId]
+        ) as $m) {
+            $g = (int) $m['group_no'];
+            $byGroup[$g][] = $m;
+            if ((int) $m['stage_no'] === 1) {
+                $first[$g][] = $m;
+            }
+        }
+        $tables = [];
+        foreach ($byGroup as $g => $matches) {
+            $points = [];
+            foreach ($matches as $m) {
+                if (in_array($m['status'], ['completed', 'walkover'], true) && $m['winner_id'] !== null) {
+                    $points[(int) $m['winner_id']] = ($points[(int) $m['winner_id']] ?? 0) + 2;
+                }
+            }
+            $tables[$g] = TournamentStages::table(TournamentStages::groupMembers($first[$g]), $points, $matches);
+        }
+        ksort($tables);
+
+        return $tables;
+    }
+
+    /** @return list<int> osm hráčů ligy podle nasazení */
+    private function leagueSeeds(int $tournamentId): array
+    {
+        return TournamentStages::leagueSeeds($this->db->fetchAll(
+            'SELECT m.* FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id
+             WHERE m.career_tournament_id = ? AND r.stage = \'night\' AND r.stage_no = 1 AND r.result_key = \'night_qf\'',
+            [$tournamentId]
+        ));
+    }
+
+    /**
+     * Ligová tabulka z večerů: body podle pravidla premier_league_night_points (vítěz, finalista, semifinalista).
+     *
+     * @return list<array<string, int>>
+     */
+    public function leagueTable(int $tournamentId): array
+    {
+        $t = $this->db->fetch('SELECT season FROM career_tournaments WHERE id = ?', [$tournamentId]);
+        $award = $this->rules->get('premier_league_night_points', (int) ($t['season'] ?? 0), [5, 3, 2]);
+        $award = is_array($award) && count($award) >= 3 ? array_map('intval', $award) : [5, 3, 2];
+        $matches = $this->db->fetchAll(
+            'SELECT m.*, r.result_key FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id
+             WHERE m.career_tournament_id = ? AND r.stage = \'night\'',
+            [$tournamentId]
+        );
+        $points = [];
+        foreach ($matches as $m) {
+            if (!in_array($m['status'], ['completed', 'walkover'], true) || $m['winner_id'] === null) {
+                continue;
+            }
+            $winner = (int) $m['winner_id'];
+            $loser = $winner === (int) $m['player1_id'] ? (int) $m['player2_id'] : (int) $m['player1_id'];
+            if ($m['result_key'] === 'night_final') {
+                $points[$winner] = ($points[$winner] ?? 0) + $award[0];
+                $points[$loser] = ($points[$loser] ?? 0) + $award[1];
+            } elseif ($m['result_key'] === 'night_sf') {
+                $points[$loser] = ($points[$loser] ?? 0) + $award[2];
+            }
+        }
+
+        return TournamentStages::table($this->leagueSeeds($tournamentId), $points, $matches);
+    }
+
+    /** @return array<int, int> počet vyhraných večerů podle hráče */
+    public function nightWins(int $tournamentId): array
+    {
+        $wins = [];
+        foreach ($this->db->fetchAll(
+            'SELECT m.winner_id FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id
+             WHERE m.career_tournament_id = ? AND r.result_key = \'night_final\' AND m.winner_id IS NOT NULL',
+            [$tournamentId]
+        ) as $m) {
+            $wins[(int) $m['winner_id']] = ($wins[(int) $m['winner_id']] ?? 0) + 1;
+        }
+
+        return $wins;
+    }
+
+    /** @param array<string, mixed> $t */
+    private function nightWinnerNews(int $careerId, array $t, array $round, int $winnerId, ?array $user, string $date): void
+    {
+        $p = $this->db->fetch('SELECT first_name, last_name FROM career_players WHERE id = ?', [$winnerId]);
+        $isUser = $user !== null && (int) $user['id'] === $winnerId;
+        $this->chronicle->news($careerId, $date, 'result', ($isUser ? 'Vyhrál jsi ' : $p['first_name'] . ' ' . $p['last_name'] . ' vyhrál ') . $round['stage_no'] . '. večer: ' . $t['name'], null, 'night:' . $round['id'], 1, $isUser);
+    }
+
+    /**
+     * Zpráva o postupu z první fáze (jen když v turnaji hraje uživatel).
+     *
+     * @param array<string, mixed> $t
+     * @param list<int> $advanced
+     */
+    private function stageNews(int $careerId, array $t, ?array $user, array $advanced, string $title, string $key, string $date): void
+    {
+        if ($user === null) {
+            return;
+        }
+        $uid = (int) $user['id'];
+        $inTournament = $this->db->fetch('SELECT 1 FROM career_matches WHERE career_tournament_id = ? AND (player1_id = ? OR player2_id = ?) LIMIT 1', [(int) $t['id'], $uid, $uid]) !== null;
+        if ($inTournament) {
+            $through = in_array($uid, $advanced, true);
+            $this->chronicle->news($careerId, $date, 'tournament', ($through ? $title . ': ' : 'Konec v první fázi: ') . $t['name'], null, $key, 2, true);
+        }
     }
 
     // ───────────── simulace ─────────────
@@ -646,7 +893,7 @@ final class TournamentEngine
     public function results(int $tournamentId): array
     {
         $out = [];
-        $rounds = $this->db->fetchAll('SELECT id, round_no, result_key FROM career_tournament_rounds WHERE career_tournament_id = ? ORDER BY round_no', [$tournamentId]);
+        $rounds = $this->db->fetchAll('SELECT id, round_no, result_key FROM career_tournament_rounds WHERE career_tournament_id = ? AND stage IN (\'knockout\', \'playoff\') ORDER BY round_no', [$tournamentId]);
         foreach ($rounds as $r) {
             foreach ($this->db->fetchAll('SELECT player1_id, player2_id, winner_id, status FROM career_matches WHERE round_id = ?', [(int) $r['id']]) as $m) {
                 if ($m['status'] === 'bye' || $m['winner_id'] === null) {
@@ -658,6 +905,22 @@ final class TournamentEngine
                 }
                 if ($r['result_key'] === 'runner_up') {
                     $out[(int) $m['winner_id']] = 'winner';
+                }
+            }
+        }
+        $structure = (string) ($this->db->fetch('SELECT structure FROM career_tournaments WHERE id = ?', [$tournamentId])['structure'] ?? 'knockout');
+        if ($structure === 'groups') {
+            foreach ($this->groupTables($tournamentId) as $table) {
+                foreach ($table as $i => $row) {
+                    if (isset(TournamentStages::GROUP_PLACE_KEYS[$i + 1]) && !isset($out[$row['player_id']])) {
+                        $out[$row['player_id']] = TournamentStages::GROUP_PLACE_KEYS[$i + 1];
+                    }
+                }
+            }
+        } elseif ($structure === 'league') {
+            foreach ($this->leagueTable($tournamentId) as $i => $row) {
+                if (isset(TournamentStages::LEAGUE_PLACE_KEYS[$i + 1]) && !isset($out[$row['player_id']])) {
+                    $out[$row['player_id']] = TournamentStages::LEAGUE_PLACE_KEYS[$i + 1];
                 }
             }
         }
@@ -763,6 +1026,13 @@ final class TournamentEngine
             'semi_final' => 'semifinále',
             'quarter_final' => 'čtvrtfinále',
             'last_16' => 'osmifinále',
+            'group_second' => '3. místo ve skupině',
+            'group_third' => '4. místo ve skupině',
+            'fifth' => '5. místo v lize',
+            'sixth' => '6. místo v lize',
+            'seventh' => '7. místo v lize',
+            'eighth' => '8. místo v lize',
+            'night_winner_bonus' => 'bonus za večer',
             default => str_starts_with($key, 'last_') ? 'posledních ' . substr($key, 5) : $key,
         };
     }

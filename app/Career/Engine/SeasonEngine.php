@@ -225,11 +225,13 @@ final class SeasonEngine
             }
             [$start, $days] = $this->typicalSlot($t, $season);
             $end = GameDate::addDays($start, $days - 1);
-            for ($tries = 0; $tries < 8 && $collides($start, $end) && in_array($t['tier'], ['major', 'european', 'protour'], true); $tries++) {
+            // Liga večerů se hraje souběžně s ostatními turnaji: neposouvá se a nic neblokuje
+            $eveningLeague = stripos((string) $t['name'], 'premier league') !== false;
+            for ($tries = 0; !$eveningLeague && $tries < 8 && $collides($start, $end) && in_array($t['tier'], ['major', 'european', 'protour'], true); $tries++) {
                 $start = GameDate::addDays($start, 7);
                 $end = GameDate::addDays($start, $days - 1);
             }
-            if (in_array($t['tier'], ['major', 'european'], true)) {
+            if (!$eveningLeague && in_array($t['tier'], ['major', 'european'], true)) {
                 $blocked[] = [$start, $end];
             }
             $t['start_date'] = $start;
@@ -260,7 +262,8 @@ final class SeasonEngine
             str_contains($name, 'q-school') || str_contains($name, 'q_school') || str_contains($name, 'qualifying school') => [self::nth($season, 1, 1, 2), 4],
             str_contains($name, 'masters') => [self::nth($season, 1, 3, 4), 5],
             str_contains($name, 'uk open') => [self::nth($season, 3, 5, 1), 3],
-            str_contains($name, 'premier league') => [self::nth($season, 5, 4, 4), 1],
+            // Liga večerů: první čtvrtek v únoru, jednou týdně, play-off po posledním večeru
+            str_contains($name, 'premier league') => [self::nth($season, 2, 4, 1), 7 * 16 + 1],
             str_contains($name, 'world cup') => [self::nth($season, 6, 4, 2), 4],
             str_contains($name, 'matchplay') => [self::nth($season, 7, 6, 3), 9],
             str_contains($name, 'grand prix') => [self::nth($season, 10, 1, 1), 7],

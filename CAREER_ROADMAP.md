@@ -61,10 +61,11 @@ Hotovo a pokryto testy (`tests/career/CareerWorldTest.php`): simulace světa (v�
 
 Známá omezení:
 - Katalog turnajů 2026 (`database/career/data/pdc-2026-catalog.json`, 146 turnajů) je naimportovaný: 115 s ověřeným datem, 31 bez data (hra jim přidělí odhadnutý termín, označený `*`). Turnaje bez zveřejněného prize money (World Series, World Cup, World Youth, Q-School, affiliate) mají simulované částky.
-- Výplaty mimo vyřazovací pavouk (skupiny Grand Slamu, 5.–8. místo a bonus za večer v Premier League) se zatím nevyplácejí; v datech jsou uložené.
+- Grand Slam má skupinovou fázi (8 skupin po 4, postupují dva nejlepší). Katalog uvádí výplaty `group_second` a `group_third`; protože druhý ve skupině postupuje, hra vyplácí vyšší částku 3. místu a nižší 4. místu (`TournamentStages::GROUP_PLACE_KEYS`).
+- Premier League se hraje jako liga večerů (pravidla `premier_league_nights` = 16 a `premier_league_night_points` = 5/3/2), top 4 hrají play-off; vyplácí se 5.–8. místo a bonus za každý vyhraný večer. Rozpis soupeřů ve čtvrtfinále večerů je kruhový, ne oficiální rozpis PDC.
 - World Youth Championship se hraje podle pravidel Development Tour (věkový limit).
 - Statistiky hráčů PDC chybí (zdroje blokují stahování) → odhad z žebříčku.
-- Premier League, World Cup (páry) a World Series se hrají jako vyřazovací turnaje na pozvánku (zjednodušení).
+- World Cup (páry) a World Series se hrají jako vyřazovací turnaje na pozvánku (zjednodušení).
 - Tie-break / sudden death ve finálovém setu MS se nesimuluje.
 - Women's Series se ruší (ve světě nejsou hráčky rozlišené).
 

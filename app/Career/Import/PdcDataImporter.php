@@ -38,24 +38,25 @@ final class PdcDataImporter
     /** @return array<string, mixed> */
     public function import(string $json, string $fileName, bool $dryRun = false, ?int $userId = null): array
     {
-        $checksum = hash('sha256', $json);
         $fileName = mb_substr($fileName, 0, 255);
-        if (!$dryRun) {
-            $done = $this->db->fetch('SELECT id FROM pdc_import_batches WHERE checksum = ? AND status = \'completed\' ORDER BY id DESC LIMIT 1', [$checksum]);
-            if ($done !== null) {
-                return ['status' => 'duplicate', 'batch_id' => (int) $done['id'], 'errors' => [], 'warnings' => [], 'counts' => []];
-            }
-        }
-
         try {
             $data = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
         } catch (Throwable $e) {
             $data = null;
             $parseError = $e->getMessage();
         }
-        // Katalog turnajů (schema_version 1.x) se nejdřív převede na dartiqo.pdc/1
+        $checksum = hash('sha256', $json);
+        // Katalog turnajů (schema_version 1.x) se nejdřív převede na dartiqo.pdc/1.
+        // Verze převodu je součástí kontrolního součtu: po změně adaptéru se stejný soubor načte znovu.
         if (!isset($parseError) && PdcCatalogAdapter::accepts($data)) {
             $data = PdcCatalogAdapter::convert($data, $fileName);
+            $checksum = hash('sha256', $json . '|catalog-adapter:' . PdcCatalogAdapter::VERSION);
+        }
+        if (!$dryRun) {
+            $done = $this->db->fetch('SELECT id FROM pdc_import_batches WHERE checksum = ? AND status = \'completed\' ORDER BY id DESC LIMIT 1', [$checksum]);
+            if ($done !== null) {
+                return ['status' => 'duplicate', 'batch_id' => (int) $done['id'], 'errors' => [], 'warnings' => [], 'counts' => []];
+            }
         }
         $report = isset($parseError)
             ? ['errors' => [['$', 'Neplatný JSON: ' . $parseError]], 'warnings' => []]
