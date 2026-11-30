@@ -587,7 +587,21 @@ final class TournamentEngine
         $careerId = (int) $career['id'];
         $result = $this->qualification->select($careerId, $t, $rule);
         $size = min((int) $rule['field_size'], (int) ($t['field_size'] ?? 0) ?: (int) $rule['field_size']);
-        $ids = array_slice($result['ids'], 0, $size);
+        $declined = $user !== null && $this->db->fetch(
+            'SELECT 1 FROM career_tournament_entries WHERE career_tournament_id = ? AND career_player_id = ? AND status IN (\'declined\', \'withdrawn\')',
+            [(int) $t['id'], (int) $user['id']]
+        ) !== null;
+        $ids = array_slice(array_values(array_filter($result['ids'], static fn (int $pid): bool => !$declined || $pid !== (int) $user['id'])), 0, $size);
+        // Přihlášený hráč (European Tour s Tour Card) bere kvalifikační místo, pokud nepostoupil z žebříčku
+        if ($user !== null && !in_array((int) $user['id'], $ids, true) && $this->db->fetch(
+            'SELECT 1 FROM career_tournament_entries WHERE career_tournament_id = ? AND career_player_id = ? AND status = \'registered\'',
+            [(int) $t['id'], (int) $user['id']]
+        ) !== null) {
+            $last = count($ids) >= $size ? array_pop($ids) : null;
+            $ids[] = (int) $user['id'];
+            $result['via'][(int) $user['id']] = 'Kvalifikace držitelů Tour Card';
+            unset($result['via'][$last ?? 0]);
+        }
         if ($user !== null && in_array((int) $user['id'], $ids, true)) {
             $this->db->query(
                 'INSERT INTO career_tournament_entries (career_id, career_tournament_id, career_player_id, status, decided_on_game_date) VALUES (?, ?, ?, \'registered\', ?)

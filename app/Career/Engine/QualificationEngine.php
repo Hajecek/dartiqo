@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Career\Engine;
 
+use App\Career\Support\DeterministicRandom;
 use App\Core\Database;
 
 /**
@@ -21,10 +22,10 @@ final class QualificationEngine
     {
     }
 
-    /** @return array<string, mixed>|null pravidlo pro turnaj (jen turnaje na pozvánku) */
+    /** @return array<string, mixed>|null pravidlo pro turnaj (majory na pozvánku a turnaje European Tour) */
     public function ruleFor(array $t): ?array
     {
-        if (($t['tier'] ?? '') !== 'major') {
+        if (!in_array($t['tier'] ?? '', ['major', 'european'], true)) {
             return null;
         }
         if ($this->rules === null) {
@@ -37,7 +38,7 @@ final class QualificationEngine
         }
         $slug = strtolower(trim((string) preg_replace('/[^A-Za-z0-9]+/', '-', (string) $t['name']), '-'));
         foreach ($this->rules as $rule) {
-            if ($rule['season'] !== null && (int) $rule['season'] !== (int) $t['season']) {
+            if (($rule['season'] !== null && (int) $rule['season'] !== (int) $t['season']) || ($rule['tier'] ?? 'major') !== $t['tier']) {
                 continue;
             }
             foreach ($rule['patterns'] as $pattern) {
@@ -75,10 +76,25 @@ final class QualificationEngine
         $table = function (string $system) use (&$standings, $careerId, $date): array {
             return $standings[$system] ??= $this->rankings->standings($careerId, $system, $date);
         };
-        $take = function (array $source, ?int $limit) use (&$selected, &$via, $players, $size, $table): ?int {
+        $take = function (array $source, ?int $limit) use (&$selected, &$via, $players, $size, $table, $careerId, $t): ?int {
             $added = 0;
             $lastPosition = null;
             $label = (string) ($source['label'] ?? $source['system'] ?? '');
+            if (isset($source['random_tour_card'])) {
+                // Kvalifikace držitelů Tour Card: los ze seedu kariéry a turnaje (stejný výsledek při opakování)
+                $seed = (int) ($this->db->fetch('SELECT simulation_seed FROM career_saves WHERE id = ?', [$careerId])['simulation_seed'] ?? 0);
+                $rng = DeterministicRandom::for($seed, 'qualifier', (string) ($t['id'] ?? 0));
+                $pool = array_values(array_filter(array_keys($players), static fn (int $pid): bool => $players[$pid] && !isset($via[$pid])));
+                sort($pool);
+                for ($n = 0; $n < (int) $source['random_tour_card'] && $pool !== [] && count($selected) < $size; $n++) {
+                    $i = $rng->int(0, count($pool) - 1);
+                    $selected[] = $pool[$i];
+                    $via[$pool[$i]] = $label;
+                    array_splice($pool, $i, 1);
+                }
+
+                return null;
+            }
             if (!empty($source['tour_card_holders'])) {
                 $order = array_column($table('pdc_order_of_merit'), 'position', 'player_id') + array_map(static fn (): int => PHP_INT_MAX, $players);
                 asort($order);

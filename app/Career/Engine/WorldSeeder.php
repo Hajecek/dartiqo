@@ -76,7 +76,9 @@ final class WorldSeeder
                 } elseif ($p['oom_position'] !== null) {
                     // Bez statistik: síla odhadnutá z pozice ve skutečném Order of Merit (simulační odhad, označený)
                     $rank = max(1, (int) $p['oom_position']);
-                    $avg = round(99.5 - 1.9 * log($rank) + $rng->gaussian(0, 0.8), 2);
+                    // Za 128. místem (bez Tour Card, bývalí profesionálové) klesá odhad strměji
+                    $base = $rank <= 128 ? 99.5 - 1.9 * log($rank) : 99.5 - 1.9 * log(128) - 5.0 * log($rank / 128);
+                    $avg = round($base + $rng->gaussian(0, 0.8), 2);
                     $co = round(42.0 - 0.9 * log($rank) + $rng->gaussian(0, 1.2), 2);
                     $attrs = $this->profiles->derive($avg, $avg * 1.06, $co, max(0.08, 0.4 - 0.045 * log($rank)), $rng, 'pdc_ranking_estimate', ['oom_position' => $rank, 'note' => 'Průměr a checkout odhadnuté z pozice v PDC Order of Merit, skutečné statistiky nejsou k dispozici.']);
                 } elseif ($p['card_until'] !== null) {

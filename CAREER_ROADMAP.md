@@ -66,6 +66,9 @@ Známá omezení:
 - World Youth Championship se hraje podle pravidel Development Tour (věkový limit).
 - Statistiky hráčů PDC chybí (zdroje blokují stahování) → odhad z žebříčku.
 - World Cup (páry) a World Series se hrají jako vyřazovací turnaje na pozvánku (zjednodušení).
+- Žebříčky: PDC OoM (24 měsíců), ProTour OoM (12 měsíců, Players Championship + European Tour), European Tour OoM a Players Championship OoM (sezóna), Challenge/Development (sezóna). Výchozí stav sezóny 2026 je skutečný (Wikipedia `Module:DartsRankings`: OoM k 3. 1. 2026, ProTour k 31. 10. 2025 – novější stav na Wikipedii před sezónou není); bez rozpisu po turnajích peníze ze snímku odpadávají po měsíčních dílech.
+- Kvalifikace na majory a turnaje European Tour podle tabulky PDC (Wikipedia, PDC World Rankings, revize ze 4. 1. 2026) v `pdc_qualification_rules`. Místa „kvalifikanti / vítězové TV turnajů / nominace“ a předkolo World Masters hra simuluje z žebříčků; Women's Series ve hře není.
+- 125 skutečných hráčů z výchozích žebříčků, kteří neměli Tour Card 2026, je ve světě bez země a data narození (zdroj je neuvádí).
 - Tie-break / sudden death ve finálovém setu MS se nesimuluje.
 - Women's Series se ruší (ve světě nejsou hráčky rozlišené).
 
