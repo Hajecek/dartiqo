@@ -104,6 +104,9 @@ test('obtížnost: nová kariéra má soupeře přepočtené, legenda skutečné
     $gen->generate((int) $c['id'], 7, 1, 'talent', 2027, 'test-talent', (float) $c['strength_scale']);
     $talent = career_db()->fetch('SELECT a.source_snapshot FROM career_player_attributes a WHERE a.career_id = ? ORDER BY a.career_player_id DESC LIMIT 1', [(int) $c['id']]);
     ok(isset(json_decode($talent['source_snapshot'], true)['real']), 'talent má skutečné hodnoty');
+    $oppId = (int) career_db()->fetch('SELECT p.id FROM career_players p WHERE p.career_id = ? AND p.pdc_player_id IS NOT NULL ORDER BY p.id LIMIT 1', [(int) $c['id']])['id'];
+    $detail = engine()->queries->player(900200, $c['public_id'], $oppId);
+    ok($detail['attributes']['real']['three_dart_average'] > $detail['attributes']['three_dart_average'], 'profil ukazuje skutečný průměr');
     $l = row(newCareer(900201, $custom + ['difficulty' => 'legend'])['id']);
     same(1.0, (float) $l['strength_scale']);
     ok($maxPdc((int) $l['id']) > $maxPdc((int) $c['id']) + 15, 'legenda ' . $maxPdc((int) $l['id']));
