@@ -77,6 +77,22 @@ test('model návštěv: průměr, checkout a 180 odpovídají atributům hráče
     same($sets['p1_legs'] + $sets['p2_legs'], count($sets['timeline']));
 });
 
+test('obtížnost: měřítko síly podle úrovně hráče', function (): void {
+    $f = new \App\Career\Engine\PlayerProfileFactory();
+    ok(abs($f->strengthScale(55, 'normal') - 0.515) < 0.001, 'normal 55 = ' . $f->strengthScale(55, 'normal'));
+    same(1.0, $f->strengthScale(55, 'legend'));
+    same(0.35, $f->strengthScale(30, 'easy'));
+    same(1.0, $f->strengthScale(100, 'hard'));
+    $real = $f->derive(100, 106, 42, 0.35, DeterministicRandom::for(1, 'x'), 'pdc_stats');
+    $top = $f->scale($real, 0.515);
+    ok(abs($top['three_dart_average'] - 61.2) < 0.1, 'top ' . $top['three_dart_average']);
+    same(100.0, (float) $top['source_snapshot']['real']['three_dart_average']);
+    ok($f->scale($f->derive(90, 95, 38, 0.25, DeterministicRandom::for(1, 'y'), 'pdc_stats'), 0.515)['three_dart_average'] < $top['three_dart_average'], 'pořadí zachované');
+    $low = $f->scale($f->derive(40, 42, 6, 0.0, DeterministicRandom::for(1, 'z'), 'generated'), 0.35);
+    ok($low['checkout_pct'] >= 5 && $low['per_leg_180'] >= 0, 'nezáporné');
+    same($real, $f->scale($real, 1.0));
+});
+
 test('svět: turnaje se odehrají, pavouk sedí a prize money je jen jednou', function (): void {
     $c = newCareer(USER_W, ['start_level' => 'tour_card']);
     autoDecline($c['id']);

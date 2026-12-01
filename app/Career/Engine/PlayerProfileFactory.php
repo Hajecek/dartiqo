@@ -89,6 +89,59 @@ final class PlayerProfileFactory
         ];
     }
 
+    /** Posun cílové úrovně soupeřů proti průměru uživatele podle obtížnosti (legend = skutečné PDC). */
+    public const DIFFICULTY_OFFSET = ['easy' => -6.0, 'normal' => 0.0, 'hard' => 6.0];
+
+    /** Průměr typického držitele Tour Card, kterému se v kariéře přiřadí cílová úroveň. */
+    private const ANCHOR = 88.0;
+
+    /**
+     * Měřítko síly soupeřů: typický držitel Tour Card hraje průměr uživatele (+ posun obtížnosti).
+     * Simulační přepočet; skutečné hodnoty PDC zůstávají v source_snapshot.real.
+     */
+    public function strengthScale(float $userAverage, string $difficulty): float
+    {
+        if (!isset(self::DIFFICULTY_OFFSET[$difficulty])) {
+            return 1.0;
+        }
+        $k = ($userAverage + self::DIFFICULTY_OFFSET[$difficulty] - 20) / (self::ANCHOR - 20);
+
+        return round(max(0.35, min(1.0, $k)), 3);
+    }
+
+    /**
+     * Přepočte atributy hráče měřítkem síly. Pořadí hráčů zůstává, mentální složky se nemění.
+     *
+     * @param array<string, mixed> $attrs výsledek derive()
+     * @return array<string, mixed>
+     */
+    public function scale(array $attrs, float $k): array
+    {
+        if ($k >= 1.0) {
+            return $attrs;
+        }
+        $avg = (float) $attrs['three_dart_average'];
+        $f9 = (float) $attrs['first9_average'];
+        $co = (float) $attrs['checkout_pct'];
+        $per180 = (float) $attrs['per_leg_180'];
+        $avg2 = 20 + ($avg - 20) * $k;
+        $f92 = $avg > 0 ? $avg2 * ($f9 / $avg) : $avg2;
+        $co2 = max(5.0, 5 + ($co - 5) * $k);
+
+        return [
+            'three_dart_average' => round($avg2, 2),
+            'first9_average' => round($f92, 2),
+            'checkout_pct' => round($co2, 2),
+            'per_leg_180' => round(max(0.0, min($per180, $this->per180For($avg2))), 3),
+            'scoring' => (int) round(self::clamp(($f92 - 30) / 85 * 100)),
+            'finishing' => (int) round(self::clamp(($co2 - 5) / 50 * 100)),
+            'source_snapshot' => $attrs['source_snapshot'] + [
+                'real' => ['three_dart_average' => $avg, 'first9_average' => $f9, 'checkout_pct' => $co, 'per_leg_180' => $per180],
+                'strength_scale' => $k,
+            ],
+        ] + $attrs;
+    }
+
     private function checkoutFor(float $avg): float
     {
         return round(max(8.0, min(45.0, 8 + ($avg - 35) * 0.5)), 2);
