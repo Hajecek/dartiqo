@@ -17,6 +17,7 @@ final class CareerWorld
     public readonly MatchEngine $matches;
     public readonly WorldGenerator $generator;
     public readonly SeasonCloser $closer;
+    public readonly CareerCalibration $calibration;
 
     public function __construct(public readonly Database $db, PlayerProfileFactory $profiles)
     {
@@ -25,7 +26,8 @@ final class CareerWorld
         $this->rankings = new RankingEngine($db);
         $this->finance = new FinanceEngine($db, $this->rules, $this->chronicle);
         $this->tournaments = new TournamentEngine($db, $this->rankings, $this->finance, $this->chronicle, $this->rules);
-        $this->matches = new MatchEngine($db, $this->tournaments);
+        $this->calibration = new CareerCalibration($db, $profiles, $this->chronicle);
+        $this->matches = new MatchEngine($db, $this->tournaments, $this->calibration);
         $this->generator = new WorldGenerator($db, $profiles);
         $this->closer = new SeasonCloser($db, $this->rankings, $this->rules, $this->chronicle, $this->generator);
     }

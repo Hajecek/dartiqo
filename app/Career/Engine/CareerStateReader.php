@@ -205,6 +205,7 @@ final class CareerStateReader
             'id' => $career['public_id'],
             'name' => $career['name'],
             'difficulty' => $career['difficulty'],
+            'calibration' => $career['calibration'] ?? null,
             'career_type' => $career['career_type'],
             'start_level' => $career['start_level'],
             'ability_mode' => $career['ability_mode'],

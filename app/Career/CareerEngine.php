@@ -156,7 +156,9 @@ final class CareerEngine
                 $attrs = $this->profiles->forUser($input, $stats, $seed);
                 // Síla soupeřů podle úrovně uživatele a obtížnosti; legenda = skutečné hodnoty PDC
                 $scale = $this->profiles->strengthScale((float) $attrs['three_dart_average'], $input['difficulty']);
-                $this->careerDb->update('career_saves', ['strength_scale' => $scale], 'id = :career_id', ['career_id' => $careerId]);
+                // Bez skutečných statistik je úroveň odhad: doladí se podle prvních dohraných zápasů
+                $calibration = $attrs['source'] !== 'dartiqo_stats' && $input['difficulty'] !== 'legend' ? 'pending' : null;
+                $this->careerDb->update('career_saves', ['strength_scale' => $scale, 'calibration' => $calibration], 'id = :career_id', ['career_id' => $careerId]);
                 $tourCardUntil = $input['start_level'] === 'tour_card' ? $season + 1 : null;
                 $playerId = $this->careerDb->insert('career_players', [
                     'career_id' => $careerId,

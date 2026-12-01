@@ -19,7 +19,7 @@ final class MatchEngine
 {
     private readonly DartAI $ai;
 
-    public function __construct(private readonly Database $db, private readonly TournamentEngine $tournaments)
+    public function __construct(private readonly Database $db, private readonly TournamentEngine $tournaments, private readonly ?CareerCalibration $calibration = null)
     {
         $this->ai = new DartAI();
     }
@@ -343,6 +343,7 @@ final class MatchEngine
         }
         $this->db->update('career_matches', $data, 'id = :mid', ['mid' => $matchId]);
         $this->tournaments->afterPlayedMatch($career, $matchId, (string) $m['game_date']);
+        $this->calibration?->afterPlayedMatch($career, (string) $m['game_date']);
     }
 
     /** @return array<string, mixed> */

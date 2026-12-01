@@ -144,7 +144,9 @@ final class PlayerProfileFactory
             'mental' => $shift('mental', $level * 0.8 + 10, $level2 * 0.8 + 10),
             'deciding_leg' => $shift('deciding_leg', $level * 0.8 + 10, $level2 * 0.8 + 10),
             'source_snapshot' => $attrs['source_snapshot'] + [
-                'real' => ['three_dart_average' => $avg, 'first9_average' => $f9, 'checkout_pct' => $co, 'per_leg_180' => $per180],
+                'real' => ['three_dart_average' => $avg, 'first9_average' => $f9, 'checkout_pct' => $co, 'per_leg_180' => $per180,
+                    'scoring' => $attrs['scoring'], 'finishing' => $attrs['finishing'], 'consistency' => $attrs['consistency'],
+                    'pressure' => $attrs['pressure'], 'mental' => $attrs['mental'], 'deciding_leg' => $attrs['deciding_leg']],
                 'strength_scale' => $k,
             ],
         ] + $attrs;

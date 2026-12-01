@@ -116,6 +116,48 @@ test('obtížnost: nová kariéra má soupeře přepočtené, legenda skutečné
     ok($maxPdc((int) $l['id']) > $maxPdc((int) $c['id']) + 15, 'legenda ' . $maxPdc((int) $l['id']));
 });
 
+test('kalibrace: odhad na startu, po 3 dohraných zápasech se soupeři přepočtou podle skutečného průměru', function (): void {
+    $maxPdc = fn (int $cid): float => (float) career_db()->fetch('SELECT MAX(a.three_dart_average) AS m FROM career_player_attributes a JOIN career_players p ON p.id = a.career_player_id WHERE a.career_id = ? AND p.pdc_player_id IS NOT NULL', [$cid])['m'];
+    $userAvg = fn (int $cid): float => (float) career_db()->fetch('SELECT a.three_dart_average AS a FROM career_player_attributes a JOIN career_players p ON p.id = a.career_player_id WHERE a.career_id = ? AND p.is_user = 1', [$cid])['a'];
+    $f = new \App\Career\Engine\PlayerProfileFactory();
+
+    // Přímý přepočet na zadaný průměr odpovídá kariéře založené rovnou s tímto průměrem
+    $c = row(newCareer(900210, ['ability_mode' => 'beginner', 'difficulty' => 'normal'])['id']);
+    same('pending', $c['calibration']);
+    $ref = row(newCareer(900211, ['ability_mode' => 'custom', 'custom' => ['three_dart_average' => 60, 'first9_average' => 64, 'checkout_pct' => 25], 'difficulty' => 'normal'])['id']);
+    engine()->world->calibration->calibrate($c, 60.0, '2026-01-10');
+    $c = row($c['public_id']);
+    same('done', $c['calibration']);
+    same($f->strengthScale(60, 'normal'), (float) $c['strength_scale']);
+    same(60.0, $userAvg((int) $c['id']));
+    ok(abs($maxPdc((int) $c['id']) - $maxPdc((int) $ref['id'])) < 1.5, 'po kalibraci ' . $maxPdc((int) $c['id']) . ' vs rovnou ' . $maxPdc((int) $ref['id']));
+    ok(career_db()->fetch('SELECT 1 FROM career_news WHERE career_id = ? AND news_key = ?', [(int) $c['id'], 'calibration']) !== null, 'zpráva o kalibraci');
+    // Podruhé už nic nepřepočítá
+    $before = $maxPdc((int) $c['id']);
+    engine()->world->calibration->calibrate($c, 90.0, '2026-01-11');
+    same($before, $maxPdc((int) $c['id']));
+
+    // Skutečné statistiky z Dartiqo a legenda se nekalibrují
+    same(null, row(newCareer(900212, ['ability_mode' => 'beginner', 'difficulty' => 'legend'])['id'])['calibration']);
+
+    // Celá cesta: tři dohrané zápasy v aplikaci spustí kalibraci podle hozených šipek
+    $p = newCareer(900213, ['start_level' => 'tour_card', 'ability_mode' => 'beginner', 'difficulty' => 'normal']);
+    $pid = (int) row($p['id'])['id'];
+    $weak = $maxPdc($pid);
+    for ($n = 0; $n < 3; $n++) {
+        same('pending', row($p['id'])['calibration'], 'před ' . ($n + 1) . '. zápasem');
+        $s = toFirstMatch(900213, $p['id']);
+        $matchId = engine()->decide(900213, $p['id'], $s['pending_decision']['event_id'], ['choice' => 'play'], null)['result']['match'];
+        $m = engine()->match(900213, $p['id'], $matchId)['match'];
+        while ($m['status'] !== 'completed') {
+            $m = engine()->dart(900213, $p['id'], $matchId, perfectDart($m))['match'];
+        }
+    }
+    same('done', row($p['id'])['calibration']);
+    ok($userAvg($pid) > 90, 'dokonalý hráč má průměr ' . $userAvg($pid));
+    ok($maxPdc($pid) > $weak + 20, 'soupeři zesílili z ' . $weak . ' na ' . $maxPdc($pid));
+});
+
 test('svět: turnaje se odehrají, pavouk sedí a prize money je jen jednou', function (): void {
     $c = newCareer(USER_W, ['start_level' => 'tour_card']);
     autoDecline($c['id']);
