@@ -154,6 +154,9 @@ final class CareerEngine
                 $this->careerDb->insert('career_settings', ['career_id' => $careerId, 'settings' => json_encode(self::DEFAULT_SETTINGS)]);
 
                 $attrs = $this->profiles->forUser($input, $stats, $seed);
+                // Síla soupeřů podle úrovně uživatele a obtížnosti; legenda = skutečné hodnoty PDC
+                $scale = $this->profiles->strengthScale((float) $attrs['three_dart_average'], $input['difficulty']);
+                $this->careerDb->update('career_saves', ['strength_scale' => $scale], 'id = :career_id', ['career_id' => $careerId]);
                 $tourCardUntil = $input['start_level'] === 'tour_card' ? $season + 1 : null;
                 $playerId = $this->careerDb->insert('career_players', [
                     'career_id' => $careerId,
@@ -186,10 +189,10 @@ final class CareerEngine
                     'source_snapshot' => json_encode($attrs['source_snapshot'], JSON_UNESCAPED_UNICODE),
                 ]);
 
-                $world = (new WorldSeeder($this->careerDb, $this->profiles))->seedPlayers($careerId, $season, $seed);
+                $world = (new WorldSeeder($this->careerDb, $this->profiles))->seedPlayers($careerId, $season, $seed, $scale);
                 // Amatérská a regionální scéna + mladí talenti (fiktivní, označení jako vygenerovaní)
-                $generated = $this->world->generator->generate($careerId, $seed, 420, 'amateur', $season, 'start')
-                    + $this->world->generator->generate($careerId, $seed, 30, 'talent', $season, 'start');
+                $generated = $this->world->generator->generate($careerId, $seed, 420, 'amateur', $season, 'start', $scale)
+                    + $this->world->generator->generate($careerId, $seed, 30, 'talent', $season, 'start', $scale);
                 $rankedFromReference = $this->world->rankings->seedFromReference($careerId, $season);
                 $balance = (float) ($this->world->rules->get('starting_balance', $season, [])[$input['start_level']] ?? 0);
                 $row = $this->careerDb->fetch('SELECT * FROM career_saves WHERE id = ?', [$careerId]);

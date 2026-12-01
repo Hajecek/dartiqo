@@ -93,6 +93,22 @@ test('obtížnost: měřítko síly podle úrovně hráče', function (): void {
     same($real, $f->scale($real, 1.0));
 });
 
+test('obtížnost: nová kariéra má soupeře přepočtené, legenda skutečné', function (): void {
+    $custom = ['ability_mode' => 'custom', 'custom' => ['three_dart_average' => 55, 'first9_average' => 60, 'checkout_pct' => 25]];
+    $maxPdc = fn (int $cid): float => (float) career_db()->fetch('SELECT MAX(a.three_dart_average) AS m FROM career_player_attributes a JOIN career_players p ON p.id = a.career_player_id WHERE a.career_id = ? AND p.pdc_player_id IS NOT NULL', [$cid])['m'];
+    $c = row(newCareer(900200, $custom + ['difficulty' => 'normal'])['id']);
+    ok(abs((float) $c['strength_scale'] - 0.515) < 0.001, 'k = ' . $c['strength_scale']);
+    ok($maxPdc((int) $c['id']) < 70, 'nejsilnější PDC ' . $maxPdc((int) $c['id']));
+    same(55.0, (float) career_db()->fetch('SELECT a.three_dart_average AS a FROM career_player_attributes a JOIN career_players p ON p.id = a.career_player_id WHERE a.career_id = ? AND p.is_user = 1', [(int) $c['id']])['a']);
+    $gen = new \App\Career\Engine\WorldGenerator(career_db(), new \App\Career\Engine\PlayerProfileFactory());
+    $gen->generate((int) $c['id'], 7, 1, 'talent', 2027, 'test-talent', (float) $c['strength_scale']);
+    $talent = career_db()->fetch('SELECT a.source_snapshot FROM career_player_attributes a WHERE a.career_id = ? ORDER BY a.career_player_id DESC LIMIT 1', [(int) $c['id']]);
+    ok(isset(json_decode($talent['source_snapshot'], true)['real']), 'talent má skutečné hodnoty');
+    $l = row(newCareer(900201, $custom + ['difficulty' => 'legend'])['id']);
+    same(1.0, (float) $l['strength_scale']);
+    ok($maxPdc((int) $l['id']) > 90, 'legenda ' . $maxPdc((int) $l['id']));
+});
+
 test('svět: turnaje se odehrají, pavouk sedí a prize money je jen jednou', function (): void {
     $c = newCareer(USER_W, ['start_level' => 'tour_card']);
     autoDecline($c['id']);

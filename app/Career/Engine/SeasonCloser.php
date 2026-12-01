@@ -36,7 +36,7 @@ final class SeasonCloser
         $cards = $this->tourCards($career, $season, $date);
         $developed = $this->develop($career, $season);
         $retired = $this->retirements($career, $season, $date);
-        $talents = $this->generator->generate($careerId, (int) $career['simulation_seed'], 30, 'talent', $season + 1, 'talents-' . ($season + 1));
+        $talents = $this->generator->generate($careerId, (int) $career['simulation_seed'], 30, 'talent', $season + 1, 'talents-' . ($season + 1), (float) ($career['strength_scale'] ?? 1.0));
         $summary['world'] = ['tour_cards' => $cards, 'developed' => $developed, 'retired' => $retired, 'new_talents' => $talents];
         $this->db->insert('career_season_summaries', ['career_id' => $careerId, 'season' => $season, 'summary' => json_encode($summary, JSON_UNESCAPED_UNICODE)]);
         $this->chronicle->news($careerId, $date, 'season', 'Sezóna ' . $season . ' skončila',
@@ -191,6 +191,9 @@ final class SeasonCloser
             if ((int) $r['is_user'] === 1) {
                 // Uživatel roste hlavně tréninkem; věk působí jen polovinou
                 $delta /= 2;
+            } else {
+                // Soupeři žijí v přepočteném světě: vývoj se zmenší stejným měřítkem
+                $delta *= (float) ($career['strength_scale'] ?? 1.0);
             }
             $avg = max(30.0, min(110.0, (float) $r['three_dart_average'] + $delta));
             $this->db->query(
