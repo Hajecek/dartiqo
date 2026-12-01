@@ -158,6 +158,14 @@ test('kalibrace: odhad na startu, po 3 dohraných zápasech se soupeři přepoč
     ok($maxPdc($pid) > $weak + 20, 'soupeři zesílili z ' . $weak . ' na ' . $maxPdc($pid));
 });
 
+test('úroveň: náhled statistik z Dartiqo před založením kariéry', function (): void {
+    $p = engine()->abilityPreview(900220);
+    same(0, $p['matches']);
+    same(false, $p['usable']);
+    same(\App\Career\Engine\PlayerProfileFactory::MIN_MATCHES, $p['needed']);
+    same(null, $p['average']);
+});
+
 test('svět: turnaje se odehrají, pavouk sedí a prize money je jen jednou', function (): void {
     $c = newCareer(USER_W, ['start_level' => 'tour_card']);
     autoDecline($c['id']);

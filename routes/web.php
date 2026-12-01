@@ -123,6 +123,7 @@ $router->post('/api/v1/matches/{id}/delete', [MatchController::class, 'destroy']
 
 $router->get('/api/v1/careers', [ApiCareerController::class, 'index']);
 $router->post('/api/v1/careers', [ApiCareerController::class, 'store']);
+$router->get('/api/v1/careers/ability-preview', [ApiCareerController::class, 'abilityPreview']);
 $router->get('/api/v1/careers/{id}', [ApiCareerController::class, 'show']);
 $router->post('/api/v1/careers/{id}/advance', [ApiCareerController::class, 'advance']);
 $router->post('/api/v1/careers/{id}/events/{eventId}/decide', [ApiCareerController::class, 'decide']);

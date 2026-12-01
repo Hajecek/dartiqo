@@ -285,6 +285,30 @@ final class CareerEngine
     }
 
     /**
+     * Náhled statistik z Dartiqo pro průvodce založením kariéry: jen vlastní data přihlášeného uživatele, nic neukládá.
+     *
+     * @return array{matches:int,average:?float,checkout_pct:?float,usable:bool,needed:int}
+     */
+    public function abilityPreview(int $userId): array
+    {
+        if ($userId < 1) {
+            throw CareerException::notFound();
+        }
+        $stats = $this->mainDb !== null ? (new DartiqoStatsReader($this->mainDb))->snapshot($userId) : null;
+        $matches = (int) ($stats['matches'] ?? 0);
+        $average = isset($stats['average']) ? round((float) $stats['average'], 1) : null;
+        $checkout = ($stats['attempts'] ?? 0) > 0 && isset($stats['checkoutRate']) ? round((float) $stats['checkoutRate'], 1) : null;
+
+        return [
+            'matches' => $matches,
+            'average' => $average,
+            'checkout_pct' => $checkout,
+            'usable' => $matches >= PlayerProfileFactory::MIN_MATCHES && $average !== null,
+            'needed' => PlayerProfileFactory::MIN_MATCHES,
+        ];
+    }
+
+    /**
      * Předpověď zápasu uživatele (jen čte, nic neukládá). Vlastnictví kariéry ověří access->own.
      *
      * @return array<string, mixed>
