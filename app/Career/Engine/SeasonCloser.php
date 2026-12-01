@@ -195,11 +195,11 @@ final class SeasonCloser
                 // Soupeři žijí v přepočteném světě: vývoj se zmenší stejným měřítkem
                 $delta *= (float) ($career['strength_scale'] ?? 1.0);
             }
-            $avg = max(30.0, min(110.0, (float) $r['three_dart_average'] + $delta));
+            $avg = max(20.0, min(110.0, (float) $r['three_dart_average'] + $delta));
             $this->db->query(
                 'UPDATE career_player_attributes SET three_dart_average = ?, first9_average = ?, checkout_pct = ?,
                     scoring = ?, consistency = ?, form = 50, fatigue = 0 WHERE career_player_id = ?',
-                [round($avg, 2), round(max(30.0, (float) $r['first9_average'] + $delta * 1.05), 2), round(max(5.0, min(60.0, (float) $r['checkout_pct'] + $delta * 0.3)), 2),
+                [round($avg, 2), round(max(20.0, (float) $r['first9_average'] + $delta * 1.05), 2), round(max(5.0, min(60.0, (float) $r['checkout_pct'] + $delta * 0.3)), 2),
                     (int) round(max(1, min(99, ($avg * 1.06 - 30) / 85 * 100))), (int) max(1, min(99, (int) $r['consistency'] + (int) round($delta / 2))), (int) $r['id']]
             );
         }

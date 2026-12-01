@@ -106,11 +106,11 @@ final class PlayerProfileFactory
         }
         $k = ($userAverage + self::DIFFICULTY_OFFSET[$difficulty] - 20) / (self::ANCHOR - 20);
 
-        return round(max(0.35, min(1.0, $k)), 3);
+        return round(max(0.15, min(1.0, $k)), 3);
     }
 
     /**
-     * Přepočte atributy hráče měřítkem síly. Pořadí hráčů zůstává, mentální složky se nemění.
+     * Přepočte atributy hráče měřítkem síly. Pořadí hráčů zůstává, mentální složky se posunou s úrovní.
      *
      * @param array<string, mixed> $attrs výsledek derive()
      * @return array<string, mixed>
@@ -127,6 +127,10 @@ final class PlayerProfileFactory
         $avg2 = 20 + ($avg - 20) * $k;
         $f92 = $avg > 0 ? $avg2 * ($f9 / $avg) : $avg2;
         $co2 = max(5.0, 5 + ($co - 5) * $k);
+        // Mentální složky: základ z přepočtené úrovně + osobní odchylka hráče od základu jeho skutečné úrovně
+        $level = self::clamp(($avg - 30) / 80 * 100);
+        $level2 = self::clamp(($avg2 - 30) / 80 * 100);
+        $shift = static fn (string $key, float $base, float $base2): int => (int) round(self::clamp($base2 + ((float) $attrs[$key] - $base)));
 
         return [
             'three_dart_average' => round($avg2, 2),
@@ -135,6 +139,10 @@ final class PlayerProfileFactory
             'per_leg_180' => round(max(0.0, min($per180, $this->per180For($avg2))), 3),
             'scoring' => (int) round(self::clamp(($f92 - 30) / 85 * 100)),
             'finishing' => (int) round(self::clamp(($co2 - 5) / 50 * 100)),
+            'consistency' => $shift('consistency', $level, $level2),
+            'pressure' => $shift('pressure', $level * 0.8 + 10, $level2 * 0.8 + 10),
+            'mental' => $shift('mental', $level * 0.8 + 10, $level2 * 0.8 + 10),
+            'deciding_leg' => $shift('deciding_leg', $level * 0.8 + 10, $level2 * 0.8 + 10),
             'source_snapshot' => $attrs['source_snapshot'] + [
                 'real' => ['three_dart_average' => $avg, 'first9_average' => $f9, 'checkout_pct' => $co, 'per_leg_180' => $per180],
                 'strength_scale' => $k,

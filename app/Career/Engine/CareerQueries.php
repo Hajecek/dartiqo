@@ -204,7 +204,7 @@ final class CareerQueries
                 'three_dart_average' => (float) $p['three_dart_average'], 'first9_average' => (float) $p['first9_average'], 'checkout_pct' => (float) $p['checkout_pct'],
                 'per_leg_180' => (float) $p['per_leg_180'], 'scoring' => (int) $p['scoring'], 'finishing' => (int) $p['finishing'], 'consistency' => (int) $p['consistency'],
                 'pressure' => (int) $p['pressure'], 'mental' => (int) $p['mental'], 'deciding_leg' => (int) $p['deciding_leg'], 'form' => (int) $p['form'], 'fatigue' => (int) $p['fatigue'],
-                'source' => $p['source'], 'source_note' => $source['note'] ?? null, 'real' => $source['real'] ?? null,
+                'source' => $p['source'], 'source_note' => $source['note'] ?? null, 'real' => $p['source'] === 'pdc_stats' ? ($source['real'] ?? null) : null,
             ],
             'career' => ['titles' => (int) $p['titles'], 'matches' => (int) $p['matches_played'], 'won' => (int) $p['matches_won'], 'earnings' => (float) $p['career_earnings']],
             'rankings' => $ranks,
