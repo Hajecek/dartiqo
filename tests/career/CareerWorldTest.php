@@ -106,7 +106,7 @@ test('obtížnost: nová kariéra má soupeře přepočtené, legenda skutečné
     ok(isset(json_decode($talent['source_snapshot'], true)['real']), 'talent má skutečné hodnoty');
     $l = row(newCareer(900201, $custom + ['difficulty' => 'legend'])['id']);
     same(1.0, (float) $l['strength_scale']);
-    ok($maxPdc((int) $l['id']) > 90, 'legenda ' . $maxPdc((int) $l['id']));
+    ok($maxPdc((int) $l['id']) > $maxPdc((int) $c['id']) + 15, 'legenda ' . $maxPdc((int) $l['id']));
 });
 
 test('svět: turnaje se odehrají, pavouk sedí a prize money je jen jednou', function (): void {
