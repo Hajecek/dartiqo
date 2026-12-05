@@ -39,8 +39,10 @@ final class CareerStateReader
             }
         }
         $upcoming = $this->db->fetchAll(
-            'SELECT e.id, e.game_date, e.type, e.status, e.requires_decision, e.title, e.career_tournament_id
+            'SELECT e.id, e.game_date, e.type, e.status, e.requires_decision, e.title, e.career_tournament_id, t.tier AS tournament_tier,
+                    EXISTS (SELECT 1 FROM career_events r WHERE r.career_id = e.career_id AND r.event_key = CONCAT(\'reg:\', e.career_tournament_id)) AS has_registration
              FROM career_events e
+             LEFT JOIN career_tournaments t ON t.id = e.career_tournament_id
              WHERE e.career_id = ? AND e.status = \'pending\' AND e.game_date >= ?
              ORDER BY e.game_date, e.sequence, e.id LIMIT 8',
             [$careerId, $date]
@@ -115,6 +117,13 @@ final class CareerStateReader
                 'requires_decision' => (bool) $e['requires_decision'],
                 'tournament_id' => $e['career_tournament_id'] !== null ? (int) $e['career_tournament_id'] : null,
                 'in_days' => GameDate::diffDays($date, (string) $e['game_date']),
+                // Smí hráč na turnaj? open = má přihlášku, invitation = major z žebříčků, none = nesmí (např. Q-School s Tour Card)
+                'access' => match (true) {
+                    $e['career_tournament_id'] === null => null,
+                    $e['tournament_tier'] === 'major' => 'invitation',
+                    (bool) $e['has_registration'] => 'open',
+                    default => 'none',
+                },
             ], $upcoming),
             'next_tournament' => $nextTournament === null ? null : self::tournament($nextTournament, $date),
             'registrations' => array_map(static fn (array $t): array => self::tournament($t, $date), $registrations),

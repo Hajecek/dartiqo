@@ -633,3 +633,20 @@ test('odstoupení před startem turnaje vrátí startovné', function (): void {
     $paid = (float) career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee:' . $tid])['amount'];
     same(-$paid, (float) career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee-refund:' . $tid])['amount']);
 });
+
+test('program: u nadcházejících turnajů je vidět, jestli na ně hráč smí', function (): void {
+    $c = newCareer(USER_W, ['start_level' => 'tour_card']);
+    $id = (int) row($c['id'])['id'];
+    $seen = [];
+    foreach (engine()->state(USER_W, $c['id'])['upcoming_events'] as $e) {
+        if ($e['tournament_id'] === null) {
+            same(null, $e['access']);
+            continue;
+        }
+        $tier = career_db()->fetch('SELECT tier FROM career_tournaments WHERE id = ?', [$e['tournament_id']])['tier'];
+        $expected = match ($tier) { 'major' => 'invitation', 'protour', 'european', 'regional' => 'open', default => 'none' };
+        same($expected, $e['access'], $e['title'] . ' (' . $tier . ')');
+        $seen[$e['access']] = true;
+    }
+    ok(isset($seen['none']), 'hráč s Tour Card má v programu i turnaj, kam nesmí: ' . implode(', ', array_keys($seen)));
+});
