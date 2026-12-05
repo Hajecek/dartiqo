@@ -17,6 +17,9 @@ use InvalidArgumentException;
  */
 final class MatchEngine
 {
+    /** Jak často simulace nabídne uživateli zavření, když má zbytek na tři šipky. */
+    private const CHECKOUT_MOMENT_CHANCE = 0.55;
+
     private readonly DartAI $ai;
 
     public function __construct(private readonly Database $db, private readonly TournamentEngine $tournaments, private readonly ?CareerCalibration $calibration = null)
@@ -106,8 +109,8 @@ final class MatchEngine
 
     /**
      * Živá simulace: server hází i za uživatele (DartAI s jeho atributy), aplikace šipky přehrává animovaně.
-     * V interaktivním režimu se zastaví na začátku návštěvy uživatele, když má zbytek na zavření
-     * (do 120, nebo kdykoli v legu, ve kterém už sám házel). Pak hází uživatel přes dart(); skip nechá
+     * V interaktivním režimu se náhodně zastaví na začátku návštěvy uživatele, když má zbytek na zavření
+     * (v legu, ve kterém už sám házel, vždy). Pak hází uživatel přes dart(); skip nechá
      * tu jednu návštěvu dohrát simulací. Zápas se do kalibrace nepočítá (šipky nejsou jeho).
      *
      * @param array<string, mixed> $career
@@ -148,7 +151,7 @@ final class MatchEngine
             if ($skip && $skipVisit === null) {
                 $skipVisit = $visitKey;
             }
-            if ($interactive && $skipVisit !== $visitKey && $this->checkoutMoment($matchId, $state, $remaining)) {
+            if ($interactive && $skipVisit !== $visitKey && $this->checkoutMoment($career, $matchId, $state, $remaining, $visitKey)) {
                 return ['finished' => false, 'awaiting_checkout' => true];
             }
             $this->userAutoDart($career, $m, $state);
@@ -157,8 +160,11 @@ final class MatchEngine
         return ['finished' => false, 'awaiting_checkout' => false];
     }
 
-    /** Uživatel má hodit sám: na začátku návštěvy jde zbytek zavřít třemi šipkami a je do 120 (nebo už v tomhle legu házel sám). */
-    private function checkoutMoment(int $matchId, array $state, int $remaining): bool
+    /**
+     * Uživatel má hodit sám: na začátku návštěvy jde zbytek zavřít třemi šipkami a padla náhoda
+     * (šance na zavření se nabízí jen občas). V legu, kde už sám házel, se šance nabízí dál.
+     */
+    private function checkoutMoment(array $career, int $matchId, array $state, int $remaining, string $visitKey): bool
     {
         if (($state['visit'] ?? []) !== []) {
             // Rozehraná návštěva: dohazuje ten, kdo ji začal (uživatel, nebo simulace)
@@ -169,15 +175,15 @@ final class MatchEngine
         if ($remaining > 170 || self::hint($remaining, 3) === null) {
             return false;
         }
-        if ($remaining <= 120) {
-            return true;
-        }
         $own = $this->db->fetch(
             'SELECT 1 FROM career_match_darts WHERE match_id = ? AND set_no = ? AND leg_no = ? AND by_ai = 0 LIMIT 1',
             [$matchId, (int) ($state['set'] ?? 1), (int) $state['leg']]
         );
+        if ($own !== null) {
+            return true;
+        }
 
-        return $own !== null;
+        return DeterministicRandom::for((int) $career['simulation_seed'], 'checkout-moment', (string) $matchId, $visitKey)->float() < self::CHECKOUT_MOMENT_CHANCE;
     }
 
     /** Jedna šipka za uživatele podle jeho atributů. */
