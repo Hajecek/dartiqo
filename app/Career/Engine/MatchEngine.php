@@ -157,11 +157,14 @@ final class MatchEngine
         return ['finished' => false, 'awaiting_checkout' => false];
     }
 
-    /** Uživatel má hodit sám: zbytek jde zavřít třemi šipkami a je do 120, nebo už v tomhle legu házel sám. */
+    /** Uživatel má hodit sám: na začátku návštěvy jde zbytek zavřít třemi šipkami a je do 120 (nebo už v tomhle legu házel sám). */
     private function checkoutMoment(int $matchId, array $state, int $remaining): bool
     {
         if (($state['visit'] ?? []) !== []) {
-            return true; // rozehranou návštěvu dohazuje uživatel
+            // Rozehraná návštěva: dohazuje ten, kdo ji začal (uživatel, nebo simulace)
+            $last = $this->db->fetch('SELECT by_ai FROM career_match_darts WHERE match_id = ? ORDER BY seq DESC LIMIT 1', [$matchId]);
+
+            return $last !== null && (int) $last['by_ai'] === 0;
         }
         if ($remaining > 170 || self::hint($remaining, 3) === null) {
             return false;
