@@ -343,6 +343,29 @@ final class CareerEngine
         return $response;
     }
 
+    /**
+     * Živá simulace zápasu (viz MatchEngine::autoplay). Vrací stav zápasu se všemi šipkami.
+     *
+     * @param array<string, mixed> $raw {interactive, skip}
+     * @return array<string, mixed>
+     */
+    public function autoplay(int $userId, string $publicId, int $matchId, array $raw): array
+    {
+        $input = ['interactive' => (bool) ($raw['interactive'] ?? false), 'skip' => (bool) ($raw['skip'] ?? false)];
+        $response = $this->saves->mutate($userId, $publicId, 'autoplay', null, null, ['match' => $matchId, 'n' => microtime(true)] + $input, function (array $career) use ($matchId, $input): array {
+            if ($career['game_status'] !== 'in_match' || (int) $career['active_match_id'] !== $matchId) {
+                throw new CareerException('Tenhle zápas teď neběží.', 409, 'not_in_match');
+            }
+            $r = $this->world->matches->autoplay($career, $matchId, $input);
+            $changes = $r['finished'] ? ['game_status' => 'idle', 'active_match_id' => null, 'active_event_id' => null, 'active_tournament_id' => null] : [];
+
+            return ['changes' => $changes, 'result' => $r, 'reason' => $r['finished'] ? 'match_finished' : 'autoplay', 'checkpoint' => $r['finished']];
+        });
+        $response['match'] = $this->world->matches->view($this->access->own($userId, $publicId), $matchId);
+
+        return $response;
+    }
+
     /** @return array<string, mixed> */
     public function undoDart(int $userId, string $publicId, int $matchId): array
     {

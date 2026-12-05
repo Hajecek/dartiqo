@@ -100,6 +100,13 @@ final class CareerController extends ApiController
     }
 
     /** @param array<string, string> $params */
+    public function autoplay(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->autoplay($userId, (string) ($params['id'] ?? ''), (int) ($params['matchId'] ?? 0), $request->all()));
+    }
+
+    /** @param array<string, string> $params */
     public function undo(Request $request, array $params = []): void
     {
         $userId = (int) $this->requireUser($request)['id'];

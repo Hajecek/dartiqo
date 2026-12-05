@@ -133,6 +133,7 @@ $router->get('/api/v1/careers/{id}/matches/{matchId}', [ApiCareerController::cla
 $router->get('/api/v1/careers/{id}/matches/{matchId}/forecast', [ApiCareerController::class, 'forecast']);
 $router->post('/api/v1/careers/{id}/matches/{matchId}/darts', [ApiCareerController::class, 'dart']);
 $router->post('/api/v1/careers/{id}/matches/{matchId}/undo', [ApiCareerController::class, 'undo']);
+$router->post('/api/v1/careers/{id}/matches/{matchId}/autoplay', [ApiCareerController::class, 'autoplay']);
 $router->post('/api/v1/careers/{id}/training', [ApiCareerController::class, 'training']);
 $router->post('/api/v1/careers/{id}/equipment', [ApiCareerController::class, 'equipment']);
 $router->post('/api/v1/careers/{id}/sponsors/{sponsorId}', [ApiCareerController::class, 'sponsor']);
