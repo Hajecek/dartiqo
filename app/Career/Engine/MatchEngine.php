@@ -17,8 +17,8 @@ use InvalidArgumentException;
  */
 final class MatchEngine
 {
-    /** Jak často simulace nabídne uživateli zavření, když má zbytek na tři šipky. */
-    private const CHECKOUT_MOMENT_CHANCE = 0.55;
+    /** V kolika legech živé simulace dostane uživatel výzvu na zavření. */
+    private const CHALLENGE_CHANCE = 0.5;
 
     private readonly DartAI $ai;
 
@@ -109,9 +109,9 @@ final class MatchEngine
 
     /**
      * Živá simulace: server hází i za uživatele (DartAI s jeho atributy), aplikace šipky přehrává animovaně.
-     * V interaktivním režimu se náhodně zastaví na začátku návštěvy uživatele, když má zbytek na zavření
-     * (v legu, ve kterém už sám házel, vždy). Pak hází uživatel přes dart(); skip nechá
-     * tu jednu návštěvu dohrát simulací. Zápas se do kalibrace nepočítá (šipky nejsou jeho).
+     * V interaktivním režimu dostane uživatel občas výzvu: v náhodném legu ho simulace dostane na náhodné
+     * číslo na zavření (2–170) a on má jeden pokus na tři šipky přes dart(). Po té návštěvě simulace hraje dál;
+     * skip nechá výzvu dohrát simulací. Zápas se do kalibrace nepočítá (šipky nejsou jeho).
      *
      * @param array<string, mixed> $career
      * @param array{interactive?:bool, skip?:bool} $input
@@ -128,7 +128,7 @@ final class MatchEngine
         $state = json_decode((string) $m['state'], true);
         if (($state['live'] ?? null) === null) {
             $state['live'] = $interactive ? 'interactive' : 'auto';
-            $this->db->update('career_matches', ['state' => json_encode($state, JSON_UNESCAPED_UNICODE)], 'id = :mid', ['mid' => $matchId]);
+            $this->saveState($matchId, $state);
         }
         $skipVisit = null;
         for ($guard = 0; $guard < 3000; $guard++) {
@@ -144,15 +144,28 @@ final class MatchEngine
                 }
                 continue;
             }
-            $remaining = (int) $state['players'][$slot]['remaining'];
             $visit = $state['visit'] ?? [];
             // Návštěva = leg + počet šipek uživatele před ní; skip platí jen pro tu, ve které byl zadán
             $visitKey = ((int) ($state['set'] ?? 1)) . ':' . ((int) $state['leg']) . ':' . ((int) $state['players'][$slot]['darts'] - count($visit));
             if ($skip && $skipVisit === null) {
                 $skipVisit = $visitKey;
             }
-            if ($interactive && $skipVisit !== $visitKey && $this->checkoutMoment($career, $matchId, $state, $remaining, $visitKey)) {
-                return ['finished' => false, 'awaiting_checkout' => true];
+            if ($interactive) {
+                if ($visit !== []) {
+                    // Rozehraná návštěva: dohazuje ten, kdo ji začal (uživatel, nebo simulace)
+                    $last = $this->db->fetch('SELECT by_ai FROM career_match_darts WHERE match_id = ? ORDER BY seq DESC LIMIT 1', [$matchId]);
+                    if ($last !== null && (int) $last['by_ai'] === 0) {
+                        return ['finished' => false, 'awaiting_checkout' => true];
+                    }
+                } else {
+                    $step = $this->challengeStep($career, $m, $state, $visitKey, $skipVisit === $visitKey);
+                    if ($step === 'await') {
+                        return ['finished' => false, 'awaiting_checkout' => true];
+                    }
+                    if ($step === 'setup') {
+                        continue;
+                    }
+                }
             }
             $this->userAutoDart($career, $m, $state);
         }
@@ -161,29 +174,135 @@ final class MatchEngine
     }
 
     /**
-     * Uživatel má hodit sám: na začátku návštěvy jde zbytek zavřít třemi šipkami a padla náhoda
-     * (šance na zavření se nabízí jen občas). V legu, kde už sám házel, se šance nabízí dál.
+     * Výzva na zavření na začátku návštěvy uživatele. Každý leg si los určí, jestli výzva bude a na jaké číslo;
+     * jakmile je zbytek do 180 nad cílem, simulace hodí návštěvu přesně na cíl a další návštěva je uživatelova.
+     *
+     * @return 'await'|'setup'|'none'
      */
-    private function checkoutMoment(array $career, int $matchId, array $state, int $remaining, string $visitKey): bool
+    private function challengeStep(array $career, array $m, array $state, string $visitKey, bool $skipped): string
     {
-        if (($state['visit'] ?? []) !== []) {
-            // Rozehraná návštěva: dohazuje ten, kdo ji začal (uživatel, nebo simulace)
-            $last = $this->db->fetch('SELECT by_ai FROM career_match_darts WHERE match_id = ? ORDER BY seq DESC LIMIT 1', [$matchId]);
+        $matchId = (int) $m['id'];
+        $slot = (int) $m['active_slot'];
+        $legKey = ((int) ($state['set'] ?? 1)) . ':' . ((int) $state['leg']);
+        $c = $state['challenge'] ?? null;
+        if (!is_array($c) || ($c['leg'] ?? null) !== $legKey) {
+            $rng = DeterministicRandom::for((int) $career['simulation_seed'], 'challenge', (string) $matchId, $legKey);
+            $c = ['leg' => $legKey, 'status' => 'none'];
+            if ($rng->float() < self::CHALLENGE_CHANCE) {
+                $targets = array_values(array_filter(range(2, 170), static fn (int $t): bool => self::hint($t, 3) !== null));
+                $c = ['leg' => $legKey, 'status' => 'planned', 'target' => $targets[$rng->int(0, count($targets) - 1)]];
+            }
+            $state['challenge'] = $c;
+            $this->saveState($matchId, $state);
+        }
+        $remaining = (int) $state['players'][$slot]['remaining'];
+        if ($c['status'] === 'planned') {
+            $target = $this->reachableTarget($remaining, (int) $c['target']);
+            if ($target === null) {
+                return 'none';
+            }
+            $state['challenge'] = ['status' => 'ready', 'target' => $target] + $c;
+            $this->saveState($matchId, $state);
+            if ($remaining === $target) {
+                return $this->challengeStep($career, $this->db->fetch('SELECT * FROM career_matches WHERE id = ?', [$matchId]), $state, $visitKey, $skipped);
+            }
+            $this->setupVisit($career, $matchId, $remaining - $target);
 
-            return $last !== null && (int) $last['by_ai'] === 0;
+            return 'setup';
         }
-        if ($remaining > 170 || self::hint($remaining, 3) === null) {
-            return false;
-        }
-        $own = $this->db->fetch(
-            'SELECT 1 FROM career_match_darts WHERE match_id = ? AND set_no = ? AND leg_no = ? AND by_ai = 0 LIMIT 1',
-            [$matchId, (int) ($state['set'] ?? 1), (int) $state['leg']]
-        );
-        if ($own !== null) {
-            return true;
+        if ($c['status'] === 'ready') {
+            if (($c['visit'] ?? $visitKey) === $visitKey && !$skipped) {
+                $state['challenge']['visit'] = $visitKey;
+                $this->saveState($matchId, $state);
+
+                return 'await';
+            }
+            $state['challenge']['status'] = 'done';
+            $this->saveState($matchId, $state);
         }
 
-        return DeterministicRandom::for((int) $career['simulation_seed'], 'checkout-moment', (string) $matchId, $visitKey)->float() < self::CHECKOUT_MOMENT_CHANCE;
+        return 'none';
+    }
+
+    /** Cíl výzvy, na který jde ze zbytku dojít jednou návštěvou (cíl se případně posune o pár bodů výš). */
+    private function reachableTarget(int $remaining, int $target): ?int
+    {
+        if ($remaining - $target > 180) {
+            return null;
+        }
+        for ($t = min($target, $remaining); $t <= min(170, $remaining); $t++) {
+            if (self::hint($t, 3) !== null && self::visitDarts($remaining - $t) !== null) {
+                return $t;
+            }
+        }
+
+        return null;
+    }
+
+    /** Simulace hodí za uživatele návštěvu přesně za $points bodů (připraví mu výzvu). */
+    private function setupVisit(array $career, int $matchId, int $points): void
+    {
+        $seq = (int) ($this->db->fetch('SELECT COUNT(*) AS n FROM career_match_darts WHERE match_id = ?', [$matchId])['n'] ?? 0);
+        $rng = DeterministicRandom::for((int) $career['simulation_seed'], 'challenge-setup', (string) $matchId, (string) $seq);
+        $darts = self::visitDarts($points, $rng) ?? [];
+        foreach ($darts as $i => [$segment, $multiplier]) {
+            $m = $this->db->fetch('SELECT * FROM career_matches WHERE id = ?', [$matchId]);
+            $state = json_decode((string) $m['state'], true);
+            $this->apply($career, $m, $state, [
+                'seq' => $seq + $i,
+                'dartId' => self::uuid($rng),
+                'segment' => $segment,
+                'multiplier' => $multiplier,
+                'label' => '',
+                'score' => $segment * $multiplier,
+            ], true);
+        }
+    }
+
+    /**
+     * Tři šipky se součtem $points (0–180), nebo null, když to nejde. Bez generátoru jen ověří, že to jde.
+     *
+     * @return list<array{0:int,1:int}>|null
+     */
+    private static function visitDarts(int $points, ?DeterministicRandom $rng = null): ?array
+    {
+        static $values = null;
+        if ($values === null) {
+            $values = [[0, 1], [25, 1], [25, 2]];
+            for ($s = 1; $s <= 20; $s++) {
+                foreach ([1, 2, 3] as $mul) {
+                    $values[] = [$s, $mul];
+                }
+            }
+        }
+        $found = [];
+        foreach ($values as $a) {
+            foreach ($values as $b) {
+                $rest = $points - $a[0] * $a[1] - $b[0] * $b[1];
+                foreach ($values as $c) {
+                    if ($c[0] * $c[1] === $rest) {
+                        if ($rng === null) {
+                            return [$a, $b, $c];
+                        }
+                        $found[] = [$a, $b, $c];
+                        break;
+                    }
+                }
+            }
+        }
+        if ($found === []) {
+            return null;
+        }
+        // Přednost mají návštěvy bez minele, ať to vypadá jako normální hod
+        $clean = array_values(array_filter($found, static fn (array $v): bool => $v[0][0] > 0 && $v[1][0] > 0 && $v[2][0] > 0));
+        $pool = $clean !== [] ? $clean : $found;
+
+        return $pool[$rng->int(0, count($pool) - 1)];
+    }
+
+    private function saveState(int $matchId, array $state): void
+    {
+        $this->db->update('career_matches', ['state' => json_encode($state, JSON_UNESCAPED_UNICODE)], 'id = :mid', ['mid' => $matchId]);
     }
 
     /** Jedna šipka za uživatele podle jeho atributů. */
