@@ -136,6 +136,7 @@ $router->post('/api/v1/careers/{id}/matches/{matchId}/undo', [ApiCareerControlle
 $router->post('/api/v1/careers/{id}/training', [ApiCareerController::class, 'training']);
 $router->post('/api/v1/careers/{id}/equipment', [ApiCareerController::class, 'equipment']);
 $router->post('/api/v1/careers/{id}/sponsors/{sponsorId}', [ApiCareerController::class, 'sponsor']);
+$router->get('/api/v1/careers/{id}/news/{newsId}/article', [ApiCareerController::class, 'newsArticle']);
 $router->get('/api/v1/careers/{id}/players/{playerId}', [ApiCareerController::class, 'view']);
 $router->get('/api/v1/careers/{id}/tournaments/{tournamentId}', [ApiCareerController::class, 'view']);
 $router->get('/api/v1/careers/{id}/{view}', [ApiCareerController::class, 'view']);

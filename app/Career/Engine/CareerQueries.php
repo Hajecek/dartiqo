@@ -411,8 +411,14 @@ final class CareerQueries
         return array_map(static fn (array $n): array => [
             'id' => (int) $n['id'], 'date' => $n['game_date'], 'type' => $n['type'], 'importance' => (int) $n['importance'],
             'about_user' => (bool) $n['about_user'], 'title' => $n['title'], 'body' => $n['body'],
+            // Hotový článek (AI): titulek a motiv pro přehled zpráv. Celý text vrací news/{id}/article.
+            'article' => $n['headline'] !== null ? [
+                'kicker' => $n['kicker'], 'headline' => $n['headline'], 'lede' => $n['lede'], 'scene' => $n['scene'], 'subject' => $n['subject'],
+            ] : null,
         ], $this->db->fetchAll(
-            'SELECT * FROM career_news WHERE career_id = ?' . ($onlyUser ? ' AND about_user = 1' : '') . ' ORDER BY game_date DESC, importance DESC, id DESC LIMIT ' . max(1, min(200, $limit)),
+            'SELECT n.*, a.kicker, a.headline, a.lede, a.scene, a.subject FROM career_news n
+             LEFT JOIN career_news_articles a ON a.news_id = n.id
+             WHERE n.career_id = ?' . ($onlyUser ? ' AND n.about_user = 1' : '') . ' ORDER BY n.game_date DESC, n.importance DESC, n.id DESC LIMIT ' . max(1, min(200, $limit)),
             [(int) $career['id']]
         ));
     }
