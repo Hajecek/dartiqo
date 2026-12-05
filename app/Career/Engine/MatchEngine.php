@@ -19,7 +19,7 @@ final class MatchEngine
 {
     private readonly DartAI $ai;
 
-    public function __construct(private readonly Database $db, private readonly TournamentEngine $tournaments)
+    public function __construct(private readonly Database $db, private readonly TournamentEngine $tournaments, private readonly ?CareerCalibration $calibration = null)
     {
         $this->ai = new DartAI();
     }
@@ -104,6 +104,103 @@ final class MatchEngine
         return ['replayed' => false, 'finished' => $finished];
     }
 
+    /**
+     * Živá simulace: server hází i za uživatele (DartAI s jeho atributy), aplikace šipky přehrává animovaně.
+     * V interaktivním režimu se zastaví na začátku návštěvy uživatele, když má zbytek na zavření
+     * (do 120, nebo kdykoli v legu, ve kterém už sám házel). Pak hází uživatel přes dart(); skip nechá
+     * tu jednu návštěvu dohrát simulací. Zápas se do kalibrace nepočítá (šipky nejsou jeho).
+     *
+     * @param array<string, mixed> $career
+     * @param array{interactive?:bool, skip?:bool} $input
+     * @return array{finished:bool, awaiting_checkout:bool}
+     */
+    public function autoplay(array $career, int $matchId, array $input): array
+    {
+        $interactive = (bool) ($input['interactive'] ?? false);
+        $skip = (bool) ($input['skip'] ?? false);
+        $m = $this->match($career, $matchId);
+        if ($m['status'] !== 'in_progress') {
+            return ['finished' => true, 'awaiting_checkout' => false];
+        }
+        $state = json_decode((string) $m['state'], true);
+        if (($state['live'] ?? null) === null) {
+            $state['live'] = $interactive ? 'interactive' : 'auto';
+            $this->db->update('career_matches', ['state' => json_encode($state, JSON_UNESCAPED_UNICODE)], 'id = :mid', ['mid' => $matchId]);
+        }
+        $skipVisit = null;
+        for ($guard = 0; $guard < 3000; $guard++) {
+            $m = $this->db->fetch('SELECT * FROM career_matches WHERE id = ?', [$matchId]);
+            if ($m['status'] !== 'in_progress') {
+                return ['finished' => true, 'awaiting_checkout' => false];
+            }
+            $state = json_decode((string) $m['state'], true);
+            $slot = (int) $m['active_slot'];
+            if ($slot !== (int) $state['userSlot']) {
+                if ($this->aiTurn($career, $matchId)) {
+                    return ['finished' => true, 'awaiting_checkout' => false];
+                }
+                continue;
+            }
+            $remaining = (int) $state['players'][$slot]['remaining'];
+            $visit = $state['visit'] ?? [];
+            // Návštěva = leg + počet šipek uživatele před ní; skip platí jen pro tu, ve které byl zadán
+            $visitKey = ((int) ($state['set'] ?? 1)) . ':' . ((int) $state['leg']) . ':' . ((int) $state['players'][$slot]['darts'] - count($visit));
+            if ($skip && $skipVisit === null) {
+                $skipVisit = $visitKey;
+            }
+            if ($interactive && $skipVisit !== $visitKey && $this->checkoutMoment($matchId, $state, $remaining)) {
+                return ['finished' => false, 'awaiting_checkout' => true];
+            }
+            $this->userAutoDart($career, $m, $state);
+        }
+
+        return ['finished' => false, 'awaiting_checkout' => false];
+    }
+
+    /** Uživatel má hodit sám: zbytek jde zavřít třemi šipkami a je do 120, nebo už v tomhle legu házel sám. */
+    private function checkoutMoment(int $matchId, array $state, int $remaining): bool
+    {
+        if (($state['visit'] ?? []) !== []) {
+            return true; // rozehranou návštěvu dohazuje uživatel
+        }
+        if ($remaining > 170 || self::hint($remaining, 3) === null) {
+            return false;
+        }
+        if ($remaining <= 120) {
+            return true;
+        }
+        $own = $this->db->fetch(
+            'SELECT 1 FROM career_match_darts WHERE match_id = ? AND set_no = ? AND leg_no = ? AND by_ai = 0 LIMIT 1',
+            [$matchId, (int) ($state['set'] ?? 1), (int) $state['leg']]
+        );
+
+        return $own !== null;
+    }
+
+    /** Jedna šipka za uživatele podle jeho atributů. */
+    private function userAutoDart(array $career, array $m, array $state): bool
+    {
+        $matchId = (int) $m['id'];
+        $slot = (int) $m['active_slot'];
+        $pid = (int) $state['slots'][$slot];
+        $seq = (int) ($this->db->fetch('SELECT COUNT(*) AS n FROM career_match_darts WHERE match_id = ?', [$matchId])['n'] ?? 0);
+        $attrs = $this->tournaments->attributes([$pid]);
+        $rng = DeterministicRandom::for((int) $career['simulation_seed'], 'user-dart', (string) $matchId, (string) $seq);
+        $p = $state['players'][$slot];
+        $deciding = (int) $state['players'][0]['legs'] === (int) $state['rules']['legsToWin'] - 1 && (int) $state['players'][1]['legs'] === (int) $state['rules']['legsToWin'] - 1;
+        $pressure = $deciding ? ((float) $attrs[$pid]['deciding_leg'] - 50) * 0.06 : 0.0;
+        $throw = $this->ai->throw((int) $p['remaining'], 3 - count($state['visit'] ?? []), $attrs[$pid], $rng, $pressure);
+
+        return $this->apply($career, $m, $state, [
+            'seq' => $seq,
+            'dartId' => self::uuid($rng),
+            'segment' => $throw['segment'],
+            'multiplier' => $throw['multiplier'],
+            'label' => '',
+            'score' => $throw['segment'] * $throw['multiplier'],
+        ], true);
+    }
+
     /** Vrátí poslední šipku uživatele, pokud je z rozehrané návštěvy a soupeř po ní ještě neházel. */
     public function undo(array $career, int $matchId): void
     {
@@ -183,6 +280,7 @@ final class MatchEngine
             'set' => (int) ($state['set'] ?? 1),
             'winner_id' => $m['winner_id'] !== null ? (int) $m['winner_id'] : null,
             'mode' => $m['mode'],
+            'live' => $state['live'] ?? (($m['summary'] !== null ? (json_decode((string) $m['summary'], true)['live'] ?? null) : null)),
             'simulation' => self::simulation($m),
             'result' => $m['status'] === 'completed' ? [
                 'p1' => ['id' => (int) $m['player1_id'], 'photo' => CareerPhotos::url((int) $m['player1_id']), 'name' => $names[(int) $m['player1_id']] ?? '', 'legs' => (int) $m['p1_legs'], 'sets' => (int) $m['p1_sets'], 'average' => $m['p1_average'] !== null ? (float) $m['p1_average'] : null, 's180' => (int) $m['p1_180s'], 'high_checkout' => $m['p1_high_checkout'] !== null ? (int) $m['p1_high_checkout'] : null],
@@ -320,7 +418,8 @@ final class MatchEngine
         $data = [
             'status' => 'completed',
             'winner_id' => (int) $state['slots'][$winnerSlot],
-            'summary' => json_encode(['played' => true, 'legs' => (int) $state['leg']]),
+            // Živá simulace (server házel i za uživatele) se do kalibrace a „odehraných“ nepočítá
+            'summary' => json_encode(['played' => !isset($state['live']), 'live' => $state['live'] ?? null, 'legs' => (int) $state['leg']]),
         ];
         foreach ([0, 1] as $s) {
             $k = $map[$s];
@@ -343,6 +442,7 @@ final class MatchEngine
         }
         $this->db->update('career_matches', $data, 'id = :mid', ['mid' => $matchId]);
         $this->tournaments->afterPlayedMatch($career, $matchId, (string) $m['game_date']);
+        $this->calibration?->afterPlayedMatch($career, (string) $m['game_date']);
     }
 
     /** @return array<string, mixed> */

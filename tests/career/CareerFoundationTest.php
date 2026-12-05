@@ -419,7 +419,7 @@ test('import: chybný soubor neuloží nic a zaloguje chyby', function (): void 
 
 test('kariéra se svět z importu zkopíruje, pozdější import ji nezmění', function (): void {
     // Kalendář 2027 je ve fixture → kariéra 2027 má referenční (nesimulovaný) kalendář
-    $c = newCareer(USER_A, ['start_season' => 2027, 'start_level' => 'regional']);
+    $c = newCareer(USER_A, ['start_season' => 2027, 'start_level' => 'regional', 'difficulty' => 'legend']);
     $id = (int) row($c['id'])['id'];
     same(false, $c['state']['season']['is_simulated']);
     same('pdc_reference', $c['state']['season']['calendar_source']);

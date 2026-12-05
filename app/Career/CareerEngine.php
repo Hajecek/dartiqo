@@ -154,6 +154,11 @@ final class CareerEngine
                 $this->careerDb->insert('career_settings', ['career_id' => $careerId, 'settings' => json_encode(self::DEFAULT_SETTINGS)]);
 
                 $attrs = $this->profiles->forUser($input, $stats, $seed);
+                // Síla soupeřů podle úrovně uživatele a obtížnosti; legenda = skutečné hodnoty PDC
+                $scale = $this->profiles->strengthScale((float) $attrs['three_dart_average'], $input['difficulty']);
+                // Bez skutečných statistik je úroveň odhad: doladí se podle prvních dohraných zápasů
+                $calibration = $attrs['source'] !== 'dartiqo_stats' && $input['difficulty'] !== 'legend' ? 'pending' : null;
+                $this->careerDb->update('career_saves', ['strength_scale' => $scale, 'calibration' => $calibration], 'id = :career_id', ['career_id' => $careerId]);
                 $tourCardUntil = $input['start_level'] === 'tour_card' ? $season + 1 : null;
                 $playerId = $this->careerDb->insert('career_players', [
                     'career_id' => $careerId,
@@ -186,10 +191,10 @@ final class CareerEngine
                     'source_snapshot' => json_encode($attrs['source_snapshot'], JSON_UNESCAPED_UNICODE),
                 ]);
 
-                $world = (new WorldSeeder($this->careerDb, $this->profiles))->seedPlayers($careerId, $season, $seed);
+                $world = (new WorldSeeder($this->careerDb, $this->profiles))->seedPlayers($careerId, $season, $seed, $scale);
                 // Amatérská a regionální scéna + mladí talenti (fiktivní, označení jako vygenerovaní)
-                $generated = $this->world->generator->generate($careerId, $seed, 420, 'amateur', $season, 'start')
-                    + $this->world->generator->generate($careerId, $seed, 30, 'talent', $season, 'start');
+                $generated = $this->world->generator->generate($careerId, $seed, 420, 'amateur', $season, 'start', $scale)
+                    + $this->world->generator->generate($careerId, $seed, 30, 'talent', $season, 'start', $scale);
                 $rankedFromReference = $this->world->rankings->seedFromReference($careerId, $season);
                 $balance = (float) ($this->world->rules->get('starting_balance', $season, [])[$input['start_level']] ?? 0);
                 $row = $this->careerDb->fetch('SELECT * FROM career_saves WHERE id = ?', [$careerId]);
@@ -280,6 +285,30 @@ final class CareerEngine
     }
 
     /**
+     * Náhled statistik z Dartiqo pro průvodce založením kariéry: jen vlastní data přihlášeného uživatele, nic neukládá.
+     *
+     * @return array{matches:int,average:?float,checkout_pct:?float,usable:bool,needed:int}
+     */
+    public function abilityPreview(int $userId): array
+    {
+        if ($userId < 1) {
+            throw CareerException::notFound();
+        }
+        $stats = $this->mainDb !== null ? (new DartiqoStatsReader($this->mainDb))->snapshot($userId) : null;
+        $matches = (int) ($stats['matches'] ?? 0);
+        $average = isset($stats['average']) ? round((float) $stats['average'], 1) : null;
+        $checkout = ($stats['attempts'] ?? 0) > 0 && isset($stats['checkoutRate']) ? round((float) $stats['checkoutRate'], 1) : null;
+
+        return [
+            'matches' => $matches,
+            'average' => $average,
+            'checkout_pct' => $checkout,
+            'usable' => $matches >= PlayerProfileFactory::MIN_MATCHES && $average !== null,
+            'needed' => PlayerProfileFactory::MIN_MATCHES,
+        ];
+    }
+
+    /**
      * Předpověď zápasu uživatele (jen čte, nic neukládá). Vlastnictví kariéry ověří access->own.
      *
      * @return array<string, mixed>
@@ -310,6 +339,29 @@ final class CareerEngine
         });
         $career = $this->access->own($userId, $publicId);
         $response['match'] = $this->world->matches->view($career, $matchId);
+
+        return $response;
+    }
+
+    /**
+     * Živá simulace zápasu (viz MatchEngine::autoplay). Vrací stav zápasu se všemi šipkami.
+     *
+     * @param array<string, mixed> $raw {interactive, skip}
+     * @return array<string, mixed>
+     */
+    public function autoplay(int $userId, string $publicId, int $matchId, array $raw): array
+    {
+        $input = ['interactive' => (bool) ($raw['interactive'] ?? false), 'skip' => (bool) ($raw['skip'] ?? false)];
+        $response = $this->saves->mutate($userId, $publicId, 'autoplay', null, null, ['match' => $matchId, 'n' => microtime(true)] + $input, function (array $career) use ($matchId, $input): array {
+            if ($career['game_status'] !== 'in_match' || (int) $career['active_match_id'] !== $matchId) {
+                throw new CareerException('Tenhle zápas teď neběží.', 409, 'not_in_match');
+            }
+            $r = $this->world->matches->autoplay($career, $matchId, $input);
+            $changes = $r['finished'] ? ['game_status' => 'idle', 'active_match_id' => null, 'active_event_id' => null, 'active_tournament_id' => null] : [];
+
+            return ['changes' => $changes, 'result' => $r, 'reason' => $r['finished'] ? 'match_finished' : 'autoplay', 'checkpoint' => $r['finished']];
+        });
+        $response['match'] = $this->world->matches->view($this->access->own($userId, $publicId), $matchId);
 
         return $response;
     }

@@ -124,6 +124,7 @@ $router->post('/api/v1/matches/{id}/delete', [MatchController::class, 'destroy']
 
 $router->get('/api/v1/careers', [ApiCareerController::class, 'index']);
 $router->post('/api/v1/careers', [ApiCareerController::class, 'store']);
+$router->get('/api/v1/careers/ability-preview', [ApiCareerController::class, 'abilityPreview']);
 $router->get('/api/v1/careers/{id}', [ApiCareerController::class, 'show']);
 $router->post('/api/v1/careers/{id}/advance', [ApiCareerController::class, 'advance']);
 $router->post('/api/v1/careers/{id}/events/{eventId}/decide', [ApiCareerController::class, 'decide']);
@@ -133,6 +134,7 @@ $router->get('/api/v1/careers/{id}/matches/{matchId}', [ApiCareerController::cla
 $router->get('/api/v1/careers/{id}/matches/{matchId}/forecast', [ApiCareerController::class, 'forecast']);
 $router->post('/api/v1/careers/{id}/matches/{matchId}/darts', [ApiCareerController::class, 'dart']);
 $router->post('/api/v1/careers/{id}/matches/{matchId}/undo', [ApiCareerController::class, 'undo']);
+$router->post('/api/v1/careers/{id}/matches/{matchId}/autoplay', [ApiCareerController::class, 'autoplay']);
 $router->post('/api/v1/careers/{id}/training', [ApiCareerController::class, 'training']);
 $router->post('/api/v1/careers/{id}/equipment', [ApiCareerController::class, 'equipment']);
 $router->post('/api/v1/careers/{id}/sponsors/{sponsorId}', [ApiCareerController::class, 'sponsor']);

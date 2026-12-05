@@ -37,7 +37,7 @@ final class WorldGenerator
      * @param string $kind amateur | talent
      * @return int počet vytvořených hráčů
      */
-    public function generate(int $careerId, int $seed, int $count, string $kind, int $season, string $tag): int
+    public function generate(int $careerId, int $seed, int $count, string $kind, int $season, string $tag, float $scale = 1.0): int
     {
         $rng = DeterministicRandom::for($seed, 'generate', $kind, $tag);
         $created = 0;
@@ -51,6 +51,7 @@ final class WorldGenerator
             $avg = max(45.0, min(88.0, $avg));
             $co = max(12.0, min(42.0, 10 + ($avg - 45) * 0.55 + $rng->gaussian(0, 3)));
             $attrs = $this->profiles->derive($avg, $avg * 1.06, $co, max(0.0, (($avg - 45) / 55) ** 3 * 0.35), $rng, 'generated', ['kind' => $kind, 'season' => $season]);
+            $attrs = $this->profiles->scale($attrs, $scale);
             $playerId = $this->db->insert('career_players', [
                 'career_id' => $careerId,
                 'is_user' => 0,

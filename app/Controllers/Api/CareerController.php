@@ -23,6 +23,13 @@ final class CareerController extends ApiController
     }
 
     /** @param array<string, string> $params */
+    public function abilityPreview(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->abilityPreview($userId));
+    }
+
+    /** @param array<string, string> $params */
     public function store(Request $request, array $params = []): void
     {
         $userId = (int) $this->requireUser($request)['id'];
@@ -90,6 +97,13 @@ final class CareerController extends ApiController
     {
         $userId = (int) $this->requireUser($request)['id'];
         CareerJson::run(static fn (): array => CareerEngine::make()->dart($userId, (string) ($params['id'] ?? ''), (int) ($params['matchId'] ?? 0), $request->all()));
+    }
+
+    /** @param array<string, string> $params */
+    public function autoplay(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static fn (): array => CareerEngine::make()->autoplay($userId, (string) ($params['id'] ?? ''), (int) ($params['matchId'] ?? 0), $request->all()));
     }
 
     /** @param array<string, string> $params */

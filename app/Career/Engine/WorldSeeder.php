@@ -20,7 +20,7 @@ final class WorldSeeder
     }
 
     /** @return array{players:int,with_stats:int,batches:list<int>} */
-    public function seedPlayers(int $careerId, int $season, int $seed): array
+    public function seedPlayers(int $careerId, int $season, int $seed, float $scale = 1.0): array
     {
         $players = $this->db->fetchAll(
             'SELECT p.id, p.first_name, p.last_name, p.nickname, p.country_code, p.birth_date, p.hand, p.import_batch_id,
@@ -89,6 +89,7 @@ final class WorldSeeder
                     // Bez statistik se nic nevymýšlí jako skutečné: atributy jsou simulační a takto označené.
                     $attrs = $this->profiles->derive(85.0, 90.0, 35.0, 0.18, $rng, 'generated_no_stats', ['reason' => 'pdc_player_without_statistics']);
                 }
+                $attrs = $this->profiles->scale($attrs, $scale);
                 $rows[] = [$ids[(int) $p['id']], $careerId, $attrs['three_dart_average'], $attrs['first9_average'], $attrs['checkout_pct'], $attrs['per_leg_180'], $attrs['scoring'], $attrs['finishing'], $attrs['consistency'], $attrs['pressure'], $attrs['mental'], $attrs['deciding_leg'], $attrs['source'], json_encode($attrs['source_snapshot'], JSON_UNESCAPED_UNICODE)];
             }
             $this->insertMany('career_player_attributes', ['career_player_id', 'career_id', 'three_dart_average', 'first9_average', 'checkout_pct', 'per_leg_180', 'scoring', 'finishing', 'consistency', 'pressure', 'mental', 'deciding_leg', 'source', 'source_snapshot'], $rows);
