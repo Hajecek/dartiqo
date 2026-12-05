@@ -578,3 +578,58 @@ test('kvalifikace: European Tour = 16 OoM + 16 ProTour + 16 losovaných držitel
     same(array_slice($others, 16, 4), array_slice($sel['ids'], 16, 4), 'ProTour bere jen ty, kdo nepostoupili z OoM');
     same($sel['ids'], $q->select($cid, $t, $q->ruleFor($t))['ids'], 'los je deterministický');
 });
+
+test('Women\'s Series se nehraje: nejde se přihlásit, ve staré hře se přihláška vyřeší sama a startovné se vrátí', function (): void {
+    same(false, \App\Career\Engine\SeasonEngine::eligible(['tier' => 'womens', 'entry_requirement' => 'no_tour_card'], ['tour_card_until' => null], 'regional', 2026));
+    $c = newCareer(USER_W, ['start_level' => 'regional']);
+    $id = (int) row($c['id'])['id'];
+    same(0, (int) career_db()->fetch('SELECT COUNT(*) AS n FROM career_tournaments WHERE career_id = ? AND tier = \'womens\'', [$id])['n'], 'nový kalendář je bez Women\'s Series');
+
+    // První přihláška: zaplatit startovné, pak z turnaje udělat Women's Series jako ve staré uložené hře
+    $p = advanceUntilType(USER_W, $c['id'], 'registration')['pending_decision'];
+    $a = (int) career_db()->fetch('SELECT career_tournament_id FROM career_events WHERE id = ?', [$p['event_id']])['career_tournament_id'];
+    engine()->decide(USER_W, $c['id'], $p['event_id'], ['choice' => 'register'], null);
+    $fee = career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee:' . $a]);
+    ok($fee !== null && (float) $fee['amount'] < 0, 'startovné zaplaceno');
+    // Další čekající přihláška patří jinému turnaji, který se ve staré hře stane Women's Series
+    $later = career_db()->fetch('SELECT id, career_tournament_id FROM career_events WHERE career_id = ? AND type = \'registration\' AND status = \'pending\' AND career_tournament_id <> ? ORDER BY game_date, id LIMIT 1', [$id, $a]);
+    career_db()->query('UPDATE career_tournaments SET tier = \'womens\' WHERE id IN (?, ?)', [$a, (int) $later['career_tournament_id']]);
+
+    for ($i = 0; $i < 200; $i++) {
+        $done = career_db()->fetch('SELECT status FROM career_events WHERE id = ?', [(int) $later['id']])['status'] === 'resolved'
+            && career_db()->fetch('SELECT status FROM career_tournaments WHERE id = ?', [$a])['status'] !== 'scheduled';
+        if ($done) {
+            break;
+        }
+        $s = engine()->state(USER_W, $c['id']);
+        $q = $s['pending_decision'];
+        if ($q !== null) {
+            $tid = (int) (career_db()->fetch('SELECT career_tournament_id FROM career_events WHERE id = ?', [$q['event_id']])['career_tournament_id'] ?? 0);
+            ok($tid !== (int) $later['career_tournament_id'], 'přihláška na Women\'s Series se nezobrazí');
+            engine()->decide(USER_W, $c['id'], $q['event_id'], ['choice' => match ($q['type']) { 'registration' => 'decline', 'season_end' => 'continue', default => 'withdraw' }], null);
+            continue;
+        }
+        engine()->advance(USER_W, $c['id'], ['mode' => 'next_event'], null);
+    }
+    same('cancelled', career_db()->fetch('SELECT status FROM career_tournaments WHERE id = ?', [$a])['status']);
+    $refund = career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee-refund:' . $a]);
+    ok($refund !== null, 'startovné za zrušený turnaj se vrátilo');
+    same(-(float) $fee['amount'], (float) $refund['amount']);
+    same('declined', career_db()->fetch('SELECT e.status FROM career_tournament_entries e WHERE e.career_tournament_id = ?', [(int) $later['career_tournament_id']])['status']);
+    same(['auto' => 'not_played'], json_decode((string) career_db()->fetch('SELECT resolution FROM career_events WHERE id = ?', [(int) $later['id']])['resolution'], true));
+});
+
+test('odstoupení před startem turnaje vrátí startovné', function (): void {
+    $c = newCareer(USER_W, ['start_level' => 'regional']);
+    $id = (int) row($c['id'])['id'];
+    $p = advanceUntilType(USER_W, $c['id'], 'registration')['pending_decision'];
+    $tid = (int) career_db()->fetch('SELECT career_tournament_id FROM career_events WHERE id = ?', [$p['event_id']])['career_tournament_id'];
+    engine()->decide(USER_W, $c['id'], $p['event_id'], ['choice' => 'register'], null);
+    // Starší uložené hry čekají na rozhodnutí při startu turnaje
+    $start = career_db()->fetch('SELECT id FROM career_events WHERE career_id = ? AND type = \'tournament_start\' AND career_tournament_id = ?', [$id, $tid]);
+    career_db()->query('UPDATE career_events SET status = \'awaiting_user\', requires_decision = 1 WHERE id = ?', [(int) $start['id']]);
+    career_db()->query('UPDATE career_saves SET active_event_id = ?, game_status = \'awaiting_decision\' WHERE id = ?', [(int) $start['id'], $id]);
+    engine()->decide(USER_W, $c['id'], (int) $start['id'], ['choice' => 'withdraw'], null);
+    $paid = (float) career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee:' . $tid])['amount'];
+    same(-$paid, (float) career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee-refund:' . $tid])['amount']);
+});

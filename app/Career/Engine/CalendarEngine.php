@@ -174,6 +174,11 @@ final class CalendarEngine
             case 'tournament_start':
                 if ($choice === 'withdraw') {
                     $this->entry($careerId, (int) $tournamentId, 'withdrawn', $date);
+                    // Odstoupení před prvním zápasem: startovné se vrací
+                    if ($this->world !== null) {
+                        $t = $this->db->fetch('SELECT * FROM career_tournaments WHERE id = ? AND career_id = ?', [(int) $tournamentId, $careerId]);
+                        $this->world->finance->refundEntry($career, $t, $date);
+                    }
                 }
                 break;
             case 'round':
@@ -225,6 +230,14 @@ final class CalendarEngine
         $date = (string) $event['game_date'];
         switch ($event['type']) {
             case 'registration':
+                // Starší uložené hry mají v kalendáři i turnaje, které kariéra nehraje (Women's Series)
+                $tier = $this->db->fetch('SELECT tier FROM career_tournaments WHERE id = ? AND career_id = ?', [(int) $event['career_tournament_id'], $careerId])['tier'] ?? null;
+                if (in_array($tier, SeasonEngine::UNPLAYED_TIERS, true)) {
+                    $this->entry($careerId, (int) $event['career_tournament_id'], 'declined', $date);
+                    $this->resolve((int) $event['id'], ['auto' => 'not_played'], $date);
+
+                    return 'resolved';
+                }
                 if (($settings['stop_on']['registration'] ?? true) === false) {
                     $this->entry($careerId, (int) $event['career_tournament_id'], 'declined', $date);
                     $this->resolve((int) $event['id'], ['auto' => 'declined'], $date);

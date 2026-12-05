@@ -76,6 +76,13 @@ final class TournamentEngine
         if (count($field) < 2) {
             $this->db->update('career_tournaments', ['status' => 'cancelled', 'entrants' => count($field)], 'id = :tid', ['tid' => $tournamentId]);
             $this->chronicle->news($careerId, $date, 'tournament', $t['name'] . ' se nekoná', 'Turnaj nemá dost hráčů.', 'cancel:' . $tournamentId);
+            // Přihlášený hráč dostane zaplacené startovné zpět
+            if ($user !== null && $this->db->fetch(
+                'SELECT 1 FROM career_tournament_entries WHERE career_tournament_id = ? AND career_player_id = ? AND status = \'registered\'',
+                [$tournamentId, (int) $user['id']]
+            ) !== null) {
+                $this->finance->refundEntry($career, $t, $date);
+            }
 
             return;
         }
