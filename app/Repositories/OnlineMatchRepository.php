@@ -1519,10 +1519,11 @@ final class OnlineMatchRepository
             }
         }
         $mine = $this->member($players, $viewerId);
+        // V lobby se ukazuje spolehlivost jen z online zápasů, lokální hry se do ní nepočítají.
         $completion = (new MatchRepository($db))->completions(array_map(
             static fn (array $player): int => (int) $player['user_id'],
             $players
-        ));
+        ), true);
         $listed = [];
         foreach ($players as $player) {
             $score = $scores[(int) $player['user_id']] ?? null;

@@ -6,6 +6,7 @@ namespace App\Controllers\Api;
 
 use App\Core\Request;
 use App\Repositories\FriendRepository;
+use App\Repositories\MatchRepository;
 use App\Repositories\OnlineMatchRepository;
 use App\Services\OnlineMatchException;
 use App\Services\OnlineX01;
@@ -55,6 +56,7 @@ final class OnlineMatchController extends ApiController
             'ok' => true,
             'lobbies' => $repository->lobbies((int) $user['id'], $kind),
             'rating' => $repository->rating((int) $user['id']),
+            'completion' => (new MatchRepository(db()))->completion((int) $user['id'], true),
         ]);
     }
 
