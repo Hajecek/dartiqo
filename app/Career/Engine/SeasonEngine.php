@@ -19,6 +19,12 @@ final class SeasonEngine
     /** Registrace u vygenerovaných turnajů končí týden před startem (simulační pravidlo). */
     public const SIMULATED_REGISTRATION_DAYS = 7;
 
+    /**
+     * Úrovně, které kariéra nehraje. Women's Series: hráči ve světě nemají pohlaví, pole by zůstalo
+     * prázdné a turnaj by se jen zrušil. Do kalendáře se proto nedostanou a nejde se na ně přihlásit.
+     */
+    public const UNPLAYED_TIERS = ['womens'];
+
     public function __construct(private readonly Database $db)
     {
     }
@@ -54,6 +60,9 @@ final class SeasonEngine
 
         $events = 0;
         foreach ($tournaments as $t) {
+            if (in_array($t['tier'], self::UNPLAYED_TIERS, true)) {
+                continue;
+            }
             if ($t['start_date'] < $fromDate) {
                 // Turnaj začal před vstupem do sezóny (např. MS přes Nový rok) – ve světě se neodehraje
                 continue;
@@ -128,6 +137,9 @@ final class SeasonEngine
      */
     public static function eligible(array $t, array $player, string $startLevel, int $season): bool
     {
+        if (in_array($t['tier'] ?? '', self::UNPLAYED_TIERS, true)) {
+            return false;
+        }
         $hasCard = $player['tour_card_until'] !== null && (int) $player['tour_card_until'] >= $season;
 
         return match ($t['entry_requirement']) {

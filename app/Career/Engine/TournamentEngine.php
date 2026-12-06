@@ -76,6 +76,13 @@ final class TournamentEngine
         if (count($field) < 2) {
             $this->db->update('career_tournaments', ['status' => 'cancelled', 'entrants' => count($field)], 'id = :tid', ['tid' => $tournamentId]);
             $this->chronicle->news($careerId, $date, 'tournament', $t['name'] . ' se nekoná', 'Turnaj nemá dost hráčů.', 'cancel:' . $tournamentId);
+            // Přihlášený hráč dostane zaplacené startovné zpět
+            if ($user !== null && $this->db->fetch(
+                'SELECT 1 FROM career_tournament_entries WHERE career_tournament_id = ? AND career_player_id = ? AND status = \'registered\'',
+                [$tournamentId, (int) $user['id']]
+            ) !== null) {
+                $this->finance->refundEntry($career, $t, $date);
+            }
 
             return;
         }
@@ -284,7 +291,9 @@ final class TournamentEngine
             return 'resolved';
         }
         if ($nextStage === 'night' && (int) $next['stage_no'] !== (int) $round['stage_no']) {
-            foreach (TournamentStages::nightPairs($this->leagueSeeds($tid), (int) $next['stage_no']) as $slot => [$a, $b]) {
+            $nights = (int) $this->db->fetch('SELECT MAX(stage_no) AS n FROM career_tournament_rounds WHERE career_tournament_id = ? AND stage = \'night\'', [$tid])['n'];
+            $standings = TournamentStages::isStandingsNight((int) $next['stage_no'], $nights) ? array_column($this->leagueTable($tid), 'player_id') : [];
+            foreach (TournamentStages::nightPairs($this->leagueSeeds($tid), (int) $next['stage_no'], $nights, $standings) as $slot => [$a, $b]) {
                 $this->createMatch($careerId, $tid, (int) $next['id'], (int) $next['round_no'], $slot, $a, $b, $user, (string) $next['scheduled_date']);
             }
 

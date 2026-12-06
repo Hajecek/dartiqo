@@ -398,6 +398,19 @@ test('formáty: skupiny po koších, kruhový rozpis večerů, osmifinále ze sk
     }
     same(28, count($met));
     same([1], array_values(array_unique($met)));
+    // Druhá polovina (večery 9–15) znovu každý s každým, večery 8 a 16 podle tabulky
+    $met = [];
+    for ($n = 9; $n <= 15; $n++) {
+        foreach ($S::nightPairs(range(1, 8), $n) as [$a, $b]) {
+            $met[min($a, $b) . '-' . max($a, $b)] = ($met[min($a, $b) . '-' . max($a, $b)] ?? 0) + 1;
+        }
+    }
+    same(28, count($met));
+    same([1], array_values(array_unique($met)));
+    same([false, true, false, true], [$S::isStandingsNight(7, 16), $S::isStandingsNight(8, 16), $S::isStandingsNight(9, 16), $S::isStandingsNight(16, 16)]);
+    $table = [15, 14, 13, 12, 11, 10, 9, 8];
+    same([[15, 8], [12, 11], [14, 9], [13, 10]], $S::nightPairs(range(1, 8), 8, 16, $table));
+    same([[15, 8], [12, 11], [14, 9], [13, 10]], $S::nightPairs(range(1, 8), 16, 16, $table));
     $ko = $S::knockoutFromGroups([[1, 2], [3, 4], [5, 6], [7, 8]]);
     same([[1, 4], [5, 8], [3, 2], [7, 6]], $ko);
     same('groups', $S::structureFor(['winner' => 1, 'group_third' => 1]));
@@ -484,6 +497,27 @@ test('Premier League: večery, tabulka, play-off, výplaty za místa a bonusy za
     $table = $te->leagueTable($tid);
     same(8, count($table));
     same(16 * 12, array_sum(array_column($table, 'points')));
+    // Večery 8 a 16 se párují podle tabulky po předchozích večerech (1.–8., 4.–5., 2.–7., 3.–6.)
+    $nightMatches = $db->fetchAll('SELECT m.*, r.result_key, r.stage_no FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id WHERE m.career_tournament_id = ? AND r.stage = \'night\' ORDER BY r.stage_no, m.slot', [$tid]);
+    $seeds = App\Career\Engine\TournamentStages::leagueSeeds(array_values(array_filter($nightMatches, static fn (array $m): bool => (int) $m['stage_no'] === 1 && $m['result_key'] === 'night_qf')));
+    foreach ([8, 16] as $night) {
+        $played = array_values(array_filter($nightMatches, static fn (array $m): bool => (int) $m['stage_no'] < $night));
+        $points = [];
+        foreach ($played as $m) {
+            $w = (int) $m['winner_id'];
+            $l = $w === (int) $m['player1_id'] ? (int) $m['player2_id'] : (int) $m['player1_id'];
+            if ($m['result_key'] === 'night_final') {
+                $points[$w] = ($points[$w] ?? 0) + 5;
+                $points[$l] = ($points[$l] ?? 0) + 3;
+            } elseif ($m['result_key'] === 'night_sf') {
+                $points[$l] = ($points[$l] ?? 0) + 2;
+            }
+        }
+        $order = array_column(App\Career\Engine\TournamentStages::table($seeds, $points, $played), 'player_id');
+        $qf = array_map(static fn (array $m): array => [(int) $m['player1_id'], (int) $m['player2_id']],
+            array_values(array_filter($nightMatches, static fn (array $m): bool => (int) $m['stage_no'] === $night && $m['result_key'] === 'night_qf')));
+        same([[$order[0], $order[7]], [$order[3], $order[4]], [$order[1], $order[6]], [$order[2], $order[5]]], $qf, 'večer ' . $night . ' podle tabulky');
+    }
     $results = $te->results($tid);
     same(['fifth', 'sixth', 'seventh', 'eighth'], array_map(static fn (array $r): string => $results[$r['player_id']], array_slice($table, 4)));
     // Play-off hraje top 4 z tabulky
@@ -577,4 +611,76 @@ test('kvalifikace: European Tour = 16 OoM + 16 ProTour + 16 losovaných držitel
     same(array_slice($others, 0, 16), array_slice($sel['ids'], 0, 16));
     same(array_slice($others, 16, 4), array_slice($sel['ids'], 16, 4), 'ProTour bere jen ty, kdo nepostoupili z OoM');
     same($sel['ids'], $q->select($cid, $t, $q->ruleFor($t))['ids'], 'los je deterministický');
+});
+
+test('Women\'s Series se nehraje: nejde se přihlásit, ve staré hře se přihláška vyřeší sama a startovné se vrátí', function (): void {
+    same(false, \App\Career\Engine\SeasonEngine::eligible(['tier' => 'womens', 'entry_requirement' => 'no_tour_card'], ['tour_card_until' => null], 'regional', 2026));
+    $c = newCareer(USER_W, ['start_level' => 'regional']);
+    $id = (int) row($c['id'])['id'];
+    same(0, (int) career_db()->fetch('SELECT COUNT(*) AS n FROM career_tournaments WHERE career_id = ? AND tier = \'womens\'', [$id])['n'], 'nový kalendář je bez Women\'s Series');
+
+    // První přihláška: zaplatit startovné, pak z turnaje udělat Women's Series jako ve staré uložené hře
+    $p = advanceUntilType(USER_W, $c['id'], 'registration')['pending_decision'];
+    $a = (int) career_db()->fetch('SELECT career_tournament_id FROM career_events WHERE id = ?', [$p['event_id']])['career_tournament_id'];
+    engine()->decide(USER_W, $c['id'], $p['event_id'], ['choice' => 'register'], null);
+    $fee = career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee:' . $a]);
+    ok($fee !== null && (float) $fee['amount'] < 0, 'startovné zaplaceno');
+    // Další čekající přihláška patří jinému turnaji, který se ve staré hře stane Women's Series
+    $later = career_db()->fetch('SELECT id, career_tournament_id FROM career_events WHERE career_id = ? AND type = \'registration\' AND status = \'pending\' AND career_tournament_id <> ? ORDER BY game_date, id LIMIT 1', [$id, $a]);
+    career_db()->query('UPDATE career_tournaments SET tier = \'womens\' WHERE id IN (?, ?)', [$a, (int) $later['career_tournament_id']]);
+
+    for ($i = 0; $i < 200; $i++) {
+        $done = career_db()->fetch('SELECT status FROM career_events WHERE id = ?', [(int) $later['id']])['status'] === 'resolved'
+            && career_db()->fetch('SELECT status FROM career_tournaments WHERE id = ?', [$a])['status'] !== 'scheduled';
+        if ($done) {
+            break;
+        }
+        $s = engine()->state(USER_W, $c['id']);
+        $q = $s['pending_decision'];
+        if ($q !== null) {
+            $tid = (int) (career_db()->fetch('SELECT career_tournament_id FROM career_events WHERE id = ?', [$q['event_id']])['career_tournament_id'] ?? 0);
+            ok($tid !== (int) $later['career_tournament_id'], 'přihláška na Women\'s Series se nezobrazí');
+            engine()->decide(USER_W, $c['id'], $q['event_id'], ['choice' => match ($q['type']) { 'registration' => 'decline', 'season_end' => 'continue', default => 'withdraw' }], null);
+            continue;
+        }
+        engine()->advance(USER_W, $c['id'], ['mode' => 'next_event'], null);
+    }
+    same('cancelled', career_db()->fetch('SELECT status FROM career_tournaments WHERE id = ?', [$a])['status']);
+    $refund = career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee-refund:' . $a]);
+    ok($refund !== null, 'startovné za zrušený turnaj se vrátilo');
+    same(-(float) $fee['amount'], (float) $refund['amount']);
+    same('declined', career_db()->fetch('SELECT e.status FROM career_tournament_entries e WHERE e.career_tournament_id = ?', [(int) $later['career_tournament_id']])['status']);
+    same(['auto' => 'not_played'], json_decode((string) career_db()->fetch('SELECT resolution FROM career_events WHERE id = ?', [(int) $later['id']])['resolution'], true));
+});
+
+test('odstoupení před startem turnaje vrátí startovné', function (): void {
+    $c = newCareer(USER_W, ['start_level' => 'regional']);
+    $id = (int) row($c['id'])['id'];
+    $p = advanceUntilType(USER_W, $c['id'], 'registration')['pending_decision'];
+    $tid = (int) career_db()->fetch('SELECT career_tournament_id FROM career_events WHERE id = ?', [$p['event_id']])['career_tournament_id'];
+    engine()->decide(USER_W, $c['id'], $p['event_id'], ['choice' => 'register'], null);
+    // Starší uložené hry čekají na rozhodnutí při startu turnaje
+    $start = career_db()->fetch('SELECT id FROM career_events WHERE career_id = ? AND type = \'tournament_start\' AND career_tournament_id = ?', [$id, $tid]);
+    career_db()->query('UPDATE career_events SET status = \'awaiting_user\', requires_decision = 1 WHERE id = ?', [(int) $start['id']]);
+    career_db()->query('UPDATE career_saves SET active_event_id = ?, game_status = \'awaiting_decision\' WHERE id = ?', [(int) $start['id'], $id]);
+    engine()->decide(USER_W, $c['id'], (int) $start['id'], ['choice' => 'withdraw'], null);
+    $paid = (float) career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee:' . $tid])['amount'];
+    same(-$paid, (float) career_db()->fetch('SELECT amount FROM career_financial_transactions WHERE career_id = ? AND tx_key = ?', [$id, 'fee-refund:' . $tid])['amount']);
+});
+
+test('program: u nadcházejících turnajů je vidět, jestli na ně hráč smí', function (): void {
+    $c = newCareer(USER_W, ['start_level' => 'tour_card']);
+    $id = (int) row($c['id'])['id'];
+    $seen = [];
+    foreach (engine()->state(USER_W, $c['id'])['upcoming_events'] as $e) {
+        if ($e['tournament_id'] === null) {
+            same(null, $e['access']);
+            continue;
+        }
+        $tier = career_db()->fetch('SELECT tier FROM career_tournaments WHERE id = ?', [$e['tournament_id']])['tier'];
+        $expected = match ($tier) { 'major' => 'invitation', 'protour', 'european', 'regional' => 'open', default => 'none' };
+        same($expected, $e['access'], $e['title'] . ' (' . $tier . ')');
+        $seen[$e['access']] = true;
+    }
+    ok(isset($seen['none']), 'hráč s Tour Card má v programu i turnaj, kam nesmí: ' . implode(', ', array_keys($seen)));
 });

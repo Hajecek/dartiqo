@@ -98,15 +98,69 @@ final class TournamentStages
     }
 
     /**
-     * Čtvrtfinále ligového večera: kruhový rozpis (hráč 1 pevně, ostatní rotují), takže se soupeři střídají.
+     * Čtvrtfinále ligového večera jako ve skutečné PL: v každé polovině ligy se každá dvojice potká jednou
+     * (kruhový rozpis, hráč 1 pevně, ostatní rotují), poslední večer každé poloviny se páruje podle tabulky.
      *
-     * @param list<int> $players osm hráčů podle nasazení
+     * @param list<int> $seeds osm hráčů podle nasazení
+     * @param list<int> $standings osm hráčů podle aktuální tabulky (pro večery podle tabulky)
      * @return list<array{0:int,1:int}>
      */
-    public static function nightPairs(array $players, int $night): array
+    public static function nightPairs(array $seeds, int $night, int $nights = 16, array $standings = []): array
+    {
+        if (self::isStandingsNight($night, $nights) && count($standings) === count($seeds)) {
+            return self::standingsPairs($standings);
+        }
+        $half = intdiv($nights, 2);
+        $round = $half > 0 && $night > $half ? $night - $half - 1 : $night - 1;
+
+        return self::roundRobinPairs($seeds, $round);
+    }
+
+    /** Večer, kdy se páruje podle tabulky: polovina a konec ligy (ve skutečné PL večery 8 a 16). */
+    public static function isStandingsNight(int $night, int $nights): bool
+    {
+        return $night > 1 && ($night === $nights || $night === intdiv($nights, 2));
+    }
+
+    /**
+     * Pavouk večera podle tabulky: 1.–8., 4.–5., 2.–7., 3.–6., takže první a druhý se potkají až ve finále večera.
+     *
+     * @param list<int> $standings
+     * @return list<array{0:int,1:int}>
+     */
+    public static function standingsPairs(array $standings): array
+    {
+        $n = count($standings);
+        $order = [];
+        foreach (self::bracketOrder(intdiv($n, 2)) as $i) {
+            $order[] = [$standings[$i], $standings[$n - 1 - $i]];
+        }
+
+        return $order;
+    }
+
+    /** Pořadí nasazených v pavouku, aby se vyšší nasazení potkali co nejpozději: 2 → [0,1], 4 → [0,3,1,2]. @return list<int> */
+    private static function bracketOrder(int $count): array
+    {
+        $order = [0];
+        while (count($order) < $count) {
+            $size = count($order) * 2;
+            $next = [];
+            foreach ($order as $i) {
+                $next[] = $i;
+                $next[] = $size - 1 - $i;
+            }
+            $order = $next;
+        }
+
+        return $order;
+    }
+
+    /** @param list<int> $players @return list<array{0:int,1:int}> */
+    private static function roundRobinPairs(array $players, int $round): array
     {
         $rest = array_slice($players, 1);
-        $shift = ($night - 1) % count($rest);
+        $shift = $round % count($rest);
         $rotated = array_merge([$players[0]], array_slice($rest, $shift), array_slice($rest, 0, $shift));
         $n = count($rotated);
         $pairs = [];

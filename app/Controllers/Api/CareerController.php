@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Career\CareerEngine;
+use App\Career\Engine\NewsArticleWriter;
 use App\Career\Http\CareerJson;
 use App\Career\Http\CareerViews;
 use App\Core\Request;
@@ -132,6 +133,18 @@ final class CareerController extends ApiController
     {
         $userId = (int) $this->requireUser($request)['id'];
         CareerJson::run(static fn (): array => CareerEngine::make()->sponsor($userId, (string) ($params['id'] ?? ''), (int) ($params['sponsorId'] ?? 0), $request->all(), CareerJson::idempotencyKey($request)));
+    }
+
+    /** Článek ke zprávě. Poprvé ho napíše AI (může trvat desítky sekund), pak se čte z DB. */
+    public function newsArticle(Request $request, array $params = []): void
+    {
+        $userId = (int) $this->requireUser($request)['id'];
+        CareerJson::run(static function () use ($userId, $params): array {
+            $engine = CareerEngine::make();
+            $career = $engine->careerRow($userId, (string) ($params['id'] ?? ''));
+
+            return ['article' => (new NewsArticleWriter(career_db()))->article($career, (int) ($params['newsId'] ?? 0))];
+        });
     }
 
     /** @param array<string, string> $params */
