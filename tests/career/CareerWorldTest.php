@@ -398,6 +398,19 @@ test('formáty: skupiny po koších, kruhový rozpis večerů, osmifinále ze sk
     }
     same(28, count($met));
     same([1], array_values(array_unique($met)));
+    // Druhá polovina (večery 9–15) znovu každý s každým, večery 8 a 16 podle tabulky
+    $met = [];
+    for ($n = 9; $n <= 15; $n++) {
+        foreach ($S::nightPairs(range(1, 8), $n) as [$a, $b]) {
+            $met[min($a, $b) . '-' . max($a, $b)] = ($met[min($a, $b) . '-' . max($a, $b)] ?? 0) + 1;
+        }
+    }
+    same(28, count($met));
+    same([1], array_values(array_unique($met)));
+    same([false, true, false, true], [$S::isStandingsNight(7, 16), $S::isStandingsNight(8, 16), $S::isStandingsNight(9, 16), $S::isStandingsNight(16, 16)]);
+    $table = [15, 14, 13, 12, 11, 10, 9, 8];
+    same([[15, 8], [12, 11], [14, 9], [13, 10]], $S::nightPairs(range(1, 8), 8, 16, $table));
+    same([[15, 8], [12, 11], [14, 9], [13, 10]], $S::nightPairs(range(1, 8), 16, 16, $table));
     $ko = $S::knockoutFromGroups([[1, 2], [3, 4], [5, 6], [7, 8]]);
     same([[1, 4], [5, 8], [3, 2], [7, 6]], $ko);
     same('groups', $S::structureFor(['winner' => 1, 'group_third' => 1]));
@@ -484,6 +497,27 @@ test('Premier League: večery, tabulka, play-off, výplaty za místa a bonusy za
     $table = $te->leagueTable($tid);
     same(8, count($table));
     same(16 * 12, array_sum(array_column($table, 'points')));
+    // Večery 8 a 16 se párují podle tabulky po předchozích večerech (1.–8., 4.–5., 2.–7., 3.–6.)
+    $nightMatches = $db->fetchAll('SELECT m.*, r.result_key, r.stage_no FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id WHERE m.career_tournament_id = ? AND r.stage = \'night\' ORDER BY r.stage_no, m.slot', [$tid]);
+    $seeds = App\Career\Engine\TournamentStages::leagueSeeds(array_values(array_filter($nightMatches, static fn (array $m): bool => (int) $m['stage_no'] === 1 && $m['result_key'] === 'night_qf')));
+    foreach ([8, 16] as $night) {
+        $played = array_values(array_filter($nightMatches, static fn (array $m): bool => (int) $m['stage_no'] < $night));
+        $points = [];
+        foreach ($played as $m) {
+            $w = (int) $m['winner_id'];
+            $l = $w === (int) $m['player1_id'] ? (int) $m['player2_id'] : (int) $m['player1_id'];
+            if ($m['result_key'] === 'night_final') {
+                $points[$w] = ($points[$w] ?? 0) + 5;
+                $points[$l] = ($points[$l] ?? 0) + 3;
+            } elseif ($m['result_key'] === 'night_sf') {
+                $points[$l] = ($points[$l] ?? 0) + 2;
+            }
+        }
+        $order = array_column(App\Career\Engine\TournamentStages::table($seeds, $points, $played), 'player_id');
+        $qf = array_map(static fn (array $m): array => [(int) $m['player1_id'], (int) $m['player2_id']],
+            array_values(array_filter($nightMatches, static fn (array $m): bool => (int) $m['stage_no'] === $night && $m['result_key'] === 'night_qf')));
+        same([[$order[0], $order[7]], [$order[3], $order[4]], [$order[1], $order[6]], [$order[2], $order[5]]], $qf, 'večer ' . $night . ' podle tabulky');
+    }
     $results = $te->results($tid);
     same(['fifth', 'sixth', 'seventh', 'eighth'], array_map(static fn (array $r): string => $results[$r['player_id']], array_slice($table, 4)));
     // Play-off hraje top 4 z tabulky

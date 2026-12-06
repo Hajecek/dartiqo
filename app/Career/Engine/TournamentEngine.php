@@ -291,7 +291,9 @@ final class TournamentEngine
             return 'resolved';
         }
         if ($nextStage === 'night' && (int) $next['stage_no'] !== (int) $round['stage_no']) {
-            foreach (TournamentStages::nightPairs($this->leagueSeeds($tid), (int) $next['stage_no']) as $slot => [$a, $b]) {
+            $nights = (int) $this->db->fetch('SELECT MAX(stage_no) AS n FROM career_tournament_rounds WHERE career_tournament_id = ? AND stage = \'night\'', [$tid])['n'];
+            $standings = TournamentStages::isStandingsNight((int) $next['stage_no'], $nights) ? array_column($this->leagueTable($tid), 'player_id') : [];
+            foreach (TournamentStages::nightPairs($this->leagueSeeds($tid), (int) $next['stage_no'], $nights, $standings) as $slot => [$a, $b]) {
                 $this->createMatch($careerId, $tid, (int) $next['id'], (int) $next['round_no'], $slot, $a, $b, $user, (string) $next['scheduled_date']);
             }
 
