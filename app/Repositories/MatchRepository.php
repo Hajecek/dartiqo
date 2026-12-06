@@ -438,15 +438,16 @@ final class MatchRepository
      *
      * @return array{completed:int,abandoned:int,percent:?float}
      */
-    public function completion(int $userId): array
+    public function completion(int $userId, bool $onlineOnly = false): array
     {
+        $online = $onlineOnly ? ' AND kind = \'online\'' : '';
         $row = $this->db->fetch(
             'SELECT
                 SUM(status IN (\'finished\', \'deleted\')) AS completed,
                 SUM(status = \'abandoned\') AS abandoned
              FROM matches
              WHERE user_id = :user
-               AND JSON_EXTRACT(log, \'$.version\') IS NOT NULL',
+               AND JSON_EXTRACT(log, \'$.version\') IS NOT NULL' . $online,
             ['user' => $userId]
         );
         $completed = (int) ($row['completed'] ?? 0);
@@ -466,8 +467,9 @@ final class MatchRepository
      * @param list<int> $userIds
      * @return array<int, array{completed:int,abandoned:int,percent:?float}>
      */
-    public function completions(array $userIds): array
+    public function completions(array $userIds, bool $onlineOnly = false): array
     {
+        $online = $onlineOnly ? " AND kind = 'online'" : '';
         $userIds = array_values(array_unique(array_filter(
             $userIds,
             static fn (int $id): bool => $id > 0
@@ -487,7 +489,7 @@ final class MatchRepository
                 SUM(status = 'abandoned') AS abandoned
              FROM matches
              WHERE user_id IN ({$placeholders})
-               AND JSON_EXTRACT(log, '$.version') IS NOT NULL
+               AND JSON_EXTRACT(log, '$.version') IS NOT NULL{$online}
              GROUP BY user_id",
             $userIds
         );
