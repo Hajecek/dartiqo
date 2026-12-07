@@ -11,8 +11,11 @@ use App\Core\Database;
 /**
  * Sezóna herního světa: kalendář turnajů a časová osa událostí uživatele.
  *
- * Když pro sezónu existují referenční edice PDC, zkopírují se (is_simulated = 0). Jinak vznikne
- * strukturální kalendář profesionálního okruhu označený jako simulovaný a bez prize money (ADR-6).
+ * Když pro sezónu existují referenční edice PDC, zkopírují se (is_simulated = 0). Sezóny bez vlastních
+ * dat opakují poslední známý kalendář PDC: stejné turnaje, stejná prize money, termíny posunuté o roky
+ * na stejný den v týdnu (datum označené jako odhadnuté). Každý turnaj se tak hraje každý rok a hráči
+ * v něm obhajují prize money jako ve skutečnosti. Bez jakýchkoli referenčních dat vznikne strukturální
+ * kalendář označený jako simulovaný (ADR-6).
  */
 final class SeasonEngine
 {
@@ -38,10 +41,21 @@ final class SeasonEngine
     {
         $careerId = (int) $career['id'];
         $editions = $this->referenceEditions($season);
+        $source = 'pdc_reference';
+        if ($editions === []) {
+            $editions = $this->repeatedEditions($season);
+            $source = 'pdc_repeated';
+        }
         $simulated = $editions === [];
         $tournaments = $simulated
             ? $this->generatedCalendar($season, (int) $career['simulation_seed'])
-            : $this->placeEditions(array_map(fn (array $e): array => $this->fromEdition($e), $editions), $season);
+            : $this->placeEditions(array_map(function (array $e): array {
+                $t = $this->fromEdition($e);
+                $t['date_simulated'] = $t['date_simulated'] || !empty($e['repeated']);
+
+                return $t;
+            }, $editions), $season);
+        $source = $simulated ? 'generated' : $source;
         usort($tournaments, static fn (array $a, array $b): int => [$a['start_date'], $a['name']] <=> [$b['start_date'], $b['name']]);
         $seasonEnd = sprintf('%04d-12-31', $season);
         foreach ($tournaments as $t) {
@@ -54,8 +68,8 @@ final class SeasonEngine
             'status' => 'active',
             'start_date' => $fromDate,
             'end_date' => $seasonEnd,
-            'is_simulated' => $simulated ? 1 : 0,
-            'calendar_source' => $simulated ? 'generated' : 'pdc_reference',
+            'is_simulated' => $simulated || $source === 'pdc_repeated' ? 1 : 0,
+            'calendar_source' => $source,
         ]);
 
         $events = 0;
@@ -108,7 +122,7 @@ final class SeasonEngine
         }
         $this->event($careerId, $seasonEnd, 900, 'season_end', null, 'Konec sezóny ' . $season, 'season_end:' . $season, [], true);
 
-        return ['season' => $season, 'is_simulated' => $simulated, 'source' => $simulated ? 'generated' : 'pdc_reference', 'tournaments' => count($tournaments), 'events' => $events + 1, 'season_end' => $seasonEnd];
+        return ['season' => $season, 'is_simulated' => $simulated, 'source' => $source, 'tournaments' => count($tournaments), 'events' => $events + 1, 'season_end' => $seasonEnd];
     }
 
     /**
@@ -172,6 +186,44 @@ final class SeasonEngine
         }
 
         return $rows;
+    }
+
+    /**
+     * Kalendář sezóny bez vlastních dat: edice poslední dřívější sezóny s daty, posunuté o celé roky
+     * na stejný den v týdnu. Edice zůstává stejná (pdc_edition_id), takže jde o tentýž turnaj jako
+     * v předchozích letech, včetně formátu a prize money.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function repeatedEditions(int $season): array
+    {
+        $base = $this->db->fetch('SELECT MAX(season) AS s FROM pdc_tournament_editions WHERE season < ?', [$season])['s'] ?? null;
+        if ($base === null) {
+            return [];
+        }
+        $years = $season - (int) $base;
+        $out = [];
+        foreach ($this->referenceEditions((int) $base) as $e) {
+            if ($e['start_date'] !== null) {
+                $start = self::sameWeekdayLater((string) $e['start_date'], $years);
+                $e['end_date'] = GameDate::addDays($start, GameDate::diffDays((string) $e['start_date'], (string) $e['end_date']));
+                $e['start_date'] = $start;
+            }
+            $e['repeated'] = true;
+            $out[] = $e;
+        }
+
+        return $out;
+    }
+
+    /** Datum o $years let později ve stejný den v týdnu (nejbližší, nejvýš ±3 dny). */
+    public static function sameWeekdayLater(string $date, int $years): string
+    {
+        $original = GameDate::of($date);
+        $later = $original->modify('+' . $years . ' years');
+        $shift = ((int) $original->format('N') - (int) $later->format('N') + 7) % 7;
+
+        return $later->modify(($shift > 3 ? $shift - 7 : $shift) . ' days')->format('Y-m-d');
     }
 
     /**

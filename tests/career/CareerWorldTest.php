@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Career\CareerEngine;
 use App\Career\Engine\DartAI;
 use App\Career\Engine\MatchSimulator;
+use App\Career\Engine\SeasonEngine;
 use App\Career\Support\DeterministicRandom;
 use App\Career\Support\GameDate;
 
@@ -741,4 +742,51 @@ test('žebříčky: prize money se obhajuje u stejného turnaje o 2 roky (ProTou
     $before = $amount('2028-05-05');
     same(50000.0, $before - $amount('2028-05-06'), 'den před turnajem peníze ještě platí, v den startu se odečtou');
     same([$pid => 50000.0], array_intersect_key($r->defending($cid, $open28), [$pid => true]), 'hráč u turnaje obhajuje částku z ročníku 2026');
+});
+
+test('kalendář: sezóna bez vlastních dat opakuje turnaje PDC z minula, takže se prize money obhajuje každý rok', function (): void {
+    $db = career_db();
+    $base = (int) ($db->fetch('SELECT MAX(season) AS s FROM pdc_tournament_editions')['s'] ?? 0);
+    ok($base > 0, 'testovací data mají referenční sezónu');
+    same('2028-05-04', SeasonEngine::sameWeekdayLater('2026-05-07', 2), 'čtvrtek zůstane čtvrtkem');
+    same('2027-12-10', SeasonEngine::sameWeekdayLater('2026-12-11', 1));
+
+    $c = newCareer(USER_W, ['start_level' => 'tour_card']);
+    $cid = (int) row($c['id'])['id'];
+    $career = $db->fetch('SELECT * FROM career_saves WHERE id = ?', [$cid]);
+    $player = $db->fetch('SELECT * FROM career_players WHERE career_id = ? AND is_user = 1', [$cid]);
+    $season = $base + 2;
+    $seasons = new SeasonEngine($db);
+    if ($db->fetch('SELECT 1 AS x FROM career_seasons WHERE career_id = ? AND season = ?', [$cid, $base]) === null) {
+        same('pdc_reference', $seasons->openSeason($career, $base, $player, sprintf('%04d-01-01', $base))['source']);
+    }
+    $opened = $seasons->openSeason($career, $season, $player, sprintf('%04d-01-01', $season));
+    same('pdc_repeated', $opened['source']);
+    $now = $db->fetchAll('SELECT pdc_edition_id, name, start_date, prize_money, is_simulated, date_simulated FROM career_tournaments WHERE career_id = ? AND season = ?', [$cid, $season]);
+    $then = array_column($db->fetchAll('SELECT pdc_edition_id, name, start_date FROM career_tournaments WHERE career_id = ? AND season = ?', [$cid, $base]), null, 'pdc_edition_id');
+    ok(count($now) > 0);
+    $matched = 0;
+    foreach ($now as $t) {
+        ok($t['pdc_edition_id'] !== null, 'každý turnaj je tentýž turnaj PDC: ' . $t['name']);
+        same(0, (int) $t['is_simulated']);
+        same(1, (int) $t['date_simulated'], 'termín je odhad');
+        $old = $then[$t['pdc_edition_id']] ?? null;
+        if ($old !== null) {
+            same($old['name'], $t['name']);
+            same(GameDate::of($old['start_date'])->format('N'), GameDate::of($t['start_date'])->format('N'), 'stejný den v týdnu: ' . $t['name']);
+            $matched++;
+        }
+    }
+    same(count($then), $matched, 'všechny turnaje referenční sezóny se opakují');
+    ok($matched > 0);
+
+    // Výhra v základní sezóně se obhajuje u téhož turnaje o dva roky později
+    $r = engine()->world->rankings;
+    $old = $db->fetch('SELECT id, start_date, end_date FROM career_tournaments WHERE career_id = ? AND season = ? AND pdc_edition_id IS NOT NULL ORDER BY start_date LIMIT 1', [$cid, $base]);
+    $pid = (int) $db->fetch('SELECT id FROM career_players WHERE career_id = ? AND is_user = 0 ORDER BY id LIMIT 1', [$cid])['id'];
+    $r->credit($cid, $pid, (int) $old['id'], 'pdc_order_of_merit', 'W', 15000, $old['end_date'], $r->expiresOn('pdc_order_of_merit', $old['end_date'], $base), 'rep:' . $old['id']);
+    $r->alignToCorrespondingEvents($cid);
+    $same = $db->fetch('SELECT t.id, t.start_date FROM career_tournaments t JOIN career_tournaments o ON o.pdc_edition_id = t.pdc_edition_id WHERE o.id = ? AND t.season = ?', [(int) $old['id'], $season]);
+    same($same['start_date'], $db->fetch('SELECT expires_on FROM career_ranking_transactions WHERE tx_key = ?', ['rep:' . $old['id']])['expires_on']);
+    same(15000.0, $r->defending($cid, (int) $same['id'])[$pid] ?? null);
 });
