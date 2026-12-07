@@ -91,5 +91,11 @@ check('legend -> master I', $r['standing']['tier'] === 5 && $r['standing']['divi
 check('steps', L::step(0, 3) === 0 && L::step(0, 1) === 2 && L::step(1, 3) === 3 && L::step(6, 1) === 20);
 check('catalog has 7 leagues', count(L::catalog()) === 7 && L::catalog()[6]['promoteAt'] === null && L::catalog()[0]['divisions'] === 3);
 
+// Odchod soupeře: výhra se počítá až po prvním dohraném legu.
+check('forfeit before first leg is void', !L::forfeitCounts(['leg' => 1, 'set' => 1]) && !L::forfeitCounts([]));
+check('forfeit after first leg counts', L::forfeitCounts(['leg' => 2, 'set' => 1]) && L::forfeitCounts(['leg' => 1, 'set' => 2]));
+$v = L::void($s);
+check('void keeps standing', $v['standing'] === $s && $v['delta'] === 0 && $v['event'] === 'void');
+
 echo "{$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

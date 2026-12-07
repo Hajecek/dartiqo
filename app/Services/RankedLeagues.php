@@ -147,6 +147,28 @@ final class RankedLeagues
     }
 
     /**
+     * Započítá se výhra, když soupeř odešel? Jen když už skončil aspoň první leg.
+     * Odchod hned po startu by jinak šel zneužít k nahrávání bodů z druhého účtu.
+     *
+     * @param array<string, mixed> $state stav online zápasu
+     */
+    public static function forfeitCounts(array $state): bool
+    {
+        return (int) ($state['leg'] ?? 1) > 1 || (int) ($state['set'] ?? 1) > 1;
+    }
+
+    /**
+     * Nezapočítaná výhra: pořadí se nemění, v historii zůstane záznam s událostí `void`.
+     *
+     * @param array<string, int> $standing
+     * @return array{standing: array<string, int>, delta:int, event:string}
+     */
+    public static function void(array $standing): array
+    {
+        return ['standing' => $standing, 'delta' => 0, 'event' => 'void'];
+    }
+
+    /**
      * Započítá jeden zápas. Vrací nové pořadí a co se stalo.
      * `promoted` a `relegated` platí pro úroveň i ligu, změnu ligy pozná klient z `tier`.
      *

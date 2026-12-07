@@ -9,6 +9,7 @@ use App\Services\MatchStats;
 use App\Services\OnlineMatchException;
 use App\Services\OnlineX01;
 use App\Services\PushService;
+use App\Services\RankedLeagues;
 use InvalidArgumentException;
 use PDOException;
 use RuntimeException;
@@ -460,7 +461,7 @@ final class OnlineMatchRepository
      * @param array<string, mixed> $state
      * @return array<string, mixed>
      */
-    private function rate(Database $db, array $match, array $state, int $winnerSlot): array
+    private function rate(Database $db, array $match, array $state, int $winnerSlot, bool $voidWin = false): array
     {
         if (!$this->isRanked($match) || isset($state['rating'])) {
             return $state;
@@ -486,14 +487,15 @@ final class OnlineMatchRepository
             $theirs = $ratings[$ids[1 - $slot]];
             $expected = 1 / (1 + 10 ** (($theirs - $mine) / 400));
             $won = $slot === $winnerSlot;
-            $delta = (int) round(32 * (($won ? 1 : 0) - $expected));
+            // Nezapočítaná výhra nepřidá ani Elo. Kdo odešel, o něj přijde normálně.
+            $delta = $won && $voidWin ? 0 : (int) round(32 * (($won ? 1 : 0) - $expected));
             $after = max(100, min(4000, $mine + $delta));
             $change[$slot] = ['before' => $mine, 'after' => $after, 'delta' => $after - $mine];
             $db->query('UPDATE users SET rating = :rating WHERE id = :user', ['rating' => $after, 'user' => $id]);
         }
         $state['rating'] = $change;
         // Ligy a body rankedu. Elo zůstává pro párování, hráč vidí hlavně ligu.
-        $state['league'] = (new RankedRepository($db))->settle($db, (int) $match['id'], $ids, $winnerSlot);
+        $state['league'] = (new RankedRepository($db))->settle($db, (int) $match['id'], $ids, $winnerSlot, $voidWin);
 
         return $state;
     }
@@ -751,8 +753,10 @@ final class OnlineMatchRepository
             }
             $wasLive = $match['status'] === 'live';
             $forfeit = $wasLive && $this->isRanked($match) && !$this->stale($match);
+            // Odchod před koncem prvního legu: kdo odešel, body ztratí, soupeř je nedostane.
+            $voidWin = $forfeit && !RankedLeagues::forfeitCounts($state);
             if ($forfeit) {
-                $state = $this->rate($db, $match, $state, 1 - (int) $member['slot']);
+                $state = $this->rate($db, $match, $state, 1 - (int) $member['slot'], $voidWin);
                 // Ranked vzdání má vítěze: klient podle něj ukáže výhru s body.
                 $state['winner'] = 1 - (int) $member['slot'];
             }
@@ -773,6 +777,7 @@ final class OnlineMatchRepository
                         'userId' => (int) $player['user_id'],
                         'title' => 'Online zápas',
                         'body' => match (true) {
+                            $voidWin => 'Soupeř zápas opustil hned na začátku. Zápas se nezapočítal.',
                             $forfeit => 'Soupeř zápas opustil. Výhra se ti započítala do ratingu.',
                             $match['status'] === 'live' => 'Soupeř zápas opustil.',
                             default => 'Hostitel lobby zrušil.',

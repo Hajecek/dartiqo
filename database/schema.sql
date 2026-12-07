@@ -229,7 +229,7 @@ CREATE TABLE IF NOT EXISTS ranked_history (
     tier_after TINYINT UNSIGNED NOT NULL,
     division_after TINYINT UNSIGNED NOT NULL DEFAULT 3,
     points_after SMALLINT UNSIGNED NOT NULL,
-    event ENUM('promoted', 'relegated', 'shielded') NULL,
+    event ENUM('promoted', 'relegated', 'shielded', 'void') NULL,
     created_at DATETIME NOT NULL,
 
     PRIMARY KEY (id),

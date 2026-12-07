@@ -91,9 +91,10 @@ final class RankedRepository
      * Započítá dohraný ranked zápas oběma hráčům. Volá se uvnitř transakce zápasu.
      *
      * @param array<int, int> $userIds slot => user id
+     * @param bool $voidWin Výhra se nezapočítá (soupeř odešel moc brzo). Poražený body ztratí i tak.
      * @return array<int, array<string, mixed>> slot => změna pro klienta
      */
-    public function settle(Database $db, int $matchId, array $userIds, int $winnerSlot): array
+    public function settle(Database $db, int $matchId, array $userIds, int $winnerSlot, bool $voidWin = false): array
     {
         $sorted = array_values($userIds);
         sort($sorted);
@@ -106,7 +107,9 @@ final class RankedRepository
             $opponent = $userIds[1 - $slot] ?? 0;
             $won = $slot === $winnerSlot;
             $old = $before[$id];
-            $result = RankedLeagues::apply($old, $won, (int) ($before[$opponent]['tier'] ?? 0));
+            $result = $won && $voidWin
+                ? RankedLeagues::void($old)
+                : RankedLeagues::apply($old, $won, (int) ($before[$opponent]['tier'] ?? 0));
             $new = $result['standing'];
             $db->query(
                 'INSERT INTO ranked_standings
