@@ -29,6 +29,7 @@ $levels = [
     'challenge' => ['Challenge / Development', '#34d399'],
     'protour' => ['ProTour', '#faff00'],
     'european' => ['European Tour', '#a78bfa'],
+    'world_series' => ['World Series', '#2dd4bf'],
     'major' => ['Major', '#fb923c'],
 ];
 $levelOf = static fn (string $tier): string => match ($tier) {
