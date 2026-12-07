@@ -708,7 +708,7 @@ test('žebříčky: prize money se obhajuje u stejného turnaje o 2 roky (ProTou
 
     // Stejný turnaj se hraje každý rok, v roce 2028 o pár dní dřív než k výročí
     $open26 = $add('Defence Open 2026', 2026, '2026-05-10');
-    $add('Defence Open 2027', 2027, '2027-05-08', 'scheduled');
+    $open27 = $add('Defence Open 2027', 2027, '2027-05-08', 'scheduled');
     $open28 = $add('Defence Open 2028', 2028, '2028-05-06', 'scheduled');
     $credit($open26, 'open', 50000, '2026-05-11');
     // Turnaj, který z kalendáře vypadl, a turnaj, který se o půl roku přesunul
@@ -751,8 +751,15 @@ test('žebříčky: prize money se obhajuje u stejného turnaje o 2 roky (ProTou
     same([$open28 => ['amount' => 20000.0, 'result' => 'runner_up', 'season' => 2026, 'tournament_id' => $open26]], $r->defendingFor($cid, $uid), 'turnaj mimo kalendář se neobhajuje');
     same(20000.0, engine()->queries->tournament(USER_W, $c['id'], $open28)['tournament']['defending']['amount']);
     same(null, engine()->queries->tournament(USER_W, $c['id'], $open26)['tournament']['defending']);
+    // ProTour Order of Merit: obhajoba o rok později
+    $r->credit($cid, $uid, $open26, 'protour_order_of_merit', 'runner_up', 20000, '2026-05-11', '2027-05-11', 'def:user-pt');
+    $r->alignToCorrespondingEvents($cid);
+    $t27 = engine()->queries->tournament(USER_W, $c['id'], $open27)['tournament'];
+    same(20000.0, $t27['defending_protour']['amount']);
+    same(null, $t27['defending'], 'v OoM se ročník 2026 obhajuje až v roce 2028');
+    same(null, engine()->queries->tournament(USER_W, $c['id'], $open28)['tournament']['defending_protour']);
     $cal = engine()->calendar(USER_W, $c['id']);
-    ok($cal !== [] && array_key_exists('defending', $cal[0]), 'kalendář posílá obhajobu');
+    ok($cal !== [] && array_key_exists('defending', $cal[0]) && array_key_exists('defending_protour', $cal[0]), 'kalendář posílá obhajobu');
 });
 
 test('kalendář: sezóna bez vlastních dat opakuje turnaje PDC z minula, takže se prize money obhajuje každý rok', function (): void {

@@ -8,6 +8,7 @@ use App\Controllers\Api\DeviceController;
 use App\Controllers\Api\MatchController;
 use App\Controllers\Api\LiveMatchController;
 use App\Controllers\Api\OnlineMatchController;
+use App\Controllers\Api\RankedController;
 use App\Controllers\Api\FriendController;
 use App\Controllers\Api\PeopleController;
 use App\Controllers\Web\AuthController;
@@ -113,6 +114,9 @@ $router->post('/api/v1/online-matches/{id}/start', [OnlineMatchController::class
 $router->post('/api/v1/online-matches/{id}/darts', [OnlineMatchController::class, 'dart']);
 $router->post('/api/v1/online-matches/{id}/abandon', [OnlineMatchController::class, 'abandon']);
 $router->get('/api/v1/online-invites', [OnlineMatchController::class, 'invites']);
+$router->get('/api/v1/ranked', [RankedController::class, 'overview']);
+$router->get('/api/v1/ranked/leaderboard', [RankedController::class, 'leaderboard']);
+$router->post('/api/v1/ranked/queue', [RankedController::class, 'queue']);
 $router->post('/api/v1/online-matches/{id}/invites', [OnlineMatchController::class, 'invite']);
 $router->post('/api/v1/online-invites/{id}/accept', [OnlineMatchController::class, 'acceptInvite']);
 $router->post('/api/v1/online-invites/{id}/decline', [OnlineMatchController::class, 'declineInvite']);
