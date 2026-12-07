@@ -100,6 +100,7 @@ final class PageController
             'insights' => $this->insights(),
             'incomingFriends' => $this->incomingFriendCount(),
             'progress' => $user === null ? PlayerXp::progress(0) : (new PlayerXp(db()))->snapshot((int) $user['id']),
+            'ranked' => $user === null ? null : $this->rankedOverview((int) $user['id']),
         ]);
     }
 
