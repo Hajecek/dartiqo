@@ -29,29 +29,29 @@ $activeFor = static function (string $id) use ($path): bool {
 <style>
 /* Boční menu jako úzká kapsle se samotnými ikonami; popisek vyjede po najetí myší. */
 @media (min-width:1024px){
-html .app-shell,html[data-rail=closed] .app-shell{--rail:4.5rem;--rail-inset:1.25rem}
+html .app-shell,html[data-rail=closed] .app-shell{--rail:3.6rem;--rail-inset:.75rem}
 #app-main>main.dq{max-width:100%}
 }
-.dock{position:fixed;z-index:40;left:var(--rail-inset,1.25rem);top:50%;transform:translateY(-50%);width:4.5rem;flex-direction:column;align-items:center;gap:6px;padding:10px 0 12px;border-radius:999px;background:linear-gradient(180deg,#25282c 0%,#1c1e20 55%,#201f1a 100%);border:1px solid rgb(255 255 255 / .13);box-shadow:0 24px 60px -20px rgb(0 0 0 / .7),inset 0 1px 0 rgb(255 255 255 / .05)}
+.dock{position:fixed;z-index:40;left:var(--rail-inset,.75rem);top:50%;transform:translateY(-50%);width:3.6rem;flex-direction:column;align-items:center;gap:4px;padding:8px 0 10px;border-radius:999px;background:linear-gradient(180deg,#25282c 0%,#1c1e20 55%,#201f1a 100%);border:1px solid rgb(255 255 255 / .13);box-shadow:0 24px 60px -20px rgb(0 0 0 / .7),inset 0 1px 0 rgb(255 255 255 / .05)}
 [data-theme=light] .dock{background:linear-gradient(180deg,#fff,#f4f4f5);border-color:#00000014;box-shadow:0 20px 50px -24px rgb(0 0 0 / .35)}
-.dock-scroll{display:flex;flex-direction:column;align-items:center;gap:6px}
-@media (max-height:760px){.dock,.dock-scroll{gap:2px}.dock-item{width:2.6rem;height:2.6rem}.dock-logo{width:3rem;height:3rem;margin-bottom:4px}}
-.dock-logo{display:grid;place-items:center;width:3.4rem;height:3.4rem;flex:none;border-radius:999px;background:rgb(0 0 0 / .28);box-shadow:inset 0 1px 2px rgb(0 0 0 / .4);margin-bottom:8px;transition:transform .2s}
+.dock-scroll{display:flex;flex-direction:column;align-items:center;gap:4px}
+@media (max-height:700px){.dock,.dock-scroll{gap:1px}.dock-item{width:2.3rem;height:2.3rem}.dock-logo{width:2.5rem;height:2.5rem;margin-bottom:2px}}
+.dock-logo{display:grid;place-items:center;width:2.85rem;height:2.85rem;flex:none;border-radius:999px;background:rgb(0 0 0 / .28);box-shadow:inset 0 1px 2px rgb(0 0 0 / .4);margin-bottom:6px;transition:transform .2s}
 [data-theme=light] .dock-logo{background:#0000000a}
 .dock-logo:hover{transform:scale(1.05)}
-.dock-logo img{width:30px;height:30px;border-radius:9px}
-.dock-item{position:relative;display:grid;place-items:center;width:3rem;height:3rem;flex:none;border-radius:999px;color:rgb(255 255 255 / .9);background:none;border:0;transition:background .18s,color .18s,transform .18s}
+.dock-logo img{width:25px;height:25px;border-radius:8px}
+.dock-item{position:relative;display:grid;place-items:center;width:2.6rem;height:2.6rem;flex:none;border-radius:999px;color:rgb(255 255 255 / .9);background:none;border:0;transition:background .18s,color .18s,transform .18s}
 [data-theme=light] .dock-item{color:#27272a}
-.dock-item svg{width:22px;height:22px}
+.dock-item svg{width:19px;height:19px}
 .dock-item:hover{background:rgb(255 255 255 / .07)}
 [data-theme=light] .dock-item:hover{background:#0000000a}
 .dock-item:active{transform:scale(.92)}
 .dock-item.active{background:#faff00;color:#000;box-shadow:0 8px 24px -8px #faff00aa}
-.dock-item .dock-tip{position:absolute;left:calc(100% + 14px);top:50%;transform:translate(-6px,-50%);padding:6px 11px;border-radius:999px;background:#fafafa;color:#09090b;font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .15s,transform .15s;box-shadow:0 8px 20px rgb(0 0 0 / .35)}
+.dock-item .dock-tip{position:absolute;left:calc(100% + 18px);top:50%;transform:translate(-6px,-50%);padding:6px 11px;border-radius:999px;background:#fafafa;color:#09090b;font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .15s,transform .15s;box-shadow:0 8px 20px rgb(0 0 0 / .35)}
 .dock-item:hover .dock-tip,.dock-item:focus-visible .dock-tip{opacity:1;transform:translate(0,-50%)}
-.dock-sep{width:2.6rem;height:1px;flex:none;margin:6px 0;background:rgb(255 255 255 / .14)}
+.dock-sep{width:2.1rem;height:1px;flex:none;margin:6px 0;background:rgb(255 255 255 / .14)}
 [data-theme=light] .dock-sep{background:#00000014}
-.dock-avatar{display:grid;place-items:center;width:2.25rem;height:2.25rem;overflow:hidden;border-radius:999px;background:#faff00;color:#000;font-size:12px;font-weight:700}
+.dock-avatar{display:grid;place-items:center;width:1.9rem;height:1.9rem;overflow:hidden;border-radius:999px;background:#faff00;color:#000;font-size:12px;font-weight:700}
 .dock-avatar img{width:100%;height:100%;object-fit:cover}
 .dock-item.logout{color:#fb7185}
 </style>

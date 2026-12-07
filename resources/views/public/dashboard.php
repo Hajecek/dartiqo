@@ -153,7 +153,7 @@ $formWins = count(array_filter($form, static fn (string $r): bool => $r === 'win
 .s12{grid-column:1/-1}
 @media (min-width:768px){.s3{grid-column:span 6}.s4,.s5,.s7,.s8{grid-column:1/-1}}
 @media (min-width:1200px){.s3{grid-column:span 3}.s4{grid-column:span 4}.s5{grid-column:span 5}.s7{grid-column:span 7}.s8{grid-column:span 8}}
-.dq-card{position:relative;overflow:hidden;min-width:0;border-radius:26px;padding:22px;background:linear-gradient(180deg,#1b1b1b,#121212);border:1px solid var(--dq-line);color:inherit}
+.dq-card{position:relative;overflow:hidden;min-width:0;border-radius:26px;padding:22px;background:#161616;border:1px solid var(--dq-line);color:inherit}
 [data-theme=light] .dq-card{background:#fff}
 a.dq-card,button.dq-card{text-align:left;transition:transform .2s,border-color .2s}
 a.dq-card:hover,button.dq-card:hover{transform:translateY(-2px);border-color:rgb(250 255 0 / .25)}

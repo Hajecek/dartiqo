@@ -6,7 +6,7 @@
  */
 ?>
 <style>
-@media (min-width:1024px){#app-main{padding:20px 20px 32px 0!important}}
+@media (min-width:1024px){#app-main{padding:14px 14px 32px 0!important}}
 #app-main>main{max-width:100%!important;margin-inline:0!important}
 
 /* Hlavička stránky: žlutá karta s tečkami a zářemi, černé písmo. */
@@ -35,9 +35,28 @@
 #app-main>main>header:first-of-type img{box-shadow:0 0 0 3px rgb(0 0 0 / .12)}
 @media (max-width:640px){#app-main>main>header:first-of-type{min-height:0;padding:18px;border-radius:26px}}
 
-/* Panely a dlaždice jako karty z Přehledu. */
-#app-main .panel{border-radius:26px}
-html:not([data-theme=light]) #app-main .panel{background:linear-gradient(180deg,#1b1b1b,#121212);border-color:rgb(255 255 255 / .07)}
+/* Panely a dlaždice jako karty v iOS aplikaci: plná tmavá plocha, jemný okraj. */
+#app-main .panel{border-radius:24px}
+html:not([data-theme=light]) #app-main .panel{background-color:#161616;border-color:rgb(255 255 255 / .06)}
+html:not([data-theme=light]) #app-main .tile{background:rgb(255 255 255 / .06);box-shadow:none}
+#app-main .meter{border-radius:99px}
+
+/* Stavebnice z iOS: nadpis sekce, dlaždice s číslem, široké písmo. */
+.ios-x{font-weight:900;font-stretch:125%;font-variation-settings:"wdth" 125;letter-spacing:-.03em}
+.ios-sec{display:flex;align-items:center;gap:8px;padding:0 5px;font-size:13px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:rgb(255 255 255 / .42)}
+[data-theme=light] .ios-sec{color:#71717a}
+.ios-sec svg{width:14px;height:14px;color:#faff00;flex:none}
+[data-theme=light] .ios-sec svg{color:#a16207}
+.ios-sec>span{flex:1;min-width:0}
+.ios-sec em{font-style:normal;letter-spacing:0;text-transform:none;font-size:13px;color:var(--color-zinc-400)}
+.ios-sec em b{color:var(--color-zinc-100)}
+.ios-cell{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border-radius:14px;background:rgb(255 255 255 / .06)}
+[data-theme=light] .ios-cell{background:#0000000a}
+.ios-cell>span:last-child{display:flex;flex-direction:column;min-width:0}
+.ios-cell strong{font-size:20px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ios-cell small{font-size:12px;color:var(--color-zinc-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ios-cell-ico{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:8px}
+.ios-cell-ico svg{width:15px;height:15px}
 html:not([data-theme=light]) #app-main a.panel:hover,html:not([data-theme=light]) #app-main .panel-link:hover{border-color:rgb(250 255 0 / .25)}
 #app-main .eyebrow{font-weight:600;letter-spacing:.1em;font-size:12px}
 #app-main h2{font-weight:900;font-stretch:125%;font-variation-settings:"wdth" 125;letter-spacing:-.02em}
