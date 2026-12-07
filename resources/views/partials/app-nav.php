@@ -30,12 +30,12 @@ $activeFor = static function (string $id) use ($path): bool {
 /* Boční lišta přes celou výšku: vlevo nahoře logo, pod ním sekce, dole účet.
    Nahoře žádné menu. Popisek ikony vyjede po najetí myší. */
 @media (min-width:1024px){
-html .app-shell,html[data-rail=closed] .app-shell{--rail:4.75rem;--rail-inset:0rem}
+html .app-shell,html[data-rail=closed] .app-shell{--rail:4.75rem;--rail-inset:14px}
 #app-main>main.dq{max-width:100%}
-#app-main{padding-left:14px!important;padding-top:14px!important}
+#app-main{padding-left:0!important;padding-top:14px!important}
 }
-.side{position:fixed;z-index:40;inset:0 auto 0 0;width:4.75rem;flex-direction:column;align-items:center;gap:4px;padding:14px 0 14px;background:linear-gradient(180deg,#1d1f22 0%,#161718 100%);border-right:1px solid rgb(255 255 255 / .08)}
-[data-theme=light] .side{background:#fff;border-color:#00000012}
+.side{position:fixed;z-index:40;top:14px;bottom:14px;left:14px;width:4.75rem;flex-direction:column;align-items:center;gap:4px;padding:12px 0;border-radius:28px;background:linear-gradient(180deg,#25282c 0%,#1c1e20 55%,#201f1a 100%);border:1px solid rgb(255 255 255 / .12);box-shadow:0 24px 60px -20px rgb(0 0 0 / .7),inset 0 1px 0 rgb(255 255 255 / .05)}
+[data-theme=light] .side{background:#fff;border-color:#00000014;box-shadow:0 20px 50px -24px rgb(0 0 0 / .35)}
 .side-logo{display:grid;place-items:center;width:3rem;height:3rem;flex:none;margin-bottom:14px;border-radius:15px;transition:transform .2s}
 .side-logo:hover{transform:scale(1.05)}
 .side-logo img{width:44px;height:44px;border-radius:13px;box-shadow:0 10px 26px -10px #faff00aa}
