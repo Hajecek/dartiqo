@@ -58,8 +58,8 @@ $sec = static fn (string $icon, string $title, string $extra = ''): string => '<
 .sx>div{display:flex;flex-direction:column;gap:12px;min-width:0}
 .sx-hero{display:grid;gap:22px}
 @media (min-width:900px){.sx-hero{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:center}}
-.sx-ring{--p:0;position:relative;width:112px;height:112px;flex:none;border-radius:50%;background:conic-gradient(#34d399 calc(var(--p)*1%),rgb(255 255 255 / .1) 0);box-shadow:0 0 24px -6px rgb(52 211 153 / .5)}
-.sx-ring::before{content:"";position:absolute;inset:9px;border-radius:50%;background:#161616}
+.sx-ring{--p:0;position:relative;width:112px;height:112px;flex:none;border-radius:50%;background:conic-gradient(#34d399 calc(var(--p)*1%),rgb(255 255 255 / .1) 0)}
+.sx-ring::before{content:"";position:absolute;inset:9px;border-radius:50%;background:var(--ui-surface)}
 [data-theme=light] .sx-ring::before{background:#fff}
 .sx-ring>span{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
 .sx-ring strong{font-size:24px;font-weight:800;line-height:1}
@@ -109,7 +109,7 @@ $sec = static fn (string $icon, string $title, string $extra = ''): string => '<
 </div>
 <div class="flex flex-col gap-3">
 <div class="sx-cells">
-<div class="ios-cell"><span class="ios-cell-ico" style="color:#faff00;background:rgb(250 255 0 / .14)"><?= dartiqo_i('check') ?></span><span><strong id="hero-co" class="num"><?= e((string) $closing['rate']) ?> %</strong><small>na double</small></span></div>
+<div class="ios-cell"><span class="ios-cell-ico" style="color:var(--ui-ink);background:var(--ui-line-2)"><?= dartiqo_i('check') ?></span><span><strong id="hero-co" class="num"><?= e((string) $closing['rate']) ?> %</strong><small>na double</small></span></div>
 <div class="ios-cell"><span class="ios-cell-ico" style="color:#34d399;background:rgb(52 211 153 / .14)"><?= dartiqo_i('trophy') ?></span><span><strong id="win-rate" class="num"><?= e((string) $wins['rate']) ?> %</strong><small>úspěšnost</small></span></div>
 <div class="ios-cell"><span class="ios-cell-ico" style="color:#38bdf8;background:rgb(56 189 248 / .14)"><?= dartiqo_i('target') ?></span><span><strong id="hero-played" class="num"><?= (int) $wins['played'] ?></strong><small>zápasů</small></span></div>
 </div>
@@ -143,8 +143,8 @@ $sec = static fn (string $icon, string $title, string $extra = ''): string => '<
 <?= $sec('check', 'Zavírání') ?>
 <article class="panel">
 <div class="flex items-center gap-5">
-<strong id="co-rate" class="num ios-x text-accent" style="font-size:52px;line-height:1"><?= e((string) $closing['rate']) ?> %</strong>
-<div class="min-w-0 flex-1"><p class="text-sm text-zinc-400">úspěšnost na double</p><div class="meter mt-2 h-2"><i id="co-bar" class="bg-accent shadow-[0_0_12px_#faff0080]" style="width:<?= e((string) $closing['rate']) ?>%"></i></div></div>
+<strong id="co-rate" class="num ios-x" style="font-size:52px;line-height:1"><?= e((string) $closing['rate']) ?> %</strong>
+<div class="min-w-0 flex-1"><p class="text-sm text-zinc-400">úspěšnost na double</p><div class="meter mt-2 h-2"><i id="co-bar" class="bg-accent" style="width:<?= e((string) $closing['rate']) ?>%"></i></div></div>
 <div class="ios-cell shrink-0"><span><strong id="co-ratio" class="num"><?= e((string) $closing['hits']) ?> / <?= e((string) $closing['attempts']) ?></strong><small>zavření / šipky</small></span></div>
 </div>
 <div class="mt-5 grid gap-2 sm:grid-cols-2" id="co-extremes">
@@ -160,7 +160,7 @@ $sec = static fn (string $icon, string $title, string $extra = ''): string => '<
 <div class="flex flex-col gap-1.5" id="co-list">
 <?php foreach ($closing['doubles'] as [$name, $hits, $attempts]):
     $pct = $attempts ? (int) round($hits / $attempts * 100) : 0;
-    [$fill, $ink] = $name === $closing['best'][0] ? ['#4ade80', 'text-emerald-300'] : ($name === $closing['worst'][0] ? ['#fb7185', 'text-rose-300'] : ['#faff00', 'text-zinc-100']);
+    [$fill, $ink] = $name === $closing['best'][0] ? ['#4ade80', 'text-emerald-300'] : ($name === $closing['worst'][0] ? ['#fb7185', 'text-rose-300'] : ['#d4d4d8', 'text-zinc-100']);
 ?>
 <div class="tile flex items-center gap-3 px-3 py-2"><strong class="num w-9 shrink-0 text-sm"><?= e($name) ?></strong><div class="meter flex-1"><i style="width:<?= e((string) $pct) ?>%;background:<?= e($fill) ?>"></i></div><small class="num w-11 shrink-0 text-right text-[11px] text-zinc-500"><?= e((string) $hits) ?>/<?= e((string) $attempts) ?></small><b class="num w-10 shrink-0 text-right text-xs <?= e($ink) ?>"><?= e((string) $pct) ?> %</b></div>
 <?php endforeach; ?>
@@ -195,7 +195,7 @@ $sec = static fn (string $icon, string $title, string $extra = ''): string => '<
 <div class="mt-4 flex items-center gap-3 text-[11px] text-zinc-500"><span>Méně</span><span class="h-1.5 flex-1 rounded-full bg-[linear-gradient(90deg,#221e1e,#5c2616,#d65c12,#fac800,#faff00,#feffd6)]"></span><span>Více</span></div>
 <div class="mt-4 sx-cells">
 <div class="ios-cell"><span><strong id="aim-min" class="num">0,0 %</strong><small>nejméně</small></span></div>
-<div class="ios-cell"><span><strong id="aim-max" class="num text-accent">0 %</strong><small>nejvíce</small></span></div>
+<div class="ios-cell"><span><strong id="aim-max" class="num">0 %</strong><small>nejvíce</small></span></div>
 <div class="ios-cell"><span><strong id="aim-bull" class="num">0 %</strong><small>bull</small></span></div>
 </div>
 <div id="aim-detail" class="tile mt-2 p-4 text-xs text-zinc-500" aria-live="polite">Klepni na číslo na terči pro počty.</div>
@@ -260,7 +260,7 @@ $sec = static fn (string $icon, string $title, string $extra = ''): string => '<
 <h2 id="records-title" class="sr-only">Rekordy</h2>
 <div class="sx-rec">
 <?php foreach ($records as [$label, $value, $icon]): ?>
-<div class="ios-cell"><span class="ios-cell-ico" style="color:#faff00;background:rgb(250 255 0 / .14)"><?= dartiqo_i($icon) ?></span><span><strong class="num"><?= e($value) ?></strong><small><?= e($label) ?></small></span></div>
+<div class="ios-cell"><span class="ios-cell-ico" style="color:var(--ui-ink);background:var(--ui-line-2)"><?= dartiqo_i($icon) ?></span><span><strong class="num"><?= e($value) ?></strong><small><?= e($label) ?></small></span></div>
 <?php endforeach; ?>
 </div>
 </div>

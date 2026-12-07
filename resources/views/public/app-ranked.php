@@ -16,7 +16,7 @@ $match = $rules['match'] ?? [];
 <main class="@container/dash mx-auto w-full max-w-5xl">
 <?php if ($standing === null): ?>
 <header class="mb-8">
-<p class="rk-eyebrow" style="color:#faff00">Online ligy</p>
+<p class="rk-eyebrow">Online ligy</p>
 <h1 class="mt-2">Ranked</h1>
 </header>
 <section class="rk-panel" style="padding:24px">
@@ -69,14 +69,14 @@ $match = $rules['match'] ?? [];
 ?>
 <header class="mb-6 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
 <div>
-<p class="rk-eyebrow" style="color:#faff00">Online ligy</p>
+<p class="rk-eyebrow">Online ligy</p>
 <h1 class="mt-2">Ranked</h1>
 <p class="mt-2 text-sm rk-muted">Vyhrávej, sbírej body a postupuj ligami až do Legendy.</p>
 </div>
 <div class="flex items-center gap-3 rounded-full" style="padding:6px 16px 6px 6px;background:#161616;border:1px solid rgb(255 255 255/.08)">
 <?= ranked_badge($key, $division, 40) ?>
 <span>
-<span class="rk-eyebrow block" style="color:#faff00;font-size:10px"><?= e($ranked['season']['name'] ?? 'Ranked') ?></span>
+<span class="rk-eyebrow block" style="font-size:11px"><?= e($ranked['season']['name'] ?? 'Ranked') ?></span>
 <span class="rk-num block text-sm font-bold"><span style="color:#34d399"><?= (int) $standing['wins'] ?> V</span> <span class="rk-muted">·</span> <span style="color:#fb6b6b"><?= (int) $standing['losses'] ?> P</span><?php if ($streak !== 0): ?> <span class="rk-muted">·</span> <span style="color:<?= $streak > 0 ? '#faff00' : 'rgb(255 255 255/.6)' ?>"><?= $streak > 0 ? '🔥' : '↓' ?><?= abs($streak) ?></span><?php endif; ?></span>
 </span>
 </div>
@@ -109,7 +109,7 @@ $match = $rules['match'] ?? [];
 <div class="rk-stat"><strong class="rk-expanded rk-num"><?= $played ?></strong><small><?= ranked_word($played, 'zápas', 'zápasy', 'zápasů') ?></small></div>
 <div class="rk-stat"><strong class="rk-expanded rk-num"><?= $winRate === null ? '–' : $winRate . ' %' ?></strong><small>úspěšnost</small></div>
 <div class="rk-stat"><strong class="rk-expanded rk-num"><span style="color:#34d399"><?= (int) $standing['wins'] ?></span><span class="rk-muted"> / </span><span style="color:#fb6b6b"><?= (int) $standing['losses'] ?></span></strong><small>výhry / prohry</small></div>
-<div class="rk-stat"><strong class="rk-expanded rk-num" style="<?= $streak > 0 ? 'color:#faff00' : '' ?>"><?= e($streakText) ?></strong><small>série</small></div>
+<div class="rk-stat"><strong class="rk-expanded rk-num" style=""><?= e($streakText) ?></strong><small>série</small></div>
 </div>
 </section>
 

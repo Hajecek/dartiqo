@@ -176,10 +176,11 @@ if (empty($GLOBALS['ranked_ui_styles'])):
 ?>
 <style>
 .rk-panel{background:#161616;border:1px solid rgb(255 255 255/.06);border-radius:24px;overflow:hidden;color:#fff}
-.rk-eyebrow{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:rgb(255 255 255/.45)}
+.rk-eyebrow{font-size:13px;font-weight:500;color:#8e9098}
 .rk-section{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 4px 12px}
-.rk-section h2{font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:rgb(255 255 255/.45);margin:0}
-.rk-section a{font-size:13px;font-weight:600;color:#faff00}
+.rk-section h2{font-size:15px;font-weight:600;letter-spacing:0;font-stretch:100%;font-variation-settings:normal;color:var(--color-zinc-100);margin:0}
+.rk-section a{font-size:13px;font-weight:500;color:#8e9098}
+.rk-section a:hover{color:var(--color-zinc-100)}
 .rk-expanded{font-weight:900;font-stretch:125%;letter-spacing:-.03em}
 .rk-num{font-variant-numeric:tabular-nums}
 .rk-row{display:flex;align-items:center;gap:12px;padding:12px 16px;transition:background .15s}

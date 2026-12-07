@@ -15,7 +15,7 @@ $rsStreak = (int) $rs['streak'];
 <a class="rk-panel flex flex-col gap-4 p-5 sm:flex-row sm:items-center" href="<?= e(url('/app/ranked')) ?>" style="color:inherit;background-image:radial-gradient(50% 120% at 0% 0%, <?= e($rsMid) ?>3a, transparent 70%)">
 <?= ranked_badge($rsKey, $rs['division'] !== null ? (int) $rs['division'] : null, 96) ?>
 <span class="min-w-0 flex-1">
-<span class="flex items-center justify-between gap-3"><span class="rk-eyebrow">Ranked · <?= e($ranked['season']['name'] ?? '') ?></span><span class="text-xs font-semibold" style="color:#faff00">Detail ›</span></span>
+<span class="flex items-center justify-between gap-3"><span class="rk-eyebrow">Ranked · <?= e($ranked['season']['name'] ?? '') ?></span><span class="text-xs font-semibold" style="color:#8e9098">Detail ›</span></span>
 <span class="rk-expanded mt-1 block" style="font-size:26px;line-height:1.1;background:linear-gradient(90deg, <?= e($rsLight) ?>, <?= e($rsMid) ?>);-webkit-background-clip:text;background-clip:text;color:transparent"><?= e($rs['title']) ?></span>
 <span class="mt-3 flex items-center gap-3">
 <span class="rk-bar flex-1" style="height:10px"><span style="width:<?= round($rsProgress, 1) ?>%;min-width:10px;background:linear-gradient(90deg, <?= e($rsLight) ?>, <?= e($rsMid) ?>);box-shadow:0 0 10px <?= e($rsMid) ?>80"></span></span>
