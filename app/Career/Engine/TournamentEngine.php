@@ -21,6 +21,7 @@ final class TournamentEngine
         'protour' => ['winner' => 15000, 'runner_up' => 10000, 'semi_final' => 5000, 'quarter_final' => 3500, 'last_16' => 2500, 'last_32' => 2000, 'last_64' => 1250],
         'european' => ['winner' => 30000, 'runner_up' => 12000, 'semi_final' => 8500, 'quarter_final' => 6000, 'last_16' => 4000, 'last_32' => 2500, 'last_64' => 1250],
         'major' => ['winner' => 100000, 'runner_up' => 50000, 'semi_final' => 25000, 'quarter_final' => 15000, 'last_16' => 10000, 'last_32' => 5000, 'last_64' => 3000, 'last_128' => 1500],
+        'world_series' => ['winner' => 20000, 'runner_up' => 10000, 'semi_final' => 5000, 'quarter_final' => 2500, 'last_16' => 1250],
         'challenge' => ['winner' => 3000, 'runner_up' => 1500, 'semi_final' => 750, 'quarter_final' => 500, 'last_16' => 250, 'last_32' => 150, 'last_64' => 100],
         'development' => ['winner' => 2500, 'runner_up' => 1250, 'semi_final' => 600, 'quarter_final' => 400, 'last_16' => 200, 'last_32' => 125, 'last_64' => 75],
         'womens' => ['winner' => 2500, 'runner_up' => 1250, 'semi_final' => 600, 'quarter_final' => 400, 'last_16' => 200],
@@ -517,7 +518,7 @@ final class TournamentEngine
 
             return match ($t['tier']) {
                 'protour', 'european' => $hasCard($p),
-                'major' => true,
+                'major', 'world_series' => true,
                 'qschool', 'challenge' => !$hasCard($p),
                 'development' => !$hasCard($p) && $a !== null && $a <= (int) $this->rules->get('development_max_age', $season, 23),
                 'womens' => false,
@@ -1090,6 +1091,7 @@ final class TournamentEngine
             'protour', 'challenge' => 128,
             'european' => 48,
             'major' => 32,
+            'world_series' => 16,
             'qschool' => 256,
             'development' => 64,
             default => 64,
@@ -1117,6 +1119,7 @@ final class TournamentEngine
             'protour' => [$fromFinal === 0 ? 8 : 6, 1],
             'european' => [[8, 7, 7, 6, 6, 6][min(5, $fromFinal)], 1],
             'major' => [[11, 10, 9, 8, 6, 6, 6][min(6, $fromFinal)], 1],
+            'world_series' => [[8, 7, 6, 6][min(3, $fromFinal)], 1],
             'qschool', 'challenge', 'development', 'womens' => [5, 1],
             default => [$fromFinal === 0 ? 5 : 4, 1],
         };

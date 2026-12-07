@@ -121,7 +121,7 @@ final class CareerStateReader
                 // Smí hráč na turnaj? open = má přihlášku, invitation = major z žebříčků, none = nesmí (např. Q-School s Tour Card)
                 'access' => match (true) {
                     $e['career_tournament_id'] === null => null,
-                    $e['tournament_tier'] === 'major' => 'invitation',
+                    in_array($e['tournament_tier'], ['major', 'world_series'], true) => 'invitation',
                     (bool) $e['has_registration'] => 'open',
                     default => 'none',
                 },
@@ -165,7 +165,7 @@ final class CareerStateReader
         $defending = $this->defending($careerId);
         // Naplánované majory: postupoval bys, kdyby turnaj začínal dnes?
         $qualified = static function (array $t) use ($qualification, $careerId, $userId, $today): ?string {
-            if ($userId === 0 || $t['status'] !== 'scheduled' || $t['tier'] !== 'major') {
+            if ($userId === 0 || $t['status'] !== 'scheduled' || !in_array($t['tier'], ['major', 'world_series'], true)) {
                 return null;
             }
             $status = $qualification->status($careerId, ['start_date' => $today] + $t, $userId);

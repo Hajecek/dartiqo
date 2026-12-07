@@ -375,7 +375,9 @@ test('katalog: úroveň turnaje podle kategorie, názvu a série', function (): 
     same('protour', $tier('pro_tour', 'Players Championship 7', 'Players Championship'));
     same('major', $tier('premier_ranked', 'Players Championship Finals'));
     same('major', $tier('premier_ranked', 'European Championship'));
-    same('major', $tier('world_series_global', 'Bahrain Darts Masters', 'World Series of Darts'));
+    same('world_series', $tier('world_series_global', 'Bahrain Darts Masters', 'World Series of Darts'));
+    same('world_series', $tier('world_series_global', 'Nordic Darts Masters', 'World Series of Darts'));
+    same('major', $tier('premier_invitational', 'World Series of Darts Finals'));
     same('regional', $tier('affiliate', 'ANZ Premier League'));
     same('development', $tier('youth', 'World Youth Championship'));
     same('qschool', $tier('qualification', 'UK Q-School'));
@@ -551,7 +553,7 @@ test('kvalifikace: Matchplay = top 16 OoM + 16 dalších z ProTour, uživatel po
     same('world_matchplay', $rule['rule_key']);
     same('european_tour_event', $q->ruleFor(['name' => 'German Darts Grand Prix', 'tier' => 'european', 'season' => 2026])['rule_key']);
     same(null, $q->ruleFor(['name' => 'Players Championship 4', 'tier' => 'protour', 'season' => 2026]));
-    same('world_series_event', $q->ruleFor(['name' => 'Bahrain Darts Masters', 'tier' => 'major', 'season' => 2026])['rule_key']);
+    same('world_series_event', $q->ruleFor(['name' => 'Bahrain Darts Masters', 'tier' => 'world_series', 'season' => 2026])['rule_key']);
 
     // Bez ProTour výsledků uživatel nepostupuje a vidí svou pozici
     $before = $q->status((int) $career['id'], $t, (int) $user['id']);

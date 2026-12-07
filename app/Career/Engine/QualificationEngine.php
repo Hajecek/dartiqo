@@ -22,10 +22,10 @@ final class QualificationEngine
     {
     }
 
-    /** @return array<string, mixed>|null pravidlo pro turnaj (majory na pozvánku a turnaje European Tour) */
+    /** @return array<string, mixed>|null pravidlo pro turnaj (majory a World Series na pozvánku, turnaje European Tour) */
     public function ruleFor(array $t): ?array
     {
-        if (!in_array($t['tier'] ?? '', ['major', 'european'], true)) {
+        if (!in_array($t['tier'] ?? '', ['major', 'world_series', 'european'], true)) {
             return null;
         }
         if ($this->rules === null) {
