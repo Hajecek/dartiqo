@@ -417,10 +417,15 @@ final class OnlineMatchRepository
     /**
      * @param array<string, mixed> $user
      * @param array<string, mixed> $match
-     * @return array{userId:int,title:string,body:string,type:string}
+     * @return array{userId:int,title:string,body:string,type:string}|null
      */
-    private function joinedNotice(array $user, array $match): array
+    private function joinedNotice(array $user, array $match): ?array
     {
+        // Ranked párování řeší obě aplikace na obrazovce hledání, push by jen rušil.
+        if ($this->isRanked($match)) {
+            return null;
+        }
+
         return [
             'userId' => (int) $match['host_user_id'],
             'title' => 'Online lobby',
@@ -614,7 +619,7 @@ final class OnlineMatchRepository
             $this->persist($db, $match, $state, 'live', (int) $match['seq'], 0, false, null, gmdate('Y-m-d H:i:s', $now));
             $this->mirror($db, $match, $rules, $state, 'live');
             foreach ($players as $player) {
-                if ((int) $player['user_id'] !== $userId) {
+                if ((int) $player['user_id'] !== $userId && !$this->isRanked($match)) {
                     $notice = [
                         'userId' => (int) $player['user_id'],
                         'title' => 'Online zápas',
@@ -735,7 +740,7 @@ final class OnlineMatchRepository
             }
             if ($match['status'] === 'lobby' && (int) $member['slot'] !== 0) {
                 $this->removePlayer($db, $match, $userId);
-                $notice = [
+                $notice = $this->isRanked($match) ? null : [
                     'userId' => (int) $match['host_user_id'],
                     'title' => 'Online lobby',
                     'body' => self::name($user) . ' odešel z lobby.',
