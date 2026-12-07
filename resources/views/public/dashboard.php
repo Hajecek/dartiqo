@@ -174,7 +174,7 @@ a.dq-cell:hover,button.dq-cell:hover{transform:translateY(-2px);border-color:rgb
 @media (max-width:640px){.dq-hero{padding:16px;border-radius:28px}.dq-glass{padding:14px 12px}.dq-glass .st strong{font-size:19px}.dq-actions{grid-template-columns:1fr 1fr}.dq-actions .main{grid-column:1/-1}.dq-top .dq-chip span{display:none}}
 </style>
 
-<main class="dq mx-auto w-full max-w-7xl">
+<main class="dq w-full">
 
 <section class="dq-hero" aria-label="Úvod">
 <span class="dq-wash" aria-hidden="true"></span>
