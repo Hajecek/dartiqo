@@ -203,6 +203,7 @@ final class CalendarEngine
                 $this->db->query('UPDATE career_seasons SET status = \'completed\' WHERE career_id = ? AND season = ?', [$careerId, $season]);
                 $player = $this->db->fetch('SELECT * FROM career_players WHERE career_id = ? AND is_user = 1', [$careerId]) ?? [];
                 $opened = $this->seasons->openSeason($career, $next, $player, $nextStart);
+                $this->world?->rankings->alignToCorrespondingEvents($careerId);
                 if ($this->world !== null && $player !== [] && $player['tour_card_until'] !== null && (int) $player['tour_card_until'] >= $next) {
                     $this->world->finance->membership($career, $next, $nextStart);
                 }

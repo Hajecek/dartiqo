@@ -40,6 +40,8 @@ final class CareerWorld
     public function monthly(array $career, string $date): void
     {
         $careerId = (int) $career['id'];
+        // Peníze se obhajují u stejného turnaje o okno později (zrušení turnaje vrací výročí)
+        $this->rankings->alignToCorrespondingEvents($careerId);
         foreach (['pdc_order_of_merit', 'protour_order_of_merit', 'european_tour_order_of_merit'] as $system) {
             $this->rankings->recompute($careerId, $system, $date);
         }
