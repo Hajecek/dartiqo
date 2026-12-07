@@ -233,8 +233,6 @@ a.dq-card:hover,button.dq-card:hover{transform:translateY(-2px);border-color:rgb
 <div class="flex flex-wrap items-center gap-2">
 <button class="dq-chip" type="button" data-sheet="sheet-daily"><?= dartiqo_i('flag') ?><span>Denní výzva</span><b><?= 3 - $tasksDone ?></b></button>
 <button class="dq-chip" type="button" data-sheet="sheet-streak"><?= dartiqo_i('flame') ?><span>Série</span><b><?= $streak ?></b></button>
-<?= dartiqo_theme_toggle() ?>
-<button class="dq-chip icon" type="button" data-logout aria-label="Odhlásit se" title="Odhlásit se"><?= dartiqo_i('logout') ?></button>
 </div>
 </div>
 
