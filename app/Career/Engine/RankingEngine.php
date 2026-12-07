@@ -78,9 +78,10 @@ final class RankingEngine
     public const CALENDAR_SHIFT_DAYS = 92;
 
     /**
-     * Obhajoba prize money jako v PDC: peníze z turnaje vypadnou z klouzavého žebříčku se začátkem
+     * Obhajoba prize money jako v PDC: peníze z turnaje vypadnou z klouzavého žebříčku s koncem
      * stejného turnaje o okno později (světový žebříček o 104 týdnů, ProTour o 52 týdnů), ne k přesnému konci okna.
-     * Hráč je tak „obhajuje“: stará částka zmizí a nová přibude u téhož turnaje.
+     * Hráč je tak „obhajuje“: po skončení turnaje stará částka zmizí a nová přibude najednou.
+     * Během turnaje (nasazení, los) stará částka ještě platí, stejně jako v oficiálním žebříčku PDC.
      *
      * Když stejný turnaj v kalendáři není (nehraje se, byl zrušen) nebo se v kalendáři výrazně posunul,
      * platí peníze celé okno od výhry (104 nebo 52 týdnů), jako to PDC dělá u turnajů, které z kalendáře vypadnou nebo změní termín.
@@ -96,10 +97,10 @@ final class RankingEngine
         }
         $tournaments = $this->tournamentsWithKeys($careerId);
         // Stejný turnaj v jiné sezóně: podle edice PDC (turnaj + pořadí v sérii), jinak podle názvu bez letopočtu
-        $starts = [];
+        $ends = [];
         foreach ($tournaments as $t) {
             if ($t['status'] !== 'cancelled') {
-                $starts[$t['key'] . '@' . $t['season']] ??= (string) $t['start_date'];
+                $ends[$t['key'] . '@' . $t['season']] ??= (string) $t['end_date'];
             }
         }
         $credited = $this->db->fetchAll(
@@ -120,7 +121,7 @@ final class RankingEngine
             $earned = (string) $c['earned_on'];
             $anniversary = (string) $this->expiresOn($system, $earned, (int) $t['season']);
             $expires = $anniversary;
-            $next = $starts[$t['key'] . '@' . ((int) $t['season'] + (int) $rolling[$system]['window_years'])] ?? null;
+            $next = $ends[$t['key'] . '@' . ((int) $t['season'] + (int) $rolling[$system]['window_years'])] ?? null;
             if ($next !== null && $next > $earned && abs(GameDate::diffDays($next, $anniversary)) <= self::CALENDAR_SHIFT_DAYS) {
                 $expires = $next;
             }
@@ -139,13 +140,13 @@ final class RankingEngine
 
     /**
      * Prize money, kterou hráči u turnaje obhajují: co získali u stejného turnaje před oknem žebříčku
-     * a co se se začátkem tohoto turnaje ze žebříčku odečte.
+     * a co se s koncem tohoto turnaje ze žebříčku odečte.
      *
      * @return array<int, float> career_player_id => částka
      */
     public function defending(int $careerId, int $tournamentId, string $system = 'pdc_order_of_merit'): array
     {
-        $t = $this->db->fetch('SELECT start_date FROM career_tournaments WHERE id = ? AND career_id = ?', [$tournamentId, $careerId]);
+        $t = $this->db->fetch('SELECT end_date FROM career_tournaments WHERE id = ? AND career_id = ?', [$tournamentId, $careerId]);
         if ($t === null) {
             return [];
         }
@@ -154,7 +155,7 @@ final class RankingEngine
             'SELECT career_player_id, SUM(amount) AS total FROM career_ranking_transactions
              WHERE career_id = ? AND ranking_system = ? AND career_tournament_id IS NOT NULL AND career_tournament_id <> ? AND expires_on = ?
              GROUP BY career_player_id',
-            [$careerId, $system, $tournamentId, $t['start_date']]
+            [$careerId, $system, $tournamentId, $t['end_date']]
         ) as $r) {
             $out[(int) $r['career_player_id']] = (float) $r['total'];
         }
@@ -164,7 +165,7 @@ final class RankingEngine
 
     /**
      * Co jeden hráč obhajuje, po turnajích: turnaj, se kterým mu peníze z dřívějšího ročníku odpadnou.
-     * Jen peníze, které skutečně odpadnou se začátkem stejného turnaje (ne k výročí).
+     * Jen peníze, které skutečně odpadnou s koncem stejného turnaje (ne k výročí).
      *
      * @return array<int, array{amount:float, result:?string, season:int, tournament_id:int}> career_tournament_id => obhajoba
      */
@@ -189,7 +190,7 @@ final class RankingEngine
         $byId = array_column($tournaments, null, 'id');
         $byKey = [];
         foreach ($tournaments as $t) {
-            $byKey[$t['key'] . '@' . $t['season'] . '@' . $t['start_date']] ??= (int) $t['id'];
+            $byKey[$t['key'] . '@' . $t['season'] . '@' . $t['end_date']] ??= (int) $t['id'];
         }
         $out = [];
         foreach ($won as $w) {
@@ -207,7 +208,7 @@ final class RankingEngine
     private function tournamentsWithKeys(int $careerId): array
     {
         $rows = $this->db->fetchAll(
-            'SELECT t.id, t.season, t.name, t.start_date, t.status, e.tournament_id AS pdc_tournament_id, e.series, e.edition_no
+            'SELECT t.id, t.season, t.name, t.start_date, t.end_date, t.status, e.tournament_id AS pdc_tournament_id, e.series, e.edition_no
              FROM career_tournaments t LEFT JOIN pdc_tournament_editions e ON e.id = t.pdc_edition_id
              WHERE t.career_id = ?',
             [$careerId]
@@ -292,7 +293,7 @@ final class RankingEngine
      *
      * @return list<array{player_id:int, position:int, amount:float}>
      */
-    public function standings(int $careerId, string $system, string $date): array
+    public function standings(int $careerId, string $system, string $date, ?string $validOn = null): array
     {
         $rows = $this->db->fetchAll(
             'SELECT t.career_player_id, SUM(t.amount) AS total
@@ -300,7 +301,7 @@ final class RankingEngine
              WHERE t.career_id = ? AND t.ranking_system = ? AND t.earned_on <= ? AND (t.expires_on IS NULL OR t.expires_on > ?) AND p.status = \'active\'
              GROUP BY t.career_player_id HAVING total > 0
              ORDER BY total DESC, t.career_player_id',
-            [$careerId, $system, $date, $date]
+            [$careerId, $system, $date, $validOn ?? $date]
         );
         $out = [];
         $position = 0;
@@ -314,6 +315,29 @@ final class RankingEngine
         }
 
         return $out;
+    }
+
+    /**
+     * Kde hráč v žebříčku je teď a kde bude po skončení turnaje, když už nic dalšího nezíská
+     * (odpadnou obhajované peníze i vše ostatní, co do konce turnaje vyprší).
+     *
+     * @return array{position_now:?int, amount_now:float, position_after:?int, amount_after:float}
+     */
+    public function defenceProjection(int $careerId, int $playerId, string $system, string $today, string $endDate): array
+    {
+        $find = static function (array $rows) use ($playerId): array {
+            foreach ($rows as $r) {
+                if ($r['player_id'] === $playerId) {
+                    return [$r['position'], $r['amount']];
+                }
+            }
+
+            return [null, 0.0];
+        };
+        [$now, $amountNow] = $find($this->standings($careerId, $system, $today));
+        [$after, $amountAfter] = $find($this->standings($careerId, $system, $today, max($today, $endDate)));
+
+        return ['position_now' => $now, 'amount_now' => $amountNow, 'position_after' => $after, 'amount_after' => $amountAfter];
     }
 
     public function positions(int $careerId, string $system): array

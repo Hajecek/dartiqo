@@ -723,8 +723,8 @@ test('žebříčky: prize money se obhajuje u stejného turnaje o 2 roky (ProTou
     $credit($cancelled, 'cancelled', 1000, '2026-07-02');
 
     ok($r->alignToCorrespondingEvents($cid) >= 2);
-    same('2028-05-06', $expires($open26, 'pdc_order_of_merit'), 'OoM: odpadne se začátkem stejného turnaje o 2 roky později');
-    same('2027-05-08', $expires($open26, 'protour_order_of_merit'), 'ProTour: odpadne se začátkem stejného turnaje o rok později');
+    same('2028-05-07', $expires($open26, 'pdc_order_of_merit'), 'OoM: odpadne s koncem stejného turnaje o 2 roky později');
+    same('2027-05-09', $expires($open26, 'protour_order_of_merit'), 'ProTour: odpadne s koncem stejného turnaje o rok později');
     same('2028-05-30', $expires($lapsed, 'pdc_order_of_merit'), 'turnaj mimo kalendář: 104 týdnů od výhry');
     same('2028-02-28', $expires($moved, 'pdc_order_of_merit'), 'přesunutý turnaj: 104 týdnů od výhry');
     same('2028-06-29', $expires($cancelled, 'pdc_order_of_merit'), 'zrušený turnaj: 104 týdnů od výhry');
@@ -739,8 +739,8 @@ test('žebříčky: prize money se obhajuje u stejného turnaje o 2 roky (ProTou
 
         return 0.0;
     };
-    $before = $amount('2028-05-05');
-    same(50000.0, $before - $amount('2028-05-06'), 'den před turnajem peníze ještě platí, v den startu se odečtou');
+    same($amount('2028-05-05'), $amount('2028-05-06'), 'během turnaje (nasazení, los) peníze ještě platí');
+    same(50000.0, $amount('2028-05-06') - $amount('2028-05-07'), 'po skončení turnaje se odečtou');
     same([$pid => 50000.0], array_intersect_key($r->defending($cid, $open28), [$pid => true]), 'hráč u turnaje obhajuje částku z ročníku 2026');
 
     // Uživatel vidí, co u turnaje obhajuje (detail turnaje, kalendář)
@@ -760,6 +760,17 @@ test('žebříčky: prize money se obhajuje u stejného turnaje o 2 roky (ProTou
     same(null, engine()->queries->tournament(USER_W, $c['id'], $open28)['tournament']['defending_protour']);
     $cal = engine()->calendar(USER_W, $c['id']);
     ok($cal !== [] && array_key_exists('defending', $cal[0]) && array_key_exists('defending_protour', $cal[0]), 'kalendář posílá obhajobu');
+    // Detail ukáže, kam hráč spadne, když nic neobhájí; po skončení kolik získal
+    $d28 = engine()->queries->tournament(USER_W, $c['id'], $open28)['tournament']['defending'];
+    ok(is_array($d28['projection']) && $d28['earned'] === null, 'před turnajem je odhad pořadí');
+    $proj = $r->defenceProjection($cid, $uid, 'pdc_order_of_merit', '2028-05-01', '2028-05-07');
+    same(20000.0, $proj['amount_now'] - $proj['amount_after'], 'odhad odečte obhajované peníze');
+    ok($proj['position_now'] !== null && $proj['position_after'] === null || $proj['position_after'] >= $proj['position_now'], 'po odečtení hráč nestoupne');
+    $db->query("UPDATE career_tournaments SET status = 'completed' WHERE id = ?", [$open27]);
+    $r->credit($cid, $uid, $open27, 'protour_order_of_merit', 'semi_final', 6000, '2027-05-09', null, 'def:user-pt27');
+    $done = engine()->queries->tournament(USER_W, $c['id'], $open27)['tournament']['defending_protour'];
+    same(6000.0, $done['earned'], 'po skončení: kolik u turnaje získal');
+    same(null, $done['projection']);
 });
 
 test('kalendář: sezóna bez vlastních dat opakuje turnaje PDC z minula, takže se prize money obhajuje každý rok', function (): void {
@@ -804,7 +815,7 @@ test('kalendář: sezóna bez vlastních dat opakuje turnaje PDC z minula, takž
     $pid = (int) $db->fetch('SELECT id FROM career_players WHERE career_id = ? AND is_user = 0 ORDER BY id LIMIT 1', [$cid])['id'];
     $r->credit($cid, $pid, (int) $old['id'], 'pdc_order_of_merit', 'W', 15000, $old['end_date'], $r->expiresOn('pdc_order_of_merit', $old['end_date'], $base), 'rep:' . $old['id']);
     $r->alignToCorrespondingEvents($cid);
-    $same = $db->fetch('SELECT t.id, t.start_date FROM career_tournaments t JOIN career_tournaments o ON o.pdc_edition_id = t.pdc_edition_id WHERE o.id = ? AND t.season = ?', [(int) $old['id'], $season]);
-    same($same['start_date'], $db->fetch('SELECT expires_on FROM career_ranking_transactions WHERE tx_key = ?', ['rep:' . $old['id']])['expires_on']);
+    $same = $db->fetch('SELECT t.id, t.end_date FROM career_tournaments t JOIN career_tournaments o ON o.pdc_edition_id = t.pdc_edition_id WHERE o.id = ? AND t.season = ?', [(int) $old['id'], $season]);
+    same($same['end_date'], $db->fetch('SELECT expires_on FROM career_ranking_transactions WHERE tx_key = ?', ['rep:' . $old['id']])['expires_on']);
     same(15000.0, $r->defending($cid, (int) $same['id'])[$pid] ?? null);
 });

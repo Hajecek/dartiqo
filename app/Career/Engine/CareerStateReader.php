@@ -128,6 +128,7 @@ final class CareerStateReader
             ], $upcoming),
             'next_tournament' => $nextTournament === null ? null : self::tournament($nextTournament, $date, $defending),
             'registrations' => array_map(static fn (array $t): array => self::tournament($t, $date, $defending), $registrations),
+            'defence_outlook' => $this->defenceOutlook($careerId, $date, $season, $defending),
             'world' => ['players' => $worldPlayers],
             'finance' => ['balance' => (float) ($career['balance'] ?? 0), 'career_earnings' => (float) ($career['career_earnings'] ?? 0)],
             'rankings' => $this->userRankings($careerId),
@@ -318,6 +319,43 @@ final class CareerStateReader
         return $out;
     }
 
+    /**
+     * Přehled obhajoby: kolik hráč ještě letos obhajuje v obou žebříčcích a nejbližší turnaje s obhajobou.
+     *
+     * @param array<string, array<int, array<string, mixed>>> $defending
+     * @return array{season:int, total:float, total_protour:float, count:int, next:list<array<string, mixed>>}
+     */
+    private function defenceOutlook(int $careerId, string $date, int $season, array $defending): array
+    {
+        $ids = array_unique(array_merge(...array_map(static fn (array $m): array => array_keys($m), array_values($defending) ?: [[]])));
+        $rows = $ids === [] ? [] : $this->db->fetchAll(
+            'SELECT id, name, tier, start_date, end_date, city, venue_name, field_size, is_ranking, entry_requirement, is_simulated, season
+             FROM career_tournaments
+             WHERE career_id = ? AND status <> \'cancelled\' AND status <> \'completed\' AND end_date >= ? AND id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')
+             ORDER BY start_date, id',
+            array_merge([$careerId, $date], $ids)
+        );
+        $total = 0.0;
+        $totalProtour = 0.0;
+        $count = 0;
+        foreach ($rows as $t) {
+            if ((int) $t['season'] !== $season) {
+                continue;
+            }
+            $total += (float) ($defending['pdc_order_of_merit'][(int) $t['id']]['amount'] ?? 0);
+            $totalProtour += (float) ($defending['protour_order_of_merit'][(int) $t['id']]['amount'] ?? 0);
+            $count++;
+        }
+
+        return [
+            'season' => $season,
+            'total' => $total,
+            'total_protour' => $totalProtour,
+            'count' => $count,
+            'next' => array_map(static fn (array $t): array => self::tournament($t, $date, $defending), array_slice($rows, 0, 4)),
+        ];
+    }
+
     /** Žebříčky, ve kterých aplikace ukazuje obhajobu (klíč v API => žebříček). */
     public const DEFENDED_SYSTEMS = ['defending' => 'pdc_order_of_merit', 'defending_protour' => 'protour_order_of_merit'];
 
@@ -337,7 +375,7 @@ final class CareerStateReader
             'entry_requirement' => $t['entry_requirement'] ?? null,
             'is_simulated' => (bool) $t['is_simulated'],
             'in_days' => GameDate::diffDays($today, (string) $t['start_date']),
-            // Prize money ze stejného turnaje dřív, která se se začátkem turnaje odečte ze žebříčku
+            // Prize money ze stejného turnaje dřív, která se s koncem turnaje odečte ze žebříčku
             'defending' => $defending['pdc_order_of_merit'][(int) $t['id']] ?? null,
             'defending_protour' => $defending['protour_order_of_merit'][(int) $t['id']] ?? null,
         ];

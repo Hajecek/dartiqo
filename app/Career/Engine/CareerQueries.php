@@ -319,7 +319,7 @@ final class CareerQueries
                 'user_entry' => $entry['status'] ?? null,
             ] + array_map(
                 // Co hráč uživatele u turnaje obhajuje: PDC Order of Merit (před dvěma lety), ProTour (před rokem)
-                fn (string $system): ?array => $user !== null ? ($this->world->rankings->defendingFor($careerId, (int) $user['id'], $system)[$tournamentId] ?? null) : null,
+                fn (string $system): ?array => $user !== null ? $this->defence($careerId, (int) $user['id'], $system, $t, (string) $career['current_game_date']) : null,
                 CareerStateReader::DEFENDED_SYSTEMS
             ),
             'reference' => $edition,
@@ -329,6 +329,32 @@ final class CareerQueries
             // Kvalifikace z žebříčků: u naplánovaného turnaje stav k dnešku, jinak ke startu turnaje
             'qualification' => $user !== null ? $this->world->tournaments->qualification->status($careerId,
                 $t['status'] === 'scheduled' ? ['start_date' => (string) $career['current_game_date']] + $t : $t, (int) $user['id']) : null,
+        ];
+    }
+
+    /**
+     * Obhajoba u jednoho turnaje: co hráč obhajuje, kolik u turnaje získal (po skončení)
+     * a kam v žebříčku spadne, když už nic nezíská (před skončením).
+     *
+     * @param array<string, mixed> $t
+     * @return array<string, mixed>|null
+     */
+    private function defence(int $careerId, int $playerId, string $system, array $t, string $today): ?array
+    {
+        $d = $this->world->rankings->defendingFor($careerId, $playerId, $system)[(int) $t['id']] ?? null;
+        if ($d === null) {
+            return null;
+        }
+        $done = $t['status'] === 'completed';
+        $earned = (float) ($this->db->fetch(
+            'SELECT COALESCE(SUM(amount), 0) AS s FROM career_ranking_transactions WHERE career_id = ? AND career_player_id = ? AND ranking_system = ? AND career_tournament_id = ?',
+            [$careerId, $playerId, $system, (int) $t['id']]
+        )['s'] ?? 0);
+
+        return $d + [
+            'earned' => $done ? $earned : null,
+            'projection' => $done || $t['status'] === 'cancelled' ? null
+                : $this->world->rankings->defenceProjection($careerId, $playerId, $system, $today, (string) $t['end_date']),
         ];
     }
 
