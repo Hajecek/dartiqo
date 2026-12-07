@@ -9,6 +9,7 @@
 <div class="absolute inset-0 bg-[radial-gradient(#ffffff0a_1px,transparent_1px)] light:bg-[radial-gradient(#0000000f_1px,transparent_1px)] [mask-image:linear-gradient(to_bottom,#000,transparent_70%)] bg-[size:28px_28px]"></div>
 </div>
 <div id="root" class="app-shell min-h-svh">
+<?php require __DIR__ . '/../partials/app-style.php'; ?>
 <?php require __DIR__ . '/../partials/app-nav.php'; ?>
 <div id="app-main" class="min-w-0 px-4 pt-6 pb-28 sm:px-8 lg:px-10 lg:pt-8 lg:pb-12">
 <?= $content ?>

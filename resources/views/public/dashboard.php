@@ -97,7 +97,6 @@ $formWins = count(array_filter($form, static fn (string $r): bool => $r === 'win
 <style>
 .dq{--dq-cell:#141414;--dq-line:rgb(255 255 255 / .07);--dq-muted:rgb(255 255 255 / .5)}
 [data-theme=light] .dq{--dq-cell:#fff;--dq-line:#00000014;--dq-muted:#71717a}
-@media (min-width:1024px){#app-main:has(>main.dq){padding:20px 20px 32px 0}}
 .dq-x{font-weight:900;font-stretch:125%;letter-spacing:-.03em;font-variation-settings:"wdth" 125}
 .dq-num{font-variant-numeric:tabular-nums}
 .dq-label{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--dq-muted)}

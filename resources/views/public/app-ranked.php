@@ -13,7 +13,7 @@ $leagues = $ranked['leagues'] ?? [];
 $rules = $ranked['rules'] ?? [];
 $match = $rules['match'] ?? [];
 ?>
-<main class="@container/dash mx-auto w-full max-w-5xl" data-narrow>
+<main class="@container/dash mx-auto w-full max-w-5xl">
 <?php if ($standing === null): ?>
 <header class="mb-8">
 <p class="rk-eyebrow" style="color:#faff00">Online ligy</p>

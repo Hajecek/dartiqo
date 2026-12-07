@@ -20,7 +20,7 @@ $badges = [
     ['flame', '7 dní v řadě', !empty($done['7 dní v řadě']) ? $open : $locked],
 ];
 ?>
-<main class="@container/dash mx-auto w-full max-w-5xl" data-narrow>
+<main class="@container/dash mx-auto w-full max-w-5xl">
 <header class="mb-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
 <div>
 <p class="eyebrow">Účet</p>
