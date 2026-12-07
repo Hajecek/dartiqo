@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Services;
 
 /**
- * Ligy rankedu. Hráč v lize sbírá body 0–100. Na stovce postoupí, pod nulou sestoupí.
+ * Ligy rankedu. Každá liga má tři úrovně: III, II a I. Začíná se v Bronzu III.
+ * V úrovni hráč sbírá body 0–100. Na stovce postoupí o úroveň (z I do další ligy na III),
+ * pod nulou sestoupí o úroveň (z III do předchozí ligy na I).
  * Čistá logika bez databáze, ať jde pravidla otestovat samostatně.
  *
  * Pořadí lig (tier): 0 Bronz, 1 Stříbro, 2 Zlato, 3 Platina, 4 Diamant, 5 Mistr, 6 Legenda.
- * Legenda nemá strop: body rostou dál a určují pořadí nejlepších.
+ * Legenda nemá úrovně ani strop: body rostou dál a určují pořadí nejlepších.
  */
 final class RankedLeagues
 {
@@ -17,11 +19,13 @@ final class RankedLeagues
     public const SEASON = 1;
     public const SEASON_NAME = 'Sezóna 1';
 
-    /** Body potřebné k postupu do vyšší ligy. */
+    /** Body potřebné k postupu o úroveň výš. */
     public const PROMOTE_AT = 100;
+    /** Úrovně v lize. Nejnižší je 3, nejvyšší 1. */
+    public const DIVISIONS = 3;
     /** S kolika body začíná hráč po sestupu, ať nespadne hned znovu. */
     public const RELEGATED_POINTS = 70;
-    /** Kolik zápasů po postupu nejde sestoupit. */
+    /** Kolik zápasů po postupu do nové ligy nejde sestoupit. */
     public const SHIELD_MATCHES = 3;
     /** Soupeře hledáme nejdřív v okolí tolika lig. */
     public const MATCH_RANGE = 1;
@@ -56,10 +60,46 @@ final class RankedLeagues
         return self::LEAGUES[self::clampTier($tier)]['name'];
     }
 
-    /** @return array{tier:int,points:int,peakTier:int,played:int,wins:int,losses:int,streak:int,shield:int} */
+    public static function hasDivisions(int $tier): bool
+    {
+        return self::clampTier($tier) < self::top();
+    }
+
+    /** Úroveň v rozsahu 1–3. Legenda má vždy 1. */
+    public static function clampDivision(int $tier, int $division): int
+    {
+        return self::hasDivisions($tier) ? max(1, min(self::DIVISIONS, $division)) : 1;
+    }
+
+    /** Pořadové číslo stupně: Bronz III = 0, Bronz I = 2, Stříbro III = 3 … Mistr I = 17, Legenda = 20. */
+    public static function step(int $tier, int $division): int
+    {
+        $tier = self::clampTier($tier);
+
+        return $tier * self::DIVISIONS + (self::DIVISIONS - self::clampDivision($tier, $division));
+    }
+
+    public static function roman(int $division): string
+    {
+        return [1 => 'I', 2 => 'II', 3 => 'III'][$division] ?? '';
+    }
+
+    /** Celý název stupně, třeba „Zlato II“. Legenda bez úrovně. */
+    public static function title(int $tier, int $division): string
+    {
+        $tier = self::clampTier($tier);
+
+        return self::hasDivisions($tier) ? self::name($tier) . ' ' . self::roman(self::clampDivision($tier, $division)) : self::name($tier);
+    }
+
+    /** @return array{tier:int,division:int,points:int,peakTier:int,peakDivision:int,played:int,wins:int,losses:int,streak:int,shield:int} */
     public static function fresh(): array
     {
-        return ['tier' => 0, 'points' => 0, 'peakTier' => 0, 'played' => 0, 'wins' => 0, 'losses' => 0, 'streak' => 0, 'shield' => 0];
+        return [
+            'tier' => 0, 'division' => self::DIVISIONS, 'points' => 0,
+            'peakTier' => 0, 'peakDivision' => self::DIVISIONS,
+            'played' => 0, 'wins' => 0, 'losses' => 0, 'streak' => 0, 'shield' => 0,
+        ];
     }
 
     /**
@@ -92,13 +132,15 @@ final class RankedLeagues
 
     /**
      * Započítá jeden zápas. Vrací nové pořadí a co se stalo.
+     * `promoted` a `relegated` platí pro úroveň i ligu, změnu ligy pozná klient z `tier`.
      *
-     * @param array{tier:int,points:int,peakTier:int,played:int,wins:int,losses:int,streak:int,shield:int} $standing
-     * @return array{standing: array{tier:int,points:int,peakTier:int,played:int,wins:int,losses:int,streak:int,shield:int}, delta:int, event:?string}
+     * @param array<string, int> $standing
+     * @return array{standing: array{tier:int,division:int,points:int,peakTier:int,peakDivision:int,played:int,wins:int,losses:int,streak:int,shield:int}, delta:int, event:?string}
      */
     public static function apply(array $standing, bool $won, int $opponentTier): array
     {
         $tier = self::clampTier((int) $standing['tier']);
+        $division = self::clampDivision($tier, (int) ($standing['division'] ?? self::DIVISIONS));
         $points = max(0, (int) $standing['points']);
         $streak = (int) $standing['streak'];
         $shield = max(0, (int) $standing['shield']);
@@ -108,11 +150,16 @@ final class RankedLeagues
             $delta = self::winPoints($tier, $opponentTier, max(0, $streak));
             $points += $delta;
             $streak = $streak > 0 ? $streak + 1 : 1;
-            if ($tier < self::top() && $points >= self::PROMOTE_AT) {
-                $tier++;
+            if (self::hasDivisions($tier) && $points >= self::PROMOTE_AT) {
                 $points -= self::PROMOTE_AT;
-                $shield = self::SHIELD_MATCHES;
                 $event = 'promoted';
+                if ($division > 1) {
+                    $division--;
+                } else {
+                    $tier++;
+                    $division = self::hasDivisions($tier) ? self::DIVISIONS : 1;
+                    $shield = self::SHIELD_MATCHES;
+                }
             } elseif ($shield > 0) {
                 $shield--;
             }
@@ -121,13 +168,21 @@ final class RankedLeagues
             $points += $delta;
             $streak = $streak < 0 ? $streak - 1 : -1;
             if ($points < 0) {
-                if ($tier > 0 && $shield === 0) {
-                    $tier--;
-                    $points = self::RELEGATED_POINTS;
-                    $event = 'relegated';
-                } else {
-                    $event = $tier > 0 ? 'shielded' : null;
+                $bottom = $tier === 0 && $division === self::DIVISIONS;
+                if ($bottom) {
                     $points = 0;
+                } elseif ($shield > 0) {
+                    $event = 'shielded';
+                    $points = 0;
+                } else {
+                    $event = 'relegated';
+                    $points = self::RELEGATED_POINTS;
+                    if (self::hasDivisions($tier) && $division < self::DIVISIONS) {
+                        $division++;
+                    } else {
+                        $tier--;
+                        $division = 1;
+                    }
                 }
             }
             if ($shield > 0) {
@@ -135,10 +190,19 @@ final class RankedLeagues
             }
         }
 
+        $peakTier = (int) ($standing['peakTier'] ?? 0);
+        $peakDivision = (int) ($standing['peakDivision'] ?? self::DIVISIONS);
+        if (self::step($tier, $division) > self::step($peakTier, $peakDivision)) {
+            $peakTier = $tier;
+            $peakDivision = $division;
+        }
+
         $next = [
             'tier' => $tier,
+            'division' => $division,
             'points' => $points,
-            'peakTier' => max((int) $standing['peakTier'], $tier),
+            'peakTier' => $peakTier,
+            'peakDivision' => self::clampDivision($peakTier, $peakDivision),
             'played' => (int) $standing['played'] + 1,
             'wins' => (int) $standing['wins'] + ($won ? 1 : 0),
             'losses' => (int) $standing['losses'] + ($won ? 0 : 1),
@@ -158,6 +222,7 @@ final class RankedLeagues
                 'tier' => $tier,
                 'key' => $league['key'],
                 'name' => $league['name'],
+                'divisions' => self::hasDivisions($tier) ? self::DIVISIONS : 0,
                 'promoteAt' => $tier < self::top() ? self::PROMOTE_AT : null,
                 'canRelegate' => $tier > 0,
             ];
@@ -175,14 +240,19 @@ final class RankedLeagues
     public static function present(array $standing): array
     {
         $tier = self::clampTier((int) $standing['tier']);
+        $division = self::clampDivision($tier, (int) ($standing['division'] ?? self::DIVISIONS));
+        $peakTier = self::clampTier((int) $standing['peakTier']);
 
         return [
             'tier' => $tier,
+            'division' => self::hasDivisions($tier) ? $division : null,
             'league' => self::key($tier),
             'leagueName' => self::name($tier),
+            'title' => self::title($tier, $division),
             'points' => (int) $standing['points'],
             'promoteAt' => $tier < self::top() ? self::PROMOTE_AT : null,
-            'peakTier' => self::clampTier((int) $standing['peakTier']),
+            'peakTier' => $peakTier,
+            'peakDivision' => self::hasDivisions($peakTier) ? self::clampDivision($peakTier, (int) ($standing['peakDivision'] ?? 3)) : null,
             'played' => (int) $standing['played'],
             'wins' => (int) $standing['wins'],
             'losses' => (int) $standing['losses'],
