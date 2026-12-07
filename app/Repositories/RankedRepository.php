@@ -22,14 +22,14 @@ final class RankedRepository
     }
 
     /**
-     * Pořadí hráče v sezóně. Kdo ještě nehrál, začíná v Bronzu na nule.
+     * Pořadí hráče v sezóně. Kdo ještě nehrál, začíná v Bronzu III na nule.
      *
-     * @return array{tier:int,points:int,peakTier:int,played:int,wins:int,losses:int,streak:int,shield:int}
+     * @return array{tier:int,division:int,points:int,peakTier:int,peakDivision:int,played:int,wins:int,losses:int,streak:int,shield:int}
      */
     public function standing(Database $db, int $userId, bool $lock = false): array
     {
         $row = $db->fetch(
-            'SELECT tier, points, peak_tier, played, wins, losses, streak, shield
+            'SELECT tier, division, points, peak_tier, peak_division, played, wins, losses, streak, shield
              FROM ranked_standings WHERE user_id = :user AND season = :season' . ($lock ? ' FOR UPDATE' : ''),
             ['user' => $userId, 'season' => RankedLeagues::SEASON]
         );
@@ -39,8 +39,10 @@ final class RankedRepository
 
         return [
             'tier' => (int) $row['tier'],
+            'division' => (int) $row['division'],
             'points' => (int) $row['points'],
             'peakTier' => (int) $row['peak_tier'],
+            'peakDivision' => (int) $row['peak_division'],
             'played' => (int) $row['played'],
             'wins' => (int) $row['wins'],
             'losses' => (int) $row['losses'],
@@ -102,18 +104,21 @@ final class RankedRepository
             $new = $result['standing'];
             $db->query(
                 'INSERT INTO ranked_standings
-                    (user_id, season, tier, points, peak_tier, played, wins, losses, streak, shield, updated_at)
-                 VALUES (:user, :season, :tier, :points, :peak, :played, :wins, :losses, :streak, :shield, UTC_TIMESTAMP())
+                    (user_id, season, tier, division, points, peak_tier, peak_division, played, wins, losses, streak, shield, updated_at)
+                 VALUES (:user, :season, :tier, :division, :points, :peak, :peak_division, :played, :wins, :losses, :streak, :shield, UTC_TIMESTAMP())
                  ON DUPLICATE KEY UPDATE
-                    tier = VALUES(tier), points = VALUES(points), peak_tier = VALUES(peak_tier),
+                    tier = VALUES(tier), division = VALUES(division), points = VALUES(points),
+                    peak_tier = VALUES(peak_tier), peak_division = VALUES(peak_division),
                     played = VALUES(played), wins = VALUES(wins), losses = VALUES(losses),
                     streak = VALUES(streak), shield = VALUES(shield), updated_at = VALUES(updated_at)',
                 [
                     'user' => $id,
                     'season' => RankedLeagues::SEASON,
                     'tier' => $new['tier'],
+                    'division' => $new['division'],
                     'points' => $new['points'],
                     'peak' => $new['peakTier'],
+                    'peak_division' => $new['peakDivision'],
                     'played' => $new['played'],
                     'wins' => $new['wins'],
                     'losses' => $new['losses'],
@@ -129,8 +134,10 @@ final class RankedRepository
                 'won' => $won ? 1 : 0,
                 'delta' => $result['delta'],
                 'tier_before' => $old['tier'],
+                'division_before' => RankedLeagues::clampDivision($old['tier'], $old['division']),
                 'points_before' => $old['points'],
                 'tier_after' => $new['tier'],
+                'division_after' => $new['division'],
                 'points_after' => $new['points'],
                 'event' => $result['event'],
                 'created_at' => gmdate('Y-m-d H:i:s'),
@@ -140,8 +147,10 @@ final class RankedRepository
                 'event' => $result['event'],
                 'won' => $won,
                 'tierBefore' => $old['tier'],
+                'divisionBefore' => RankedLeagues::hasDivisions($old['tier']) ? RankedLeagues::clampDivision($old['tier'], $old['division']) : null,
                 'pointsBefore' => $old['points'],
                 'tierAfter' => $new['tier'],
+                'divisionAfter' => RankedLeagues::hasDivisions($new['tier']) ? $new['division'] : null,
                 'pointsAfter' => $new['points'],
             ];
         }
@@ -157,14 +166,19 @@ final class RankedRepository
     public function overview(int $userId): array
     {
         $standing = $this->standing($this->db, $userId);
+        $step = RankedLeagues::step($standing['tier'], $standing['division']);
         $ahead = $this->db->fetch(
             'SELECT
-                SUM(tier > :tier OR (tier = :tier2 AND points > :points)) AS overall,
-                SUM(tier = :tier3 AND points > :points2) AS league,
-                SUM(tier = :tier4) AS members
-             FROM ranked_standings WHERE season = :season AND played > 0',
+                SUM(step > :step OR (step = :step2 AND points > :points)) AS overall,
+                SUM(tier = :tier AND (step > :step3 OR (step = :step4 AND points > :points2))) AS league,
+                SUM(tier = :tier2) AS members
+             FROM (
+                SELECT tier, points, tier * 3 + (3 - division) AS step
+                FROM ranked_standings WHERE season = :season AND played > 0
+             ) ranked',
             [
-                'tier' => $standing['tier'], 'tier2' => $standing['tier'], 'tier3' => $standing['tier'], 'tier4' => $standing['tier'],
+                'step' => $step, 'step2' => $step, 'step3' => $step, 'step4' => $step,
+                'tier' => $standing['tier'], 'tier2' => $standing['tier'],
                 'points' => $standing['points'], 'points2' => $standing['points'],
                 'season' => RankedLeagues::SEASON,
             ]
@@ -195,6 +209,7 @@ final class RankedRepository
                 'promoteAt' => RankedLeagues::PROMOTE_AT,
                 'relegatedPoints' => RankedLeagues::RELEGATED_POINTS,
                 'shieldMatches' => RankedLeagues::SHIELD_MATCHES,
+                'divisions' => RankedLeagues::DIVISIONS,
                 'match' => OnlineX01::RANKED_RULES,
             ],
             'history' => $this->history($userId),
@@ -205,7 +220,8 @@ final class RankedRepository
     public function history(int $userId): array
     {
         $rows = $this->db->fetchAll(
-            'SELECT h.id, h.won, h.delta, h.tier_before, h.points_before, h.tier_after, h.points_after, h.event, h.created_at,
+            'SELECT h.id, h.won, h.delta, h.tier_before, h.division_before, h.points_before,
+                    h.tier_after, h.division_after, h.points_after, h.event, h.created_at,
                     m.public_id AS match_public_id,
                     u.username, u.first_name, u.last_name
              FROM ranked_history h
@@ -224,8 +240,10 @@ final class RankedRepository
             'won' => (int) $row['won'] === 1,
             'delta' => (int) $row['delta'],
             'tierBefore' => (int) $row['tier_before'],
+            'divisionBefore' => RankedLeagues::hasDivisions((int) $row['tier_before']) ? (int) $row['division_before'] : null,
             'pointsBefore' => (int) $row['points_before'],
             'tierAfter' => (int) $row['tier_after'],
+            'divisionAfter' => RankedLeagues::hasDivisions((int) $row['tier_after']) ? (int) $row['division_after'] : null,
             'pointsAfter' => (int) $row['points_after'],
             'event' => $row['event'] !== null ? (string) $row['event'] : null,
             'playedAt' => gmdate('c', (int) strtotime((string) $row['created_at'] . ' UTC')),
@@ -233,22 +251,23 @@ final class RankedRepository
     }
 
     /**
-     * Žebříček jedné ligy, nejvýš 50 hráčů.
+     * Žebříček jedné ligy, nejvýš 50 hráčů. Nejdřív úroveň I, pak II a III.
      *
      * @return list<array<string, mixed>>
      */
     public function leaderboard(int $tier, int $viewerId): array
     {
         $rows = $this->db->fetchAll(
-            'SELECT s.user_id, s.points, s.wins, s.losses, s.streak,
+            'SELECT s.user_id, s.division, s.points, s.wins, s.losses, s.streak,
                     u.public_id, u.username, u.first_name, u.last_name, u.avatar_path, u.profile_revision
              FROM ranked_standings s
              JOIN users u ON u.id = s.user_id
              WHERE s.season = :season AND s.tier = :tier AND s.played > 0
-             ORDER BY s.points DESC, s.wins DESC, s.updated_at ASC
+             ORDER BY s.division ASC, s.points DESC, s.wins DESC, s.updated_at ASC
              LIMIT 50',
             ['season' => RankedLeagues::SEASON, 'tier' => RankedLeagues::clampTier($tier)]
         );
+        $tier = RankedLeagues::clampTier($tier);
         $list = [];
         foreach ($rows as $index => $row) {
             $list[] = [
@@ -259,6 +278,7 @@ final class RankedRepository
                 'photo' => $row['avatar_path'] !== null && $row['avatar_path'] !== ''
                     ? '/' . $row['avatar_path'] . '?v=' . (int) $row['profile_revision']
                     : null,
+                'division' => RankedLeagues::hasDivisions($tier) ? (int) $row['division'] : null,
                 'points' => (int) $row['points'],
                 'wins' => (int) $row['wins'],
                 'losses' => (int) $row['losses'],

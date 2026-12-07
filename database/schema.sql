@@ -199,8 +199,10 @@ CREATE TABLE IF NOT EXISTS ranked_standings (
     user_id BIGINT UNSIGNED NOT NULL,
     season SMALLINT UNSIGNED NOT NULL,
     tier TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    division TINYINT UNSIGNED NOT NULL DEFAULT 3,
     points SMALLINT UNSIGNED NOT NULL DEFAULT 0,
     peak_tier TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    peak_division TINYINT UNSIGNED NOT NULL DEFAULT 3,
     played INT UNSIGNED NOT NULL DEFAULT 0,
     wins INT UNSIGNED NOT NULL DEFAULT 0,
     losses INT UNSIGNED NOT NULL DEFAULT 0,
@@ -209,7 +211,7 @@ CREATE TABLE IF NOT EXISTS ranked_standings (
     updated_at DATETIME NOT NULL,
 
     PRIMARY KEY (user_id, season),
-    KEY ranked_standings_board_index (season, tier, points),
+    KEY ranked_standings_board_index (season, tier, division, points),
     CONSTRAINT ranked_standings_user_fk FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -222,8 +224,10 @@ CREATE TABLE IF NOT EXISTS ranked_history (
     won TINYINT(1) NOT NULL,
     delta SMALLINT NOT NULL,
     tier_before TINYINT UNSIGNED NOT NULL,
+    division_before TINYINT UNSIGNED NOT NULL DEFAULT 3,
     points_before SMALLINT UNSIGNED NOT NULL,
     tier_after TINYINT UNSIGNED NOT NULL,
+    division_after TINYINT UNSIGNED NOT NULL DEFAULT 3,
     points_after SMALLINT UNSIGNED NOT NULL,
     event ENUM('promoted', 'relegated', 'shielded') NULL,
     created_at DATETIME NOT NULL,
