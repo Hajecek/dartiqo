@@ -117,6 +117,7 @@ $router->get('/api/v1/online-invites', [OnlineMatchController::class, 'invites']
 $router->get('/api/v1/ranked', [RankedController::class, 'overview']);
 $router->get('/api/v1/ranked/leaderboard', [RankedController::class, 'leaderboard']);
 $router->post('/api/v1/ranked/queue', [RankedController::class, 'queue']);
+$router->get('/api/v1/ranked/versus/{id}', [RankedController::class, 'versus']);
 $router->post('/api/v1/online-matches/{id}/invites', [OnlineMatchController::class, 'invite']);
 $router->post('/api/v1/online-invites/{id}/accept', [OnlineMatchController::class, 'acceptInvite']);
 $router->post('/api/v1/online-invites/{id}/decline', [OnlineMatchController::class, 'declineInvite']);

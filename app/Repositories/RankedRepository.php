@@ -346,6 +346,90 @@ final class RankedRepository
     }
 
     /** @param array<string, mixed> $row */
+    /**
+     * Úvod ranked zápasu: vzájemné zápasy obou hráčů a jejich forma.
+     * Vidí ho jen hráč, který v zápase sedí.
+     *
+     * @return array{mutual: array{played:int,wins:int,losses:int,draws:int}, recent: list<array<string, mixed>>, you: array<string, mixed>, opponent: array<string, mixed>}
+     */
+    public function versus(int $userId, string $publicId): array
+    {
+        $match = $this->db->fetch(
+            "SELECT user_id, guest_user_id FROM matches WHERE public_id = :id AND kind = 'online' AND state IS NOT NULL",
+            ['id' => $publicId]
+        );
+        if ($match === null) {
+            throw new OnlineMatchException('Zápas neexistuje.', 404);
+        }
+        $host = (int) $match['user_id'];
+        $guest = (int) ($match['guest_user_id'] ?? 0);
+        if ($userId !== $host && $userId !== $guest) {
+            throw new OnlineMatchException('Do tohoto zápasu nepatříš.', 403);
+        }
+        $opponentId = $userId === $host ? $guest : $host;
+        if ($opponentId < 1) {
+            throw new OnlineMatchException('Soupeř ještě není v zápase.', 409);
+        }
+
+        // Každý online zápas má u obou hráčů vlastní záznam se společným client_id.
+        $rows = $this->db->fetchAll(
+            "SELECT a.result, a.average AS mine, b.average AS theirs, a.ranked, COALESCE(a.finished_at, a.updated_at) AS played_at
+             FROM matches a
+             JOIN matches b ON b.client_id = a.client_id AND b.user_id = :opponent AND b.kind = 'online' AND b.state IS NULL
+             WHERE a.user_id = :user AND a.kind = 'online' AND a.state IS NULL
+               AND a.result IN ('won', 'lost', 'draw')
+             ORDER BY a.id DESC",
+            ['user' => $userId, 'opponent' => $opponentId]
+        );
+        $mutual = ['played' => count($rows), 'wins' => 0, 'losses' => 0, 'draws' => 0];
+        foreach ($rows as $row) {
+            match ((string) $row['result']) {
+                'won' => $mutual['wins']++,
+                'lost' => $mutual['losses']++,
+                default => $mutual['draws']++,
+            };
+        }
+        $recent = array_map(static fn (array $row): array => [
+            'result' => (string) $row['result'],
+            'ranked' => (int) $row['ranked'] === 1,
+            'myAverage' => $row['mine'] !== null ? round((float) $row['mine'], 1) : null,
+            'theirAverage' => $row['theirs'] !== null ? round((float) $row['theirs'], 1) : null,
+            'playedAt' => gmdate('c', (int) strtotime((string) $row['played_at'] . ' UTC')),
+        ], array_slice($rows, 0, 5));
+
+        return [
+            'mutual' => $mutual,
+            'recent' => $recent,
+            'you' => $this->form($userId),
+            'opponent' => $this->form($opponentId),
+        ];
+    }
+
+    /**
+     * Forma hráče před zápasem: průměr z posledních zápasů a bilance v rankedu.
+     *
+     * @return array{average: ?float, played:int, wins:int, losses:int, streak:int}
+     */
+    private function form(int $userId): array
+    {
+        $average = $this->db->fetch(
+            "SELECT AVG(average) AS average FROM (
+                SELECT average FROM matches
+                WHERE user_id = :user AND status = 'finished' AND is_solo = 0 AND average IS NOT NULL
+                ORDER BY id DESC LIMIT 20
+             ) recent",
+            ['user' => $userId]
+        );
+        $standing = $this->standing($this->db, $userId);
+
+        return [
+            'average' => $average !== null && $average['average'] !== null ? round((float) $average['average'], 1) : null,
+            'played' => $standing['played'],
+            'wins' => $standing['wins'],
+            'losses' => $standing['losses'],
+            'streak' => $standing['streak'],
+        ];
+    }
     private static function name(array $row): string
     {
         $name = trim((string) ($row['first_name'] ?? '') . ' ' . (string) ($row['last_name'] ?? ''));

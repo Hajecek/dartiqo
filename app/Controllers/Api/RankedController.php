@@ -53,4 +53,20 @@ final class RankedController extends ApiController
         }
         $this->json(['ok' => true, 'match' => $found['match'], 'searching' => $found['searching']]);
     }
+
+    /** @param array<string, string> $params */
+    public function versus(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $id = strtolower((string) ($params['id'] ?? ''));
+        if (preg_match('/^[0-9a-f]{24}$/', $id) !== 1) {
+            $this->json(['ok' => false, 'message' => 'Neplatné id zápasu.'], 422);
+        }
+        try {
+            $versus = (new RankedRepository(db()))->versus((int) $user['id'], $id);
+        } catch (OnlineMatchException $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], $e->status);
+        }
+        $this->json(['ok' => true] + $versus);
+    }
 }
