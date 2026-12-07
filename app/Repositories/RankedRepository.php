@@ -52,10 +52,10 @@ final class RankedRepository
     }
 
     /**
-     * Liga a úroveň více hráčů najednou, pro lobby a seznam soupeřů. Kdo nehrál, je v Bronzu III, Legenda úroveň nemá.
+     * Liga, úroveň a body více hráčů najednou, pro lobby a seznam soupeřů. Kdo nehrál, je v Bronzu III, Legenda úroveň nemá.
      *
      * @param list<int> $userIds
-     * @return array<int, array{tier:int,division:?int}> user id => liga a úroveň
+     * @return array<int, array{tier:int,division:?int,points:int}> user id => liga, úroveň a body
      */
     public function ranks(Database $db, array $userIds): array
     {
@@ -70,16 +70,17 @@ final class RankedRepository
             $params['u' . $index] = $id;
         }
         $rows = $db->fetchAll(
-            'SELECT user_id, tier, division FROM ranked_standings WHERE season = :season AND user_id IN (' . implode(', ', $marks) . ')',
+            'SELECT user_id, tier, division, points FROM ranked_standings WHERE season = :season AND user_id IN (' . implode(', ', $marks) . ')',
             $params
         );
         $fresh = RankedLeagues::fresh();
-        $ranks = array_fill_keys($userIds, ['tier' => $fresh['tier'], 'division' => $fresh['division']]);
+        $ranks = array_fill_keys($userIds, ['tier' => $fresh['tier'], 'division' => $fresh['division'], 'points' => $fresh['points']]);
         foreach ($rows as $row) {
             $tier = RankedLeagues::clampTier((int) $row['tier']);
             $ranks[(int) $row['user_id']] = [
                 'tier' => $tier,
                 'division' => RankedLeagues::hasDivisions($tier) ? RankedLeagues::clampDivision($tier, (int) $row['division']) : null,
+                'points' => max(0, (int) $row['points']),
             ];
         }
 

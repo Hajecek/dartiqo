@@ -1552,6 +1552,7 @@ final class OnlineMatchRepository
                 'rating' => (int) $player['rating'],
                 'tier' => $ranks[$userId]['tier'] ?? null,
                 'division' => $ranks[$userId]['division'] ?? null,
+                'rankedPoints' => $ranks[$userId]['points'] ?? null,
                 'matchCompletion' => $completion[$userId] ?? ['completed' => 0, 'abandoned' => 0, 'percent' => null],
             ];
         }
