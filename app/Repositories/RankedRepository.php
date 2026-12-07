@@ -1,0 +1,329 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repositories;
+
+use App\Core\Database;
+use App\Services\OnlineMatchException;
+use App\Services\OnlineX01;
+use App\Services\RankedLeagues;
+
+/**
+ * Pořadí v rankedu: liga, body a historie změn za sezónu.
+ * Zápas se hraje jako běžné ranked online lobby, tady se jen hledá soupeř a počítají body.
+ */
+final class RankedRepository
+{
+    private const HISTORY = 20;
+
+    public function __construct(private readonly Database $db)
+    {
+    }
+
+    /**
+     * Pořadí hráče v sezóně. Kdo ještě nehrál, začíná v Bronzu na nule.
+     *
+     * @return array{tier:int,points:int,peakTier:int,played:int,wins:int,losses:int,streak:int,shield:int}
+     */
+    public function standing(Database $db, int $userId, bool $lock = false): array
+    {
+        $row = $db->fetch(
+            'SELECT tier, points, peak_tier, played, wins, losses, streak, shield
+             FROM ranked_standings WHERE user_id = :user AND season = :season' . ($lock ? ' FOR UPDATE' : ''),
+            ['user' => $userId, 'season' => RankedLeagues::SEASON]
+        );
+        if ($row === null) {
+            return RankedLeagues::fresh();
+        }
+
+        return [
+            'tier' => (int) $row['tier'],
+            'points' => (int) $row['points'],
+            'peakTier' => (int) $row['peak_tier'],
+            'played' => (int) $row['played'],
+            'wins' => (int) $row['wins'],
+            'losses' => (int) $row['losses'],
+            'streak' => (int) $row['streak'],
+            'shield' => (int) $row['shield'],
+        ];
+    }
+
+    /**
+     * Ligy více hráčů najednou, pro lobby a seznam soupeřů.
+     *
+     * @param list<int> $userIds
+     * @return array<int, int> user id => tier
+     */
+    public function tiers(Database $db, array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_filter($userIds, static fn (int $id): bool => $id > 0)));
+        if ($userIds === []) {
+            return [];
+        }
+        $params = ['season' => RankedLeagues::SEASON];
+        $marks = [];
+        foreach ($userIds as $index => $id) {
+            $marks[] = ':u' . $index;
+            $params['u' . $index] = $id;
+        }
+        $rows = $db->fetchAll(
+            'SELECT user_id, tier FROM ranked_standings WHERE season = :season AND user_id IN (' . implode(', ', $marks) . ')',
+            $params
+        );
+        $tiers = array_fill_keys($userIds, 0);
+        foreach ($rows as $row) {
+            $tiers[(int) $row['user_id']] = (int) $row['tier'];
+        }
+
+        return $tiers;
+    }
+
+    /**
+     * Započítá dohraný ranked zápas oběma hráčům. Volá se uvnitř transakce zápasu.
+     *
+     * @param array<int, int> $userIds slot => user id
+     * @return array<int, array<string, mixed>> slot => změna pro klienta
+     */
+    public function settle(Database $db, int $matchId, array $userIds, int $winnerSlot): array
+    {
+        $sorted = array_values($userIds);
+        sort($sorted);
+        $before = [];
+        foreach ($sorted as $id) {
+            $before[$id] = $this->standing($db, $id, true);
+        }
+        $changes = [];
+        foreach ($userIds as $slot => $id) {
+            $opponent = $userIds[1 - $slot] ?? 0;
+            $won = $slot === $winnerSlot;
+            $old = $before[$id];
+            $result = RankedLeagues::apply($old, $won, (int) ($before[$opponent]['tier'] ?? 0));
+            $new = $result['standing'];
+            $db->query(
+                'INSERT INTO ranked_standings
+                    (user_id, season, tier, points, peak_tier, played, wins, losses, streak, shield, updated_at)
+                 VALUES (:user, :season, :tier, :points, :peak, :played, :wins, :losses, :streak, :shield, UTC_TIMESTAMP())
+                 ON DUPLICATE KEY UPDATE
+                    tier = VALUES(tier), points = VALUES(points), peak_tier = VALUES(peak_tier),
+                    played = VALUES(played), wins = VALUES(wins), losses = VALUES(losses),
+                    streak = VALUES(streak), shield = VALUES(shield), updated_at = VALUES(updated_at)',
+                [
+                    'user' => $id,
+                    'season' => RankedLeagues::SEASON,
+                    'tier' => $new['tier'],
+                    'points' => $new['points'],
+                    'peak' => $new['peakTier'],
+                    'played' => $new['played'],
+                    'wins' => $new['wins'],
+                    'losses' => $new['losses'],
+                    'streak' => $new['streak'],
+                    'shield' => $new['shield'],
+                ]
+            );
+            $db->insert('ranked_history', [
+                'user_id' => $id,
+                'season' => RankedLeagues::SEASON,
+                'match_id' => $matchId,
+                'opponent_user_id' => $opponent > 0 ? $opponent : null,
+                'won' => $won ? 1 : 0,
+                'delta' => $result['delta'],
+                'tier_before' => $old['tier'],
+                'points_before' => $old['points'],
+                'tier_after' => $new['tier'],
+                'points_after' => $new['points'],
+                'event' => $result['event'],
+                'created_at' => gmdate('Y-m-d H:i:s'),
+            ]);
+            $changes[$slot] = [
+                'delta' => $result['delta'],
+                'event' => $result['event'],
+                'won' => $won,
+                'tierBefore' => $old['tier'],
+                'pointsBefore' => $old['points'],
+                'tierAfter' => $new['tier'],
+                'pointsAfter' => $new['points'],
+            ];
+        }
+
+        return $changes;
+    }
+
+    /**
+     * Přehled pro obrazovku Ranked: liga, body, pozice, ligy a poslední zápasy.
+     *
+     * @return array<string, mixed>
+     */
+    public function overview(int $userId): array
+    {
+        $standing = $this->standing($this->db, $userId);
+        $ahead = $this->db->fetch(
+            'SELECT
+                SUM(tier > :tier OR (tier = :tier2 AND points > :points)) AS overall,
+                SUM(tier = :tier3 AND points > :points2) AS league,
+                SUM(tier = :tier4) AS members
+             FROM ranked_standings WHERE season = :season AND played > 0',
+            [
+                'tier' => $standing['tier'], 'tier2' => $standing['tier'], 'tier3' => $standing['tier'], 'tier4' => $standing['tier'],
+                'points' => $standing['points'], 'points2' => $standing['points'],
+                'season' => RankedLeagues::SEASON,
+            ]
+        );
+        $counts = [];
+        foreach ($this->db->fetchAll(
+            'SELECT tier, COUNT(*) AS players FROM ranked_standings WHERE season = :season AND played > 0 GROUP BY tier',
+            ['season' => RankedLeagues::SEASON]
+        ) as $row) {
+            $counts[(int) $row['tier']] = (int) $row['players'];
+        }
+        $leagues = RankedLeagues::catalog();
+        foreach ($leagues as &$league) {
+            $league['players'] = $counts[$league['tier']] ?? 0;
+        }
+        unset($league);
+
+        $present = RankedLeagues::present($standing);
+        $present['position'] = $standing['played'] > 0 ? (int) ($ahead['overall'] ?? 0) + 1 : null;
+        $present['leaguePosition'] = $standing['played'] > 0 ? (int) ($ahead['league'] ?? 0) + 1 : null;
+        $present['leaguePlayers'] = (int) ($ahead['members'] ?? 0);
+
+        return [
+            'season' => ['id' => RankedLeagues::SEASON, 'name' => RankedLeagues::SEASON_NAME],
+            'standing' => $present,
+            'leagues' => $leagues,
+            'rules' => [
+                'promoteAt' => RankedLeagues::PROMOTE_AT,
+                'relegatedPoints' => RankedLeagues::RELEGATED_POINTS,
+                'shieldMatches' => RankedLeagues::SHIELD_MATCHES,
+                'match' => OnlineX01::RANKED_RULES,
+            ],
+            'history' => $this->history($userId),
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function history(int $userId): array
+    {
+        $rows = $this->db->fetchAll(
+            'SELECT h.id, h.won, h.delta, h.tier_before, h.points_before, h.tier_after, h.points_after, h.event, h.created_at,
+                    m.public_id AS match_public_id,
+                    u.username, u.first_name, u.last_name
+             FROM ranked_history h
+             LEFT JOIN matches m ON m.id = h.match_id
+             LEFT JOIN users u ON u.id = h.opponent_user_id
+             WHERE h.user_id = :user AND h.season = :season
+             ORDER BY h.id DESC
+             LIMIT ' . self::HISTORY,
+            ['user' => $userId, 'season' => RankedLeagues::SEASON]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'matchId' => $row['match_public_id'] !== null ? (string) $row['match_public_id'] : null,
+            'opponent' => $row['username'] !== null ? self::name($row) : null,
+            'won' => (int) $row['won'] === 1,
+            'delta' => (int) $row['delta'],
+            'tierBefore' => (int) $row['tier_before'],
+            'pointsBefore' => (int) $row['points_before'],
+            'tierAfter' => (int) $row['tier_after'],
+            'pointsAfter' => (int) $row['points_after'],
+            'event' => $row['event'] !== null ? (string) $row['event'] : null,
+            'playedAt' => gmdate('c', (int) strtotime((string) $row['created_at'] . ' UTC')),
+        ], $rows);
+    }
+
+    /**
+     * Žebříček jedné ligy, nejvýš 50 hráčů.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function leaderboard(int $tier, int $viewerId): array
+    {
+        $rows = $this->db->fetchAll(
+            'SELECT s.user_id, s.points, s.wins, s.losses, s.streak,
+                    u.public_id, u.username, u.first_name, u.last_name, u.avatar_path, u.profile_revision
+             FROM ranked_standings s
+             JOIN users u ON u.id = s.user_id
+             WHERE s.season = :season AND s.tier = :tier AND s.played > 0
+             ORDER BY s.points DESC, s.wins DESC, s.updated_at ASC
+             LIMIT 50',
+            ['season' => RankedLeagues::SEASON, 'tier' => RankedLeagues::clampTier($tier)]
+        );
+        $list = [];
+        foreach ($rows as $index => $row) {
+            $list[] = [
+                'position' => $index + 1,
+                'id' => (string) $row['public_id'],
+                'name' => self::name($row),
+                'username' => (string) $row['username'],
+                'photo' => $row['avatar_path'] !== null && $row['avatar_path'] !== ''
+                    ? '/' . $row['avatar_path'] . '?v=' . (int) $row['profile_revision']
+                    : null,
+                'points' => (int) $row['points'],
+                'wins' => (int) $row['wins'],
+                'losses' => (int) $row['losses'],
+                'streak' => (int) $row['streak'],
+                'you' => (int) $row['user_id'] === $viewerId,
+            ];
+        }
+
+        return $list;
+    }
+
+    /**
+     * Najde soupeře. Rozehraný ranked zápas vrátí, jinak se připojí k čekajícímu hráči
+     * z blízké ligy, a když nikdo nečeká, založí vlastní ranked lobby a čeká na soupeře.
+     *
+     * @param array<string, mixed> $user
+     * @return array{match: array<string, mixed>, searching: bool}
+     */
+    public function queue(array $user): array
+    {
+        $online = new OnlineMatchRepository($this->db);
+        $userId = (int) $user['id'];
+        $current = $online->current($userId);
+        if (is_array($current) && ($current['kind'] ?? '') === 'ranked'
+            && in_array($current['status'] ?? '', ['lobby', 'live'], true)) {
+            return ['match' => $current, 'searching' => $current['status'] === 'lobby' && count($current['players'] ?? []) < 2];
+        }
+        if (is_array($current) && ($current['status'] ?? '') === 'live') {
+            throw new OnlineMatchException('Nejdřív dohraj rozehraný online zápas.', 409, 'busy', $current);
+        }
+
+        $tier = $this->standing($this->db, $userId)['tier'];
+        $rows = $this->db->fetchAll(
+            'SELECT m.public_id, COALESCE(s.tier, 0) AS tier
+             FROM matches m
+             LEFT JOIN ranked_standings s ON s.user_id = m.user_id AND s.season = :season
+             WHERE m.kind = \'online\' AND m.ranked = 1 AND m.state IS NOT NULL
+               AND m.status = \'lobby\' AND m.visibility = \'public\' AND m.expires_at > :now
+               AND m.user_id <> :viewer AND m.guest_user_id IS NULL
+             ORDER BY ABS(COALESCE(s.tier, 0) - :tier) ASC, m.created_at ASC
+             LIMIT 10',
+            ['season' => RankedLeagues::SEASON, 'now' => gmdate('Y-m-d H:i:s'), 'viewer' => $userId, 'tier' => $tier]
+        );
+        // Nejdřív soupeři z blízkých lig. Vzdálenější až potom, ať se při málo hráčích vůbec hraje.
+        usort($rows, static fn (array $a, array $b): int =>
+            (abs((int) $a['tier'] - $tier) > RankedLeagues::MATCH_RANGE) <=> (abs((int) $b['tier'] - $tier) > RankedLeagues::MATCH_RANGE));
+        foreach ($rows as $row) {
+            try {
+                return ['match' => $online->joinPublic($user, (string) $row['public_id']), 'searching' => false];
+            } catch (OnlineMatchException $e) {
+                // Někdo byl rychlejší nebo lobby mezitím zmizelo. Zkusí se další.
+                if (!in_array($e->error, ['full', null], true)) {
+                    throw $e;
+                }
+            }
+        }
+
+        return ['match' => $online->create($user, OnlineX01::lobby(['kind' => 'ranked'])), 'searching' => true];
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function name(array $row): string
+    {
+        $name = trim((string) ($row['first_name'] ?? '') . ' ' . (string) ($row['last_name'] ?? ''));
+
+        return $name !== '' ? $name : (string) ($row['username'] ?? 'Hráč');
+    }
+}
