@@ -67,6 +67,109 @@ final class RankingEngine
         return GameDate::of($earnedOn)->modify('+' . (int) $rule['window_years'] . ' years')->format('Y-m-d');
     }
 
+    /** Posun termínu, nad který se turnaj bere jako přesunutý a peníze platí do výročí (pravidlo PDC). */
+    public const CALENDAR_SHIFT_DAYS = 92;
+
+    /**
+     * Obhajoba prize money jako v PDC: peníze z turnaje vypadnou z klouzavého žebříčku se začátkem
+     * stejného turnaje o okno později (Order of Merit o 2 roky, ProTour o rok), ne k přesnému výročí.
+     * Hráč je tak „obhajuje“: stará částka zmizí a nová přibude u téhož turnaje.
+     *
+     * Když stejný turnaj v kalendáři není (nehraje se, byl zrušen) nebo se v kalendáři výrazně posunul,
+     * platí peníze do výročí výhry, jako to PDC dělá u turnajů, které z kalendáře vypadnou nebo změní termín.
+     * Úvodní referenční částky (bez turnaje) se nemění. Idempotentní, volá se po otevření sezóny a každý měsíc.
+     *
+     * @return int počet upravených dvojic turnaj–žebříček
+     */
+    public function alignToCorrespondingEvents(int $careerId): int
+    {
+        $rolling = array_filter($this->rules(), static fn (array $r): bool => $r['window_type'] === 'rolling_years' && (int) $r['window_years'] > 0);
+        if ($rolling === []) {
+            return 0;
+        }
+        $tournaments = $this->db->fetchAll(
+            'SELECT t.id, t.season, t.name, t.start_date, t.status, e.tournament_id AS pdc_tournament_id, e.series, e.edition_no
+             FROM career_tournaments t LEFT JOIN pdc_tournament_editions e ON e.id = t.pdc_edition_id
+             WHERE t.career_id = ?',
+            [$careerId]
+        );
+        // Stejný turnaj v jiné sezóně: podle edice PDC (turnaj + pořadí v sérii), jinak podle názvu bez letopočtu
+        $starts = [];
+        foreach ($tournaments as $t) {
+            if ($t['status'] !== 'cancelled') {
+                $starts[self::eventKey($t) . '@' . $t['season']] ??= (string) $t['start_date'];
+            }
+        }
+        $credited = $this->db->fetchAll(
+            'SELECT career_tournament_id, ranking_system, MIN(earned_on) AS earned_on, MIN(expires_on) AS expires_on, COUNT(DISTINCT expires_on) AS variants
+             FROM career_ranking_transactions
+             WHERE career_id = ? AND career_tournament_id IS NOT NULL AND ranking_system IN (' . implode(', ', array_fill(0, count($rolling), '?')) . ')
+             GROUP BY career_tournament_id, ranking_system',
+            array_merge([$careerId], array_keys($rolling))
+        );
+        $byId = array_column($tournaments, null, 'id');
+        $changed = 0;
+        foreach ($credited as $c) {
+            $t = $byId[$c['career_tournament_id']] ?? null;
+            if ($t === null) {
+                continue;
+            }
+            $system = (string) $c['ranking_system'];
+            $earned = (string) $c['earned_on'];
+            $anniversary = (string) $this->expiresOn($system, $earned, (int) $t['season']);
+            $expires = $anniversary;
+            $next = $starts[self::eventKey($t) . '@' . ((int) $t['season'] + (int) $rolling[$system]['window_years'])] ?? null;
+            if ($next !== null && $next > $earned && abs(GameDate::diffDays($next, $anniversary)) <= self::CALENDAR_SHIFT_DAYS) {
+                $expires = $next;
+            }
+            if ((int) $c['variants'] === 1 && $c['expires_on'] === $expires) {
+                continue;
+            }
+            $this->db->query(
+                'UPDATE career_ranking_transactions SET expires_on = ? WHERE career_id = ? AND career_tournament_id = ? AND ranking_system = ?',
+                [$expires, $careerId, (int) $t['id'], $system]
+            );
+            $changed++;
+        }
+
+        return $changed;
+    }
+
+    /**
+     * Prize money, kterou hráči u turnaje obhajují: co získali u stejného turnaje před oknem žebříčku
+     * a co se se začátkem tohoto turnaje ze žebříčku odečte.
+     *
+     * @return array<int, float> career_player_id => částka
+     */
+    public function defending(int $careerId, int $tournamentId, string $system = 'pdc_order_of_merit'): array
+    {
+        $t = $this->db->fetch('SELECT start_date FROM career_tournaments WHERE id = ? AND career_id = ?', [$tournamentId, $careerId]);
+        if ($t === null) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->db->fetchAll(
+            'SELECT career_player_id, SUM(amount) AS total FROM career_ranking_transactions
+             WHERE career_id = ? AND ranking_system = ? AND career_tournament_id IS NOT NULL AND career_tournament_id <> ? AND expires_on = ?
+             GROUP BY career_player_id',
+            [$careerId, $system, $tournamentId, $t['start_date']]
+        ) as $r) {
+            $out[(int) $r['career_player_id']] = (float) $r['total'];
+        }
+
+        return $out;
+    }
+
+    /** @param array<string, mixed> $t */
+    private static function eventKey(array $t): string
+    {
+        if ($t['pdc_tournament_id'] !== null) {
+            return 'pdc:' . $t['pdc_tournament_id'] . ':' . ($t['series'] ?? '') . ':' . $t['edition_no'];
+        }
+
+        return 'name:' . mb_strtolower(trim((string) preg_replace('/\s+(19|20)\d{2}$/', '', (string) $t['name'])));
+    }
+
     /** Připíše prize money do žebříčku. Vrací false, když už transakce existuje. */
     public function credit(int $careerId, int $playerId, ?int $tournamentId, string $system, string $resultKey, float $amount, string $earnedOn, ?string $expiresOn, string $key): bool
     {

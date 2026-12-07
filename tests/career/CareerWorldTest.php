@@ -6,6 +6,7 @@ use App\Career\CareerEngine;
 use App\Career\Engine\DartAI;
 use App\Career\Engine\MatchSimulator;
 use App\Career\Support\DeterministicRandom;
+use App\Career\Support\GameDate;
 
 /** Fáze 2–4: turnaje, zápasy, žebříčky, Tour Card, sezóny, finance, trénink. */
 const USER_W = 900100;
@@ -683,4 +684,61 @@ test('program: u nadcházejících turnajů je vidět, jestli na ně hráč smí
         $seen[$e['access']] = true;
     }
     ok(isset($seen['none']), 'hráč s Tour Card má v programu i turnaj, kam nesmí: ' . implode(', ', array_keys($seen)));
+});
+
+test('žebříčky: prize money se obhajuje u stejného turnaje o 2 roky (ProTour o rok) později, jinak platí do výročí', function (): void {
+    $c = newCareer(USER_W, ['start_level' => 'tour_card']);
+    $cid = (int) row($c['id'])['id'];
+    $db = career_db();
+    $r = engine()->world->rankings;
+    $pid = (int) $db->fetch('SELECT id FROM career_players WHERE career_id = ? AND is_user = 0 ORDER BY id LIMIT 1', [$cid])['id'];
+    $add = function (string $name, int $season, string $start, string $status = 'completed') use ($db, $cid): int {
+        return $db->insert('career_tournaments', [
+            'career_id' => $cid, 'season' => $season, 'name' => $name, 'category' => 'test', 'tier' => 'protour',
+            'start_date' => $start, 'end_date' => GameDate::addDays($start, 1), 'is_ranking' => 1, 'is_simulated' => 1, 'status' => $status,
+        ]);
+    };
+    $credit = function (int $tid, string $key, float $amount, string $date) use ($r, $cid, $pid): void {
+        foreach (['pdc_order_of_merit', 'protour_order_of_merit'] as $system) {
+            $r->credit($cid, $pid, $tid, $system, 'W', $amount, $date, $r->expiresOn($system, $date, 2026), 'def:' . $key . ':' . $system);
+        }
+    };
+    $expires = fn (int $tid, string $system): ?string => $db->fetch('SELECT expires_on FROM career_ranking_transactions WHERE career_tournament_id = ? AND ranking_system = ?', [$tid, $system])['expires_on'] ?? null;
+
+    // Stejný turnaj se hraje každý rok, v roce 2028 o pár dní dřív než k výročí
+    $open26 = $add('Defence Open 2026', 2026, '2026-05-10');
+    $add('Defence Open 2027', 2027, '2027-05-08', 'scheduled');
+    $open28 = $add('Defence Open 2028', 2028, '2028-05-06', 'scheduled');
+    $credit($open26, 'open', 50000, '2026-05-11');
+    // Turnaj, který z kalendáře vypadl, a turnaj, který se o půl roku přesunul
+    $lapsed = $add('Lapsed Cup 2026', 2026, '2026-06-01');
+    $credit($lapsed, 'lapsed', 7000, '2026-06-02');
+    $moved = $add('Moved Masters 2026', 2026, '2026-03-01');
+    $add('Moved Masters 2028', 2028, '2028-09-20', 'scheduled');
+    $credit($moved, 'moved', 3000, '2026-03-02');
+    // Zrušený turnaj o dva roky později se neobhajuje
+    $cancelled = $add('Cancelled Classic 2026', 2026, '2026-07-01');
+    $add('Cancelled Classic 2028', 2028, '2028-07-01', 'cancelled');
+    $credit($cancelled, 'cancelled', 1000, '2026-07-02');
+
+    ok($r->alignToCorrespondingEvents($cid) >= 2);
+    same('2028-05-06', $expires($open26, 'pdc_order_of_merit'), 'OoM: odpadne se začátkem stejného turnaje o 2 roky později');
+    same('2027-05-08', $expires($open26, 'protour_order_of_merit'), 'ProTour: odpadne se začátkem stejného turnaje o rok později');
+    same('2028-06-02', $expires($lapsed, 'pdc_order_of_merit'), 'turnaj mimo kalendář: výročí');
+    same('2028-03-02', $expires($moved, 'pdc_order_of_merit'), 'přesunutý turnaj: výročí');
+    same('2028-07-02', $expires($cancelled, 'pdc_order_of_merit'), 'zrušený turnaj: výročí');
+    same(0, $r->alignToCorrespondingEvents($cid), 'opakované zarovnání nic nemění');
+
+    $amount = function (string $date) use ($r, $cid, $pid): float {
+        foreach ($r->standings($cid, 'pdc_order_of_merit', $date) as $s) {
+            if ($s['player_id'] === $pid) {
+                return $s['amount'];
+            }
+        }
+
+        return 0.0;
+    };
+    $before = $amount('2028-05-05');
+    same(50000.0, $before - $amount('2028-05-06'), 'den před turnajem peníze ještě platí, v den startu se odečtou');
+    same([$pid => 50000.0], array_intersect_key($r->defending($cid, $open28), [$pid => true]), 'hráč u turnaje obhajuje částku z ročníku 2026');
 });
