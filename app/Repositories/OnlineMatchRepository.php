@@ -487,6 +487,8 @@ final class OnlineMatchRepository
             $db->query('UPDATE users SET rating = :rating WHERE id = :user', ['rating' => $after, 'user' => $id]);
         }
         $state['rating'] = $change;
+        // Ligy a body rankedu. Elo zůstává pro párování, hráč vidí hlavně ligu.
+        $state['league'] = (new RankedRepository($db))->settle($db, (int) $match['id'], $ids, $winnerSlot);
 
         return $state;
     }
@@ -1524,6 +1526,9 @@ final class OnlineMatchRepository
             static fn (array $player): int => (int) $player['user_id'],
             $players
         ), true);
+        $tiers = $this->isRanked($match)
+            ? (new RankedRepository($db))->tiers($db, array_map(static fn (array $player): int => (int) $player['user_id'], $players))
+            : [];
         $listed = [];
         foreach ($players as $player) {
             $score = $scores[(int) $player['user_id']] ?? null;
@@ -1540,6 +1545,7 @@ final class OnlineMatchRepository
                 'legs' => (int) (is_array($score) ? $score['legs'] : 0),
                 'sets' => (int) (is_array($score) ? ($score['sets'] ?? 0) : 0),
                 'rating' => (int) $player['rating'],
+                'tier' => $tiers[(int) $player['user_id']] ?? null,
                 'matchCompletion' => $completion[$userId] ?? ['completed' => 0, 'abandoned' => 0, 'percent' => null],
             ];
         }
@@ -1553,6 +1559,7 @@ final class OnlineMatchRepository
             'kind' => $this->isRanked($match) ? 'ranked' : 'classic',
             'visibility' => (string) ($match['visibility'] ?? 'private'),
             'ratingChange' => $change,
+            'leagueChange' => $slot !== null && is_array($state['league'][$slot] ?? null) ? $state['league'][$slot] : null,
             'status' => ($state['forfeit'] ?? false) === true ? 'abandoned' : (string) $match['status'],
             'seq' => (int) $match['seq'],
             'yourSlot' => $slot,
