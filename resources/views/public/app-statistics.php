@@ -59,7 +59,7 @@ $sec = static fn (string $icon, string $title, string $extra = ''): string => '<
 .sx-hero{display:grid;gap:22px}
 @media (min-width:900px){.sx-hero{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:center}}
 .sx-ring{--p:0;position:relative;width:112px;height:112px;flex:none;border-radius:50%;background:conic-gradient(#34d399 calc(var(--p)*1%),rgb(255 255 255 / .1) 0)}
-.sx-ring::before{content:"";position:absolute;inset:9px;border-radius:50%;background:var(--ui-surface)}
+.sx-ring::before{content:"";position:absolute;inset:9px;border-radius:50%;background:var(--ui-panel)}
 [data-theme=light] .sx-ring::before{background:#fff}
 .sx-ring>span{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
 .sx-ring strong{font-size:24px;font-weight:800;line-height:1}
