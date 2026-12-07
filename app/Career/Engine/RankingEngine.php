@@ -64,7 +64,14 @@ final class RankingEngine
             return sprintf('%04d-01-20', $season + 1);
         }
 
-        return GameDate::of($earnedOn)->modify('+' . (int) $rule['window_years'] . ' years')->format('Y-m-d');
+        // PDC počítá okno v týdnech: světový žebříček 104 týdnů, ProTour 52 týdnů (rok = 52 týdnů)
+        return GameDate::of($earnedOn)->modify('+' . self::windowWeeks($rule) . ' weeks')->format('Y-m-d');
+    }
+
+    /** @param array<string, mixed> $rule */
+    public static function windowWeeks(array $rule): int
+    {
+        return 52 * (int) $rule['window_years'];
     }
 
     /** Posun termínu, nad který se turnaj bere jako přesunutý a peníze platí do výročí (pravidlo PDC). */
@@ -72,11 +79,11 @@ final class RankingEngine
 
     /**
      * Obhajoba prize money jako v PDC: peníze z turnaje vypadnou z klouzavého žebříčku se začátkem
-     * stejného turnaje o okno později (Order of Merit o 2 roky, ProTour o rok), ne k přesnému výročí.
+     * stejného turnaje o okno později (světový žebříček o 104 týdnů, ProTour o 52 týdnů), ne k přesnému konci okna.
      * Hráč je tak „obhajuje“: stará částka zmizí a nová přibude u téhož turnaje.
      *
      * Když stejný turnaj v kalendáři není (nehraje se, byl zrušen) nebo se v kalendáři výrazně posunul,
-     * platí peníze do výročí výhry, jako to PDC dělá u turnajů, které z kalendáře vypadnou nebo změní termín.
+     * platí peníze celé okno od výhry (104 nebo 52 týdnů), jako to PDC dělá u turnajů, které z kalendáře vypadnou nebo změní termín.
      * Úvodní referenční částky (bez turnaje) se nemění. Idempotentní, volá se po otevření sezóny a každý měsíc.
      *
      * @return int počet upravených dvojic turnaj–žebříček

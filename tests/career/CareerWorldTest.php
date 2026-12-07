@@ -584,8 +584,8 @@ test('žebříčky: European Tour a Players Championship jsou sezónní, ProTour
     $r = engine()->world->rankings;
     same('2027-01-20', $r->expiresOn('european_tour_order_of_merit', '2026-05-10', 2026));
     same('2027-01-20', $r->expiresOn('players_championship_order_of_merit', '2026-05-10', 2026));
-    same('2027-05-10', $r->expiresOn('protour_order_of_merit', '2026-05-10', 2026));
-    same('2028-05-10', $r->expiresOn('pdc_order_of_merit', '2026-05-10', 2026));
+    same('2027-05-09', $r->expiresOn('protour_order_of_merit', '2026-05-10', 2026), 'ProTour: 52 týdnů');
+    same('2028-05-07', $r->expiresOn('pdc_order_of_merit', '2026-05-10', 2026), 'světový žebříček: 104 týdnů');
     $systems = $r->systemsFor(['tier' => 'european', 'is_ranking' => 1]);
     sort($systems);
     same(['european_tour_order_of_merit', 'pdc_order_of_merit', 'protour_order_of_merit'], $systems);
@@ -725,9 +725,9 @@ test('žebříčky: prize money se obhajuje u stejného turnaje o 2 roky (ProTou
     ok($r->alignToCorrespondingEvents($cid) >= 2);
     same('2028-05-06', $expires($open26, 'pdc_order_of_merit'), 'OoM: odpadne se začátkem stejného turnaje o 2 roky později');
     same('2027-05-08', $expires($open26, 'protour_order_of_merit'), 'ProTour: odpadne se začátkem stejného turnaje o rok později');
-    same('2028-06-02', $expires($lapsed, 'pdc_order_of_merit'), 'turnaj mimo kalendář: výročí');
-    same('2028-03-02', $expires($moved, 'pdc_order_of_merit'), 'přesunutý turnaj: výročí');
-    same('2028-07-02', $expires($cancelled, 'pdc_order_of_merit'), 'zrušený turnaj: výročí');
+    same('2028-05-30', $expires($lapsed, 'pdc_order_of_merit'), 'turnaj mimo kalendář: 104 týdnů od výhry');
+    same('2028-02-28', $expires($moved, 'pdc_order_of_merit'), 'přesunutý turnaj: 104 týdnů od výhry');
+    same('2028-06-29', $expires($cancelled, 'pdc_order_of_merit'), 'zrušený turnaj: 104 týdnů od výhry');
     same(0, $r->alignToCorrespondingEvents($cid), 'opakované zarovnání nic nemění');
 
     $amount = function (string $date) use ($r, $cid, $pid): float {

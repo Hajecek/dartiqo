@@ -5,7 +5,7 @@ require_once __DIR__ . '/_helpers.php';
 /** @var array<string, mixed> $info */
 $base = '/app/career/' . $state['career']['id'];
 $pageTitle = $info['name'];
-$pageLead = ($info['rule']['window_type'] === 'season' ? 'Počítá se prize money z aktuální sezóny.' : 'Počítá se prize money za posledních ' . ($info['rule']['window_years'] === 1 ? '12 měsíců' : $info['rule']['window_years'] . ' roky') . ' k hernímu datu.') . ' ' . ($info['rule']['notes'] ?? '');
+$pageLead = ($info['rule']['window_type'] === 'season' ? 'Počítá se prize money z aktuální sezóny.' : 'Počítá se prize money za posledních ' . (52 * (int) $info['rule']['window_years']) . ' týdnů k hernímu datu.') . ' ' . ($info['rule']['notes'] ?? '');
 $money = static fn (float $v): string => '£' . number_format($v, 0, ',', ' ');
 ?>
 <main class="mx-auto w-full max-w-5xl" data-career-root data-career-base="<?= e(url($base)) ?>" data-version="<?= (int) $state['career']['state_version'] ?>">
