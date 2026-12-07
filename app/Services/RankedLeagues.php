@@ -27,8 +27,11 @@ final class RankedLeagues
     public const RELEGATED_POINTS = 70;
     /** Kolik zápasů po postupu do nové ligy nejde sestoupit. */
     public const SHIELD_MATCHES = 3;
-    /** Soupeře hledáme nejdřív v okolí tolika lig. */
-    public const MATCH_RANGE = 1;
+    /**
+     * Jak daleko (v ligách) smí být soupeř podle toho, jak dlouho se čeká.
+     * Klíč jsou sekundy čekání, hodnota rozdíl lig. Poslední krok pustí kohokoli.
+     */
+    public const SEARCH_STEPS = [0 => 0, 20 => 1, 45 => 99];
 
     public const LEAGUES = [
         ['key' => 'bronze', 'name' => 'Bronz'],
@@ -39,6 +42,19 @@ final class RankedLeagues
         ['key' => 'master', 'name' => 'Mistr'],
         ['key' => 'legend', 'name' => 'Legenda'],
     ];
+
+    /** Povolený rozdíl lig po daném čekání. */
+    public static function searchRange(int $waitSeconds): int
+    {
+        $range = 0;
+        foreach (self::SEARCH_STEPS as $after => $gap) {
+            if ($waitSeconds >= $after) {
+                $range = $gap;
+            }
+        }
+
+        return $range;
+    }
 
     public static function top(): int
     {

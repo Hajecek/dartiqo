@@ -299,6 +299,8 @@ final class RankedRepository
     /**
      * Najde soupeře. Rozehraný ranked zápas vrátí, jinak se připojí k čekajícímu hráči
      * z blízké ligy, a když nikdo nečeká, založí vlastní ranked lobby a čeká na soupeře.
+     * Klient volá frontu i během čekání: rozsah lig se s časem rozšiřuje
+     * (RankedLeagues::SEARCH_STEPS) a čekající se spojí se starším čekajícím lobby.
      *
      * @param array<string, mixed> $user
      * @return array{match: array<string, mixed>, searching: bool}
@@ -308,30 +310,62 @@ final class RankedRepository
         $online = new OnlineMatchRepository($this->db);
         $userId = (int) $user['id'];
         $current = $online->current($userId);
+        $waiting = null;
         if (is_array($current) && ($current['kind'] ?? '') === 'ranked'
             && in_array($current['status'] ?? '', ['lobby', 'live'], true)) {
-            return ['match' => $current, 'searching' => $current['status'] === 'lobby' && count($current['players'] ?? []) < 2];
-        }
-        if (is_array($current) && ($current['status'] ?? '') === 'live') {
+            $searching = $current['status'] === 'lobby' && count($current['players'] ?? []) < 2;
+            if (!$searching) {
+                return ['match' => $current, 'searching' => false];
+            }
+            // Hráč už čeká ve vlastním lobby. Zkusí se spojit se starším čekajícím, ať dva hledající nečekají každý zvlášť.
+            $waiting = $this->db->fetch(
+                'SELECT id, user_id, started_at FROM matches WHERE public_id = :id',
+                ['id' => (string) $current['id']]
+            );
+            if ($waiting === null || (int) $waiting['user_id'] !== $userId) {
+                return ['match' => $current, 'searching' => true];
+            }
+        } elseif (is_array($current) && ($current['status'] ?? '') === 'live') {
             throw new OnlineMatchException('Nejdřív dohraj rozehraný online zápas.', 409, 'busy', $current);
         }
 
-        $tier = $this->standing($this->db, $userId)['tier'];
+        $standing = $this->standing($this->db, $userId);
+        $step = RankedLeagues::step($standing['tier'], $standing['division']);
+        $now = time();
+        $myWait = $waiting === null ? 0 : self::waited((string) $waiting['started_at'], $now);
+
         $rows = $this->db->fetchAll(
-            'SELECT m.public_id, COALESCE(s.tier, 0) AS tier
+            'SELECT m.id, m.public_id, m.started_at, COALESCE(s.tier, 0) AS tier, COALESCE(s.division, 3) AS division
              FROM matches m
              LEFT JOIN ranked_standings s ON s.user_id = m.user_id AND s.season = :season
              WHERE m.kind = \'online\' AND m.ranked = 1 AND m.state IS NOT NULL
                AND m.status = \'lobby\' AND m.visibility = \'public\' AND m.expires_at > :now
-               AND m.user_id <> :viewer AND m.guest_user_id IS NULL
-             ORDER BY ABS(COALESCE(s.tier, 0) - :tier) ASC, m.created_at ASC
-             LIMIT 10',
-            ['season' => RankedLeagues::SEASON, 'now' => gmdate('Y-m-d H:i:s'), 'viewer' => $userId, 'tier' => $tier]
+               AND m.user_id <> :viewer AND m.guest_user_id IS NULL AND m.id < :before
+             ORDER BY m.id ASC
+             LIMIT 30',
+            [
+                'season' => RankedLeagues::SEASON,
+                'now' => gmdate('Y-m-d H:i:s', $now),
+                'viewer' => $userId,
+                // Čekající se připojuje jen ke staršímu lobby. Dva čekající se tak nepřetahují navzájem.
+                'before' => $waiting === null ? PHP_INT_MAX : (int) $waiting['id'],
+            ]
         );
-        // Nejdřív soupeři z blízkých lig. Vzdálenější až potom, ať se při málo hráčích vůbec hraje.
-        usort($rows, static fn (array $a, array $b): int =>
-            (abs((int) $a['tier'] - $tier) > RankedLeagues::MATCH_RANGE) <=> (abs((int) $b['tier'] - $tier) > RankedLeagues::MATCH_RANGE));
+        $candidates = [];
         foreach ($rows as $row) {
+            $gap = abs((int) $row['tier'] - $standing['tier']);
+            // Rozsah se rozšiřuje s čekáním. Platí delší čekání z obou, ať dlouho čekající dostane soupeře dřív.
+            $range = max(RankedLeagues::searchRange($myWait), RankedLeagues::searchRange(self::waited((string) $row['started_at'], $now)));
+            if ($gap > $range) {
+                continue;
+            }
+            $row['distance'] = abs(RankedLeagues::step((int) $row['tier'], (int) $row['division']) - $step);
+            $candidates[] = $row;
+        }
+        // Nejbližší úroveň první, při shodě ten, kdo čeká nejdéle.
+        usort($candidates, static fn (array $a, array $b): int =>
+            [$a['distance'], (int) $a['id']] <=> [$b['distance'], (int) $b['id']]);
+        foreach ($candidates as $row) {
             try {
                 return ['match' => $online->joinPublic($user, (string) $row['public_id']), 'searching' => false];
             } catch (OnlineMatchException $e) {
@@ -342,10 +376,21 @@ final class RankedRepository
             }
         }
 
+        if ($waiting !== null) {
+            return ['match' => $online->current($userId) ?? $current, 'searching' => true];
+        }
+
         return ['match' => $online->create($user, OnlineX01::lobby(['kind' => 'ranked'])), 'searching' => true];
     }
 
-    /** @param array<string, mixed> $row */
+    /** Sekundy od založení lobby. */
+    private static function waited(string $startedAt, int $now): int
+    {
+        $start = strtotime($startedAt . ' UTC');
+
+        return $start === false ? 0 : max(0, $now - $start);
+    }
+
     /**
      * Úvod ranked zápasu: vzájemné zápasy obou hráčů a jejich forma.
      * Vidí ho jen hráč, který v zápase sedí.
