@@ -270,7 +270,7 @@ final class SeasonEngine
     {
         $blocked = [];
         foreach ($tournaments as $t) {
-            if ($t['start_date'] !== null && in_array($t['tier'], ['major', 'european'], true)) {
+            if ($t['start_date'] !== null && in_array($t['tier'], ['major', 'world_series', 'european'], true)) {
                 $blocked[] = [$t['start_date'], $t['end_date']];
             }
         }
@@ -291,11 +291,11 @@ final class SeasonEngine
             $end = GameDate::addDays($start, $days - 1);
             // Liga večerů se hraje souběžně s ostatními turnaji: neposouvá se a nic neblokuje
             $eveningLeague = self::isEveningLeague($t);
-            for ($tries = 0; !$eveningLeague && $tries < 8 && $collides($start, $end) && in_array($t['tier'], ['major', 'european', 'protour'], true); $tries++) {
+            for ($tries = 0; !$eveningLeague && $tries < 8 && $collides($start, $end) && in_array($t['tier'], ['major', 'world_series', 'european', 'protour'], true); $tries++) {
                 $start = GameDate::addDays($start, 7);
                 $end = GameDate::addDays($start, $days - 1);
             }
-            if (!$eveningLeague && in_array($t['tier'], ['major', 'european'], true)) {
+            if (!$eveningLeague && in_array($t['tier'], ['major', 'world_series', 'european'], true)) {
                 $blocked[] = [$start, $end];
             }
             $t['start_date'] = $start;
@@ -362,6 +362,8 @@ final class SeasonEngine
             str_contains($c, 'development') || str_contains($c, 'youth') => 'development',
             str_contains($c, 'women') => 'womens',
             str_contains($c, 'players championship final') => 'major',
+            // World Series of Darts (Nordic, US, Bahrain … Darts Masters) jsou exhibice na pozvánku, ne majory; finále ano
+            (str_contains($c, 'world_series') || str_contains($c, 'world series')) && !str_contains($c, 'finals') => 'world_series',
             str_contains($c, 'european tour') || str_contains($c, 'european_tour') => 'european',
             str_contains($c, 'players') || str_contains($c, 'protour') || str_contains($c, 'pro-tour') || str_contains($c, 'pro_tour') => 'protour',
             str_contains($c, 'major') || str_contains($c, 'world') || str_contains($c, 'premier') || str_contains($c, 'invitation') || str_contains($c, 'non_ranked') || str_contains($c, 'masters') => 'major',
@@ -375,7 +377,7 @@ final class SeasonEngine
         return match ($tier) {
             'qschool', 'challenge', 'development', 'womens' => 'no_tour_card',
             'protour', 'european' => 'tour_card',
-            'major' => 'invitation',
+            'major', 'world_series' => 'invitation',
             default => 'open',
         };
     }
