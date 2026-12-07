@@ -1531,8 +1531,8 @@ final class OnlineMatchRepository
             static fn (array $player): int => (int) $player['user_id'],
             $players
         ), true);
-        $tiers = $this->isRanked($match)
-            ? (new RankedRepository($db))->tiers($db, array_map(static fn (array $player): int => (int) $player['user_id'], $players))
+        $ranks = $this->isRanked($match)
+            ? (new RankedRepository($db))->ranks($db, array_map(static fn (array $player): int => (int) $player['user_id'], $players))
             : [];
         $listed = [];
         foreach ($players as $player) {
@@ -1550,7 +1550,8 @@ final class OnlineMatchRepository
                 'legs' => (int) (is_array($score) ? $score['legs'] : 0),
                 'sets' => (int) (is_array($score) ? ($score['sets'] ?? 0) : 0),
                 'rating' => (int) $player['rating'],
-                'tier' => $tiers[(int) $player['user_id']] ?? null,
+                'tier' => $ranks[$userId]['tier'] ?? null,
+                'division' => $ranks[$userId]['division'] ?? null,
                 'matchCompletion' => $completion[$userId] ?? ['completed' => 0, 'abandoned' => 0, 'percent' => null],
             ];
         }
