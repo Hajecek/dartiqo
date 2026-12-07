@@ -87,17 +87,12 @@ final class RankingEngine
         if ($rolling === []) {
             return 0;
         }
-        $tournaments = $this->db->fetchAll(
-            'SELECT t.id, t.season, t.name, t.start_date, t.status, e.tournament_id AS pdc_tournament_id, e.series, e.edition_no
-             FROM career_tournaments t LEFT JOIN pdc_tournament_editions e ON e.id = t.pdc_edition_id
-             WHERE t.career_id = ?',
-            [$careerId]
-        );
+        $tournaments = $this->tournamentsWithKeys($careerId);
         // Stejný turnaj v jiné sezóně: podle edice PDC (turnaj + pořadí v sérii), jinak podle názvu bez letopočtu
         $starts = [];
         foreach ($tournaments as $t) {
             if ($t['status'] !== 'cancelled') {
-                $starts[self::eventKey($t) . '@' . $t['season']] ??= (string) $t['start_date'];
+                $starts[$t['key'] . '@' . $t['season']] ??= (string) $t['start_date'];
             }
         }
         $credited = $this->db->fetchAll(
@@ -118,7 +113,7 @@ final class RankingEngine
             $earned = (string) $c['earned_on'];
             $anniversary = (string) $this->expiresOn($system, $earned, (int) $t['season']);
             $expires = $anniversary;
-            $next = $starts[self::eventKey($t) . '@' . ((int) $t['season'] + (int) $rolling[$system]['window_years'])] ?? null;
+            $next = $starts[$t['key'] . '@' . ((int) $t['season'] + (int) $rolling[$system]['window_years'])] ?? null;
             if ($next !== null && $next > $earned && abs(GameDate::diffDays($next, $anniversary)) <= self::CALENDAR_SHIFT_DAYS) {
                 $expires = $next;
             }
@@ -158,6 +153,63 @@ final class RankingEngine
         }
 
         return $out;
+    }
+
+    /**
+     * Co jeden hráč obhajuje, po turnajích: turnaj, se kterým mu peníze z dřívějšího ročníku odpadnou.
+     * Jen peníze, které skutečně odpadnou se začátkem stejného turnaje (ne k výročí).
+     *
+     * @return array<int, array{amount:float, result:?string, season:int, tournament_id:int}> career_tournament_id => obhajoba
+     */
+    public function defendingFor(int $careerId, int $playerId, string $system = 'pdc_order_of_merit'): array
+    {
+        $years = (int) ($this->rules()[$system]['window_years'] ?? 0);
+        if ($years <= 0 || ($this->rules()[$system]['window_type'] ?? '') !== 'rolling_years') {
+            return [];
+        }
+        $won = $this->db->fetchAll(
+            'SELECT career_tournament_id, MIN(expires_on) AS expires_on, SUM(amount) AS total,
+                    MAX(IF(result_key = \'night_winner_bonus\', NULL, result_key)) AS result_key
+             FROM career_ranking_transactions
+             WHERE career_id = ? AND career_player_id = ? AND ranking_system = ? AND career_tournament_id IS NOT NULL AND expires_on IS NOT NULL
+             GROUP BY career_tournament_id',
+            [$careerId, $playerId, $system]
+        );
+        if ($won === []) {
+            return [];
+        }
+        $tournaments = $this->tournamentsWithKeys($careerId);
+        $byId = array_column($tournaments, null, 'id');
+        $byKey = [];
+        foreach ($tournaments as $t) {
+            $byKey[$t['key'] . '@' . $t['season'] . '@' . $t['start_date']] ??= (int) $t['id'];
+        }
+        $out = [];
+        foreach ($won as $w) {
+            $t = $byId[$w['career_tournament_id']] ?? null;
+            $next = $t !== null ? ($byKey[$t['key'] . '@' . ((int) $t['season'] + $years) . '@' . $w['expires_on']] ?? null) : null;
+            if ($next !== null) {
+                $out[$next] = ['amount' => (float) $w['total'], 'result' => $w['result_key'], 'season' => (int) $t['season'], 'tournament_id' => (int) $t['id']];
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return list<array<string, mixed>> turnaje kariéry s klíčem „stejného turnaje“ napříč sezónami */
+    private function tournamentsWithKeys(int $careerId): array
+    {
+        $rows = $this->db->fetchAll(
+            'SELECT t.id, t.season, t.name, t.start_date, t.status, e.tournament_id AS pdc_tournament_id, e.series, e.edition_no
+             FROM career_tournaments t LEFT JOIN pdc_tournament_editions e ON e.id = t.pdc_edition_id
+             WHERE t.career_id = ?',
+            [$careerId]
+        );
+        foreach ($rows as &$r) {
+            $r['key'] = self::eventKey($r);
+        }
+
+        return $rows;
     }
 
     /** @param array<string, mixed> $t */

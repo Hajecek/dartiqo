@@ -317,6 +317,8 @@ final class CareerQueries
                 'ranking_systems' => $this->world->rankings->systemsFor($t),
                 'winner' => $winner !== null ? self::playerRow($winner, (int) $t['season']) : null,
                 'user_entry' => $entry['status'] ?? null,
+                // Co hráč uživatele u turnaje obhajuje (peníze z ročníku před dvěma lety v PDC Order of Merit)
+                'defending' => $user !== null ? ($this->world->rankings->defendingFor($careerId, (int) $user['id'])[$tournamentId] ?? null) : null,
             ],
             'reference' => $edition,
             'rounds' => $rounds,

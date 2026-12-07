@@ -742,6 +742,17 @@ test('žebříčky: prize money se obhajuje u stejného turnaje o 2 roky (ProTou
     $before = $amount('2028-05-05');
     same(50000.0, $before - $amount('2028-05-06'), 'den před turnajem peníze ještě platí, v den startu se odečtou');
     same([$pid => 50000.0], array_intersect_key($r->defending($cid, $open28), [$pid => true]), 'hráč u turnaje obhajuje částku z ročníku 2026');
+
+    // Uživatel vidí, co u turnaje obhajuje (detail turnaje, kalendář)
+    $uid = (int) $db->fetch('SELECT id FROM career_players WHERE career_id = ? AND is_user = 1', [$cid])['id'];
+    $r->credit($cid, $uid, $open26, 'pdc_order_of_merit', 'runner_up', 20000, '2026-05-11', '2028-05-10', 'def:user');
+    $r->credit($cid, $uid, $lapsed, 'pdc_order_of_merit', 'winner', 7000, '2026-06-02', '2028-06-02', 'def:user-lapsed');
+    $r->alignToCorrespondingEvents($cid);
+    same([$open28 => ['amount' => 20000.0, 'result' => 'runner_up', 'season' => 2026, 'tournament_id' => $open26]], $r->defendingFor($cid, $uid), 'turnaj mimo kalendář se neobhajuje');
+    same(20000.0, engine()->queries->tournament(USER_W, $c['id'], $open28)['tournament']['defending']['amount']);
+    same(null, engine()->queries->tournament(USER_W, $c['id'], $open26)['tournament']['defending']);
+    $cal = engine()->calendar(USER_W, $c['id']);
+    ok($cal !== [] && array_key_exists('defending', $cal[0]), 'kalendář posílá obhajobu');
 });
 
 test('kalendář: sezóna bez vlastních dat opakuje turnaje PDC z minula, takže se prize money obhajuje každý rok', function (): void {

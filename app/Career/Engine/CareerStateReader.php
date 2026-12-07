@@ -31,11 +31,12 @@ final class CareerStateReader
             [$careerId]
         ) ?? [];
         $seasonRow = $this->db->fetch('SELECT * FROM career_seasons WHERE career_id = ? AND season = ?', [$careerId, $season]);
+        $defending = $this->defending($careerId);
         $pending = null;
         if ($career['active_event_id'] !== null) {
             $event = $this->db->fetch('SELECT * FROM career_events WHERE id = ? AND career_id = ?', [(int) $career['active_event_id'], $careerId]);
             if ($event !== null && $event['status'] === 'awaiting_user') {
-                $pending = $this->decision($event, $careerId);
+                $pending = $this->decision($event, $careerId, $defending);
             }
         }
         $upcoming = $this->db->fetchAll(
@@ -125,8 +126,8 @@ final class CareerStateReader
                     default => 'none',
                 },
             ], $upcoming),
-            'next_tournament' => $nextTournament === null ? null : self::tournament($nextTournament, $date),
-            'registrations' => array_map(static fn (array $t): array => self::tournament($t, $date), $registrations),
+            'next_tournament' => $nextTournament === null ? null : self::tournament($nextTournament, $date, $defending),
+            'registrations' => array_map(static fn (array $t): array => self::tournament($t, $date, $defending), $registrations),
             'world' => ['players' => $worldPlayers],
             'finance' => ['balance' => (float) ($career['balance'] ?? 0), 'career_earnings' => (float) ($career['career_earnings'] ?? 0)],
             'rankings' => $this->userRankings($careerId),
@@ -160,6 +161,7 @@ final class CareerStateReader
         $active = $career['active_event_id'] !== null ? (int) $career['active_event_id'] : null;
         $userId = (int) ($this->db->fetch('SELECT id FROM career_players WHERE career_id = ? AND is_user = 1', [$careerId])['id'] ?? 0);
         $qualification = new QualificationEngine($this->db, new RankingEngine($this->db));
+        $defending = $this->defending($careerId);
         // Naplánované majory: postupoval bys, kdyby turnaj začínal dnes?
         $qualified = static function (array $t) use ($qualification, $careerId, $userId, $today): ?string {
             if ($userId === 0 || $t['status'] !== 'scheduled' || $t['tier'] !== 'major') {
@@ -170,7 +172,7 @@ final class CareerStateReader
             return $status === null ? null : ($status['qualified'] ? 'qualified' : 'not_qualified');
         };
 
-        return array_map(static fn (array $t): array => self::tournament($t, $today) + [
+        return array_map(static fn (array $t): array => self::tournament($t, $today, $defending) + [
             'qualification' => $qualified($t),
             'category' => $t['category'],
             // registered | declined | withdrawn | null
@@ -233,12 +235,12 @@ final class CareerStateReader
      * @param array<string, mixed> $event
      * @return array<string, mixed>
      */
-    private function decision(array $event, int $careerId): array
+    private function decision(array $event, int $careerId, array $defending = []): array
     {
         $tournament = null;
         if ($event['career_tournament_id'] !== null) {
             $row = $this->db->fetch('SELECT * FROM career_tournaments WHERE id = ? AND career_id = ?', [(int) $event['career_tournament_id'], $careerId]);
-            $tournament = $row !== null ? self::tournament($row, (string) $event['game_date']) : null;
+            $tournament = $row !== null ? self::tournament($row, (string) $event['game_date'], $defending) : null;
         }
 
         $match = null;
@@ -295,7 +297,20 @@ final class CareerStateReader
      * @param array<string, mixed> $t
      * @return array<string, mixed>
      */
-    private static function tournament(array $t, string $today): array
+    /**
+     * Co hráč uživatele obhajuje v PDC Order of Merit, po turnajích (peníze z ročníku před dvěma lety).
+     *
+     * @return array<int, array{amount:float, result:?string, season:int, tournament_id:int}>
+     */
+    private function defending(int $careerId): array
+    {
+        $user = $this->db->fetch('SELECT id FROM career_players WHERE career_id = ? AND is_user = 1', [$careerId]);
+
+        return $user === null ? [] : (new RankingEngine($this->db))->defendingFor($careerId, (int) $user['id']);
+    }
+
+    /** @param array<int, array<string, mixed>> $defending */
+    private static function tournament(array $t, string $today, array $defending = []): array
     {
         return [
             'id' => (int) $t['id'],
@@ -310,6 +325,8 @@ final class CareerStateReader
             'entry_requirement' => $t['entry_requirement'] ?? null,
             'is_simulated' => (bool) $t['is_simulated'],
             'in_days' => GameDate::diffDays($today, (string) $t['start_date']),
+            // Prize money z ročníku před dvěma lety, která se se začátkem turnaje odečte ze žebříčku
+            'defending' => $defending[(int) $t['id']] ?? null,
         ];
     }
 }
