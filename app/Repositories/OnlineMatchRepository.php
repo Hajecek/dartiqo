@@ -753,6 +753,8 @@ final class OnlineMatchRepository
             $forfeit = $wasLive && $this->isRanked($match) && !$this->stale($match);
             if ($forfeit) {
                 $state = $this->rate($db, $match, $state, 1 - (int) $member['slot']);
+                // Ranked vzdání má vítěze: klient podle něj ukáže výhru s body.
+                $state['winner'] = 1 - (int) $member['slot'];
             }
             if ($wasLive) {
                 // Sloupec status pak drží výsledek hostitele. Klient pořád vidí abandoned.
