@@ -8,6 +8,7 @@ use App\Core\Request;
 use App\Core\View;
 use App\Repositories\FriendRepository;
 use App\Repositories\MatchRepository;
+use App\Repositories\RankedRepository;
 use App\Services\MatchInsights;
 use App\Services\PlayerXp;
 
@@ -140,7 +141,22 @@ final class PageController
             'insights' => $this->insights(),
             'incomingFriends' => $this->incomingFriendCount(),
             'completedMatches' => $user === null ? 0 : (new MatchRepository(db()))->completedCount((int) $user['id']),
+            'ranked' => $user === null ? null : $this->rankedOverview((int) $user['id']),
         ]);
+    }
+
+    /**
+     * Liga, body a poslední ranked zápasy pro profil. Když ranked tabulky chybí, profil se ukáže bez nich.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function rankedOverview(int $userId): ?array
+    {
+        try {
+            return (new RankedRepository(db()))->overview($userId);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** @param array<string, string> $params */
