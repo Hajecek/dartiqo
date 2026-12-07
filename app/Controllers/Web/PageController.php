@@ -10,6 +10,7 @@ use App\Repositories\FriendRepository;
 use App\Repositories\MatchRepository;
 use App\Repositories\RankedRepository;
 use App\Services\MatchInsights;
+use App\Services\RankedLeagues;
 use App\Services\PlayerXp;
 
 final class PageController
@@ -142,6 +143,37 @@ final class PageController
             'incomingFriends' => $this->incomingFriendCount(),
             'completedMatches' => $user === null ? 0 : (new MatchRepository(db()))->completedCount((int) $user['id']),
             'ranked' => $user === null ? null : $this->rankedOverview((int) $user['id']),
+        ]);
+    }
+
+    /**
+     * Detail rankedu: moje liga a body, žebříček vybrané ligy, všechny ligy, historie a pravidla.
+     *
+     * @param array<string, string> $params
+     */
+    public function ranked(Request $request, array $params = []): void
+    {
+        $user = auth()->user();
+        $overview = $user === null ? null : $this->rankedOverview((int) $user['id']);
+        $tier = (int) ($overview['standing']['tier'] ?? 0);
+        $wanted = $request->input('liga');
+        foreach (RankedLeagues::LEAGUES as $index => $league) {
+            if ($league['key'] === $wanted) {
+                $tier = $index;
+            }
+        }
+        $board = [];
+        if ($user !== null && $overview !== null) {
+            try {
+                $board = (new RankedRepository(db()))->leaderboard($tier, (int) $user['id']);
+            } catch (\Throwable) {
+                $board = [];
+            }
+        }
+        $this->page('public.app-ranked', 'Ranked | Dartiqo', 'app-body', 'layouts.app', [
+            'ranked' => $overview,
+            'boardTier' => $tier,
+            'board' => $board,
         ]);
     }
 

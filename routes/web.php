@@ -62,6 +62,7 @@ $router->get('/app/live', [PageController::class, 'live']);
 $router->get('/app/live/state', [LiveController::class, 'state']);
 $router->get('/app/live/stream', [LiveController::class, 'stream']);
 $router->get('/app/profile', [PageController::class, 'profile']);
+$router->get('/app/ranked', [PageController::class, 'ranked']);
 $router->get('/app/friends', [WebFriendController::class, 'index']);
 $router->get('/app/friends/lookup', [WebFriendController::class, 'lookup']);
 $router->get('/app/friends/{publicId}', [WebFriendController::class, 'show']);
