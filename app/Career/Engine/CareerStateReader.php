@@ -298,18 +298,30 @@ final class CareerStateReader
      * @return array<string, mixed>
      */
     /**
-     * Co hráč uživatele obhajuje v PDC Order of Merit, po turnajích (peníze z ročníku před dvěma lety).
+     * Co hráč uživatele obhajuje, po žebříčcích a turnajích: PDC Order of Merit (ročník před dvěma lety)
+     * a ProTour Order of Merit (ročník před rokem).
      *
-     * @return array<int, array{amount:float, result:?string, season:int, tournament_id:int}>
+     * @return array<string, array<int, array{amount:float, result:?string, season:int, tournament_id:int}>>
      */
     private function defending(int $careerId): array
     {
         $user = $this->db->fetch('SELECT id FROM career_players WHERE career_id = ? AND is_user = 1', [$careerId]);
+        if ($user === null) {
+            return [];
+        }
+        $rankings = new RankingEngine($this->db);
+        $out = [];
+        foreach (self::DEFENDED_SYSTEMS as $system) {
+            $out[$system] = $rankings->defendingFor($careerId, (int) $user['id'], $system);
+        }
 
-        return $user === null ? [] : (new RankingEngine($this->db))->defendingFor($careerId, (int) $user['id']);
+        return $out;
     }
 
-    /** @param array<int, array<string, mixed>> $defending */
+    /** Žebříčky, ve kterých aplikace ukazuje obhajobu (klíč v API => žebříček). */
+    public const DEFENDED_SYSTEMS = ['defending' => 'pdc_order_of_merit', 'defending_protour' => 'protour_order_of_merit'];
+
+    /** @param array<string, array<int, array<string, mixed>>> $defending */
     private static function tournament(array $t, string $today, array $defending = []): array
     {
         return [
@@ -325,8 +337,9 @@ final class CareerStateReader
             'entry_requirement' => $t['entry_requirement'] ?? null,
             'is_simulated' => (bool) $t['is_simulated'],
             'in_days' => GameDate::diffDays($today, (string) $t['start_date']),
-            // Prize money z ročníku před dvěma lety, která se se začátkem turnaje odečte ze žebříčku
-            'defending' => $defending[(int) $t['id']] ?? null,
+            // Prize money ze stejného turnaje dřív, která se se začátkem turnaje odečte ze žebříčku
+            'defending' => $defending['pdc_order_of_merit'][(int) $t['id']] ?? null,
+            'defending_protour' => $defending['protour_order_of_merit'][(int) $t['id']] ?? null,
         ];
     }
 }
