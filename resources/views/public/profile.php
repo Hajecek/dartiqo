@@ -34,13 +34,13 @@ $badges = [
 
 <section class="panel p-0!">
 <div class="relative h-36 overflow-hidden sm:h-44" aria-hidden="true">
-<div class="absolute inset-0 hidden"></div>
+<div class="absolute inset-0 bg-[radial-gradient(80%_120%_at_85%_0%,#faff0033,transparent_60%),radial-gradient(60%_100%_at_10%_100%,#34d39922,transparent_60%)]"></div>
 <div class="absolute inset-0 bg-[linear-gradient(#ffffff0d_1px,transparent_1px),linear-gradient(90deg,#ffffff0d_1px,transparent_1px)] [mask-image:linear-gradient(to_bottom,#000,transparent)] bg-[size:32px_32px]"></div>
-<svg class="absolute -top-16 -right-10 size-72" style="color:rgb(255 255 255 / .06)" viewBox="0 0 100 100" fill="none" stroke="currentColor"><circle cx="50" cy="50" r="48"/><circle cx="50" cy="50" r="36"/><circle cx="50" cy="50" r="24"/><circle cx="50" cy="50" r="12"/><circle cx="50" cy="50" r="3" fill="currentColor"/></svg>
+<svg class="absolute -top-16 -right-10 size-72 text-accent/20" viewBox="0 0 100 100" fill="none" stroke="currentColor"><circle cx="50" cy="50" r="48"/><circle cx="50" cy="50" r="36"/><circle cx="50" cy="50" r="24"/><circle cx="50" cy="50" r="12"/><circle cx="50" cy="50" r="3" fill="currentColor"/></svg>
 </div>
 <div class="relative flex flex-col gap-5 px-5 pb-6 sm:flex-row sm:items-end sm:px-8 sm:pb-8">
 <div class="relative -mt-14 size-28 shrink-0">
-<span class="grid size-full place-items-center overflow-hidden rounded-[28px] text-4xl font-bold text-zinc-100 ring-[6px] ring-zinc-900 [&_img]:size-full [&_img]:object-cover" style="background:#26272b" data-player-avatar>A</span>
+<span class="grid size-full place-items-center overflow-hidden rounded-[28px] bg-accent text-4xl font-bold text-black shadow-[0_18px_40px_-14px_#faff00aa] ring-[6px] ring-zinc-900 [&_img]:size-full [&_img]:object-cover" data-player-avatar>A</span>
 <label class="absolute right-0 bottom-0 grid size-9 cursor-pointer place-items-center rounded-full bg-accent text-black ring-2 ring-zinc-900" title="Změnit profilovou fotku">
 <?= dartiqo_i('pencil', 'size-4') ?>
 <span class="sr-only">Změnit profilovou fotku</span>

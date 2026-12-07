@@ -1,49 +1,64 @@
 <?php
 /**
- * Společný vzhled stránek aplikace.
- * Obsah leží na jedné desce vedle boční lišty. Panely jsou plné plochy s tenkým okrajem,
- * vybraná položka je bílá a žlutá zůstává hlavní akci. Výhra a prohra mají barvy terče.
- * Stránky nic měnit nemusí: první <header> přímo v <main> se stane hlavičkou stránky.
+ * Společný vzhled stránek aplikace podle domovské obrazovky iOS:
+ * obsah přes celou šířku, hlavička stránky jako žlutá karta a panely jako karty z Přehledu.
+ * Stránky nic měnit nemusí: první <header> přímo v <main> se stane žlutou hlavičkou.
  */
 ?>
 <style>
-:root{--ui-sheet:#111113;--ui-panel:#19191c;--ui-raised:#232327;--ui-line:rgb(255 255 255 / .07);--ui-line-2:rgb(255 255 255 / .13);--ui-ink:#f4f4f5;--ui-muted:#8b8b93;--ui-accent:#faff00;--ui-win:#2fbf71;--ui-loss:#e5484d}
-[data-theme=light]{--ui-sheet:#f8f8f9;--ui-panel:#fff;--ui-raised:#f1f1f3;--ui-line:#00000012;--ui-line-2:#00000024;--ui-ink:#18181b;--ui-muted:#6b6b73;--ui-accent:#8a6d00}
+@media (min-width:1024px){#app-main{padding:14px 14px 32px 0!important}}
 #app-main>main{max-width:100%!important;margin-inline:0!important}
 
-/* Hlavička stránky: titulek, popis, akce vpravo, pod tím linka. */
-#app-main>main>header:first-of-type{margin-bottom:28px!important;padding:0 0 22px;border-bottom:1px solid var(--ui-line);align-items:flex-end}
-#app-main>main>header:first-of-type h1{color:var(--ui-ink);font-size:clamp(30px,2.8vw,40px);line-height:1;font-weight:800;font-stretch:125%;font-variation-settings:"wdth" 125;letter-spacing:-.035em;text-transform:none}
-#app-main>main>header:first-of-type p{font-size:14px;color:var(--ui-muted)}
-#app-main>main>header:first-of-type :is(.pill,.icon-btn,.btn-ghost){height:38px;font-size:13px;font-weight:600}
-#app-main>main>header:first-of-type .icon-btn{width:38px}
-@media (max-width:640px){#app-main>main>header:first-of-type{padding-bottom:16px;margin-bottom:20px!important}}
+/* Hlavička stránky: žlutá karta s tečkami a zářemi, černé písmo. */
+#app-main>main>header:first-of-type{position:relative;isolation:isolate;margin-bottom:16px!important;min-height:200px;padding:26px 30px 28px;border-radius:30px;color:#000;align-items:flex-end;
+  background:
+    radial-gradient(38% 90% at 88% -10%,rgb(255 122 0 / .45),transparent 70%),
+    radial-gradient(40% 80% at 100% 110%,rgb(255 90 0 / .4),transparent 70%),
+    radial-gradient(30% 70% at 0% 110%,rgb(255 255 255 / .55),transparent 70%),
+    linear-gradient(150deg,#fbff3d 0%,#faff00 30%,#f3d000 62%,#e19a00 100%)}
+#app-main>main>header:first-of-type::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background-image:radial-gradient(rgb(0 0 0 / .09) 1.2px,transparent 1.4px);background-size:9px 9px;-webkit-mask:linear-gradient(100deg,#000 0%,#0006 40%,transparent 65%);mask:linear-gradient(100deg,#000 0%,#0006 40%,transparent 65%)}
+#app-main>main>header:first-of-type h1{color:#000;font-size:clamp(40px,4.8vw,76px);line-height:.9;font-weight:900;font-stretch:125%;font-variation-settings:"wdth" 125;letter-spacing:-.03em;text-transform:uppercase}
+#app-main>main>header:first-of-type :is(.eyebrow,.rk-eyebrow){color:rgb(0 0 0 / .6)!important;font-weight:700;font-size:12px;letter-spacing:.1em}
+#app-main>main>header:first-of-type :is(p,.rk-muted,[class*=text-zinc]){color:rgb(0 0 0 / .64)!important}
+#app-main>main>header:first-of-type p{font-size:15px;font-weight:500}
+#app-main>main>header:first-of-type :is(b,strong).text-zinc-100{color:#000!important}
+#app-main>main>header:first-of-type :is(.link-accent,.text-accent){color:#000!important}
+#app-main>main>header:first-of-type :is(.pill,.icon-btn,.btn-ghost){height:44px;background:rgb(0 0 0 / .08)!important;border-color:rgb(0 0 0 / .1)!important;color:#000!important;font-size:14px;font-weight:600}
+#app-main>main>header:first-of-type :is(.pill,.icon-btn,.btn-ghost):hover{background:rgb(0 0 0 / .16)!important}
+#app-main>main>header:first-of-type .icon-btn{width:44px}
+#app-main>main>header:first-of-type .pill b{background:#000;color:#faff00;border-radius:999px;min-width:22px;height:22px;display:grid;place-items:center;padding:0 6px;font-size:12px}
+#app-main>main>header:first-of-type .btn-primary{background:#000!important;color:#faff00!important;box-shadow:none}
+#app-main>main>header:first-of-type .seg{background:rgb(0 0 0 / .08)!important;border-color:rgb(0 0 0 / .1)!important;backdrop-filter:none}
+#app-main>main>header:first-of-type .seg>*{color:rgb(0 0 0 / .66)!important;font-weight:600}
+#app-main>main>header:first-of-type .seg>.active{background:#000!important;color:#faff00!important}
+#app-main>main>header:first-of-type details>div{color:#f4f4f5}
+#app-main>main>header:first-of-type img{box-shadow:0 0 0 3px rgb(0 0 0 / .12)}
+@media (max-width:640px){#app-main>main>header:first-of-type{min-height:0;padding:18px;border-radius:26px}}
 
-#app-main .eyebrow{font-size:13px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--ui-muted)}
-#app-main .panel{border-radius:16px;background:var(--ui-panel)!important;background-image:none!important;border-color:var(--ui-line)!important;box-shadow:none!important}
-#app-main .tile{border-radius:12px;background:var(--ui-raised)!important;box-shadow:none}
+/* Panely a dlaždice jako karty v iOS aplikaci: plná tmavá plocha, jemný okraj. */
+#app-main .panel{border-radius:24px}
+html:not([data-theme=light]) #app-main .panel{background-color:#161616;border-color:rgb(255 255 255 / .06)}
+html:not([data-theme=light]) #app-main .tile{background:rgb(255 255 255 / .06);box-shadow:none}
 #app-main .meter{border-radius:99px}
-#app-main a.panel:hover,#app-main .panel-link:hover{border-color:var(--ui-line-2)!important}
-#app-main h2{font-weight:700;letter-spacing:-.015em}
-#app-main .seg{background:var(--ui-panel);border-color:var(--ui-line);backdrop-filter:none}
-#app-main .seg>.active{background:var(--ui-ink);color:var(--ui-sheet);box-shadow:none}
-#app-main .seg>.active:hover{color:var(--ui-sheet)}
-#app-main :is(.pill,.icon-btn,.btn-ghost){background:var(--ui-panel);border-color:var(--ui-line)}
-#app-main :is(.pill,.icon-btn,.btn-ghost):hover{border-color:var(--ui-line-2)}
-#app-main .btn-primary{box-shadow:none}
-#app-main :focus-visible{outline:2px solid var(--ui-ink);outline-offset:2px}
 
-/* Stavebnice: nadpis sekce, buňka s číslem, široké písmo. */
-.ios-x{font-weight:800;font-stretch:125%;font-variation-settings:"wdth" 125;letter-spacing:-.03em}
-.ios-sec{display:flex;align-items:center;gap:8px;padding:0 2px;font-size:15px;font-weight:600;color:var(--ui-ink)}
-.ios-sec svg{width:16px;height:16px;color:var(--ui-muted);flex:none}
+/* Stavebnice z iOS: nadpis sekce, dlaždice s číslem, široké písmo. */
+.ios-x{font-weight:900;font-stretch:125%;font-variation-settings:"wdth" 125;letter-spacing:-.03em}
+.ios-sec{display:flex;align-items:center;gap:8px;padding:0 5px;font-size:13px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:rgb(255 255 255 / .42)}
+[data-theme=light] .ios-sec{color:#71717a}
+.ios-sec svg{width:14px;height:14px;color:#faff00;flex:none}
+[data-theme=light] .ios-sec svg{color:#a16207}
 .ios-sec>span{flex:1;min-width:0}
-.ios-sec em{font-style:normal;font-size:13px;font-weight:500;color:var(--ui-muted)}
-.ios-sec em b{color:var(--ui-ink)}
-.ios-cell{display:flex;align-items:center;gap:10px;min-width:0;padding:11px 12px;border-radius:12px;background:var(--ui-raised)}
+.ios-sec em{font-style:normal;letter-spacing:0;text-transform:none;font-size:13px;color:var(--color-zinc-400)}
+.ios-sec em b{color:var(--color-zinc-100)}
+.ios-cell{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border-radius:14px;background:rgb(255 255 255 / .06)}
+[data-theme=light] .ios-cell{background:#0000000a}
 .ios-cell>span:last-child{display:flex;flex-direction:column;min-width:0}
 .ios-cell strong{font-size:20px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ios-cell small{font-size:12px;color:var(--ui-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ios-cell small{font-size:12px;color:var(--color-zinc-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ios-cell-ico{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:8px}
 .ios-cell-ico svg{width:15px;height:15px}
+html:not([data-theme=light]) #app-main a.panel:hover,html:not([data-theme=light]) #app-main .panel-link:hover{border-color:rgb(250 255 0 / .25)}
+#app-main .eyebrow{font-weight:600;letter-spacing:.1em;font-size:12px}
+#app-main h2{font-weight:900;font-stretch:125%;font-variation-settings:"wdth" 125;letter-spacing:-.02em}
+#app-main .tile{border-radius:18px}
 </style>

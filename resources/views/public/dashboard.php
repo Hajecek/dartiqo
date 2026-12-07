@@ -3,8 +3,8 @@ require_once __DIR__ . '/../partials/player-games.php';
 require_once __DIR__ . '/../partials/ui.php';
 
 /**
- * Přehled: velký průměr na 3 šipky s posledními 30 dny, hráč a ranked vedle,
- * pruh čísel za 30 dní, poslední hry, kalendář aktivity a denní výzva.
+ * Přehled ve stylu domovské obrazovky iOS aplikace: žlutá hlavička s pozdravem a čísly,
+ * Ranked karta, aktivita za měsíc, poslední hry a mozaika dalších částí.
  *
  * @var \App\Services\MatchInsights $insights
  * @var array{total:int,level:int,intoLevel:int,needed:int,rank:string} $progress
@@ -57,8 +57,24 @@ $monthName = ['LEDEN', 'ÚNOR', 'BŘEZEN', 'DUBEN', 'KVĚTEN', 'ČERVEN', 'ČERV
 $playedToday = ($counts[0] ?? 0) > 0;
 $activeWord = $activeMonth === 1 ? 'aktivní den' : ($activeMonth >= 2 && $activeMonth <= 4 ? 'aktivní dny' : 'aktivních dní');
 
+// Vějíř čárek kolem data jako na iOS: plochý oblouk velkého kruhu.
+$ticks = '';
+foreach ([-1, 1] as $side) {
+    for ($step = 0; $step < 22; $step++) {
+        $a = deg2rad((7.5 + $step * 0.72) * $side);
+        $fade = 1 - $step / 24;
+        [$cx, $cy] = [300, 60 * 0.42 + 560];
+        $ticks .= sprintf(
+            '<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke-opacity="%.2f"/>',
+            $cx + sin($a) * 552, $cy - cos($a) * 552, $cx + sin($a) * 582, $cy - cos($a) * 582, 0.5 * $fade
+        );
+    }
+}
 $dateShort = (int) $today->format('j') . '. ' . ['led', 'úno', 'bře', 'dub', 'kvě', 'čvn', 'čvc', 'srp', 'zář', 'říj', 'lis', 'pro'][(int) $today->format('n') - 1] . ', ' . ['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'][(int) $today->format('w')];
 
+$cell = static function (string $icon, string $label): string {
+    return '<span class="dq-cell-head">' . dartiqo_i($icon, 'dq-cell-icon') . '<span>' . e($label) . '</span><i aria-hidden="true">▸</i></span>';
+};
 $friendWord = static fn (int $n): string => $n === 1 ? 'nová žádost' : ($n < 5 ? $n . ' nové žádosti' : $n . ' nových žádostí');
 ?>
 <?php
@@ -70,246 +86,304 @@ $trendMin = $trendValues === [] ? 0 : min($trendValues) - 6;
 $trendSpan = ($trendMax - $trendMin) ?: 1;
 $monthAvg = $dash['monthAverage'];
 $trendDays = count($trendValues);
-$formWins = count(array_filter($form, static fn (string $r): bool => $r === 'win'));
-$monthStart = (int) $today->modify('first day of this month')->format('N') - 1;
-$monthLabel = mb_convert_case($monthName, MB_CASE_TITLE);
-$avgDelta = $dash['averageDelta'];
-$deltaDown = str_starts_with((string) $avgDelta, '-');
-$trendDaysWord = $trendDays === 1 ? 'hrací den' : ($trendDays >= 2 && $trendDays <= 4 ? 'hrací dny' : 'hracích dní');
-$kpis = [
-    ['Výhry', $winRate === null ? '–' : $winRate . ' %', $k['wins']['value'] === '–' ? 'zatím bez zápasu' : $k['wins']['label'] . ' zápasů', $k['wins']['delta'], dartiqo_line($k['wins']['line'], '#2fbf71', ['ref' => 50, 'refLabel' => '50 %', 'unit' => ' %'])],
-    ['Zavírání', $k['closing']['value'], $k['closing']['value'] === '–' ? 'zatím bez pokusu' : $k['closing']['label'] . ' na double', $k['closing']['delta'], $k['closing']['bars'] === [] ? '' : dartiqo_bars($k['closing']['bars'], '#8b8b93', ['unit' => ' %'])],
-    ['Maxima 180', $k['max']['value'], 'za 30 dní', $k['max']['delta'], $k['max']['bars'] === [] ? '' : dartiqo_bars($k['max']['bars'], '#8b8b93', ['unit' => '×'])],
+$kpiCards = [
+    ['target', 'Průměr', $k['average']['value'], $k['average']['delta'], '#faff00', null, dartiqo_line($k['average']['line'], '#faff00', ['ref' => $monthAvg !== null ? round($monthAvg, 1) : null])],
+    ['trophy', 'Výhry', $k['wins']['value'], $k['wins']['delta'], '#34d399', $k['wins']['value'] === '–' ? null : $k['wins']['label'] . ' zápasů', dartiqo_line($k['wins']['line'], '#34d399', ['ref' => 50, 'refLabel' => '50 %', 'unit' => ' %'])],
+    ['check', 'Zavírání', $k['closing']['value'], $k['closing']['delta'], '#38bdf8', $k['closing']['value'] === '–' ? null : $k['closing']['label'] . ' na double', $k['closing']['bars'] === [] ? '' : dartiqo_bars($k['closing']['bars'], '#38bdf8', ['unit' => ' %'])],
+    ['flame', 'Maximum 180', $k['max']['value'], $k['max']['delta'], '#f472b6', null, $k['max']['bars'] === [] ? '' : dartiqo_bars($k['max']['bars'], '#f472b6', ['unit' => '×'])],
 ];
+$formWins = count(array_filter($form, static fn (string $r): bool => $r === 'win'));
 ?>
 <style>
-.db{--db-hero:clamp(92px,9vw,148px)}
-.db-x{font-weight:800;font-stretch:125%;font-variation-settings:"wdth" 125;letter-spacing:-.04em}
-.db-num{font-variant-numeric:tabular-nums}
-.db-muted{color:var(--ui-muted)}
-.db-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
-.db-head h2{flex:1;min-width:0;margin:0;font-size:15px;font-weight:600}
-.db-head a,.db-head em{font-style:normal;font-size:13px;font-weight:500;color:var(--ui-muted)}
-.db-head a:hover{color:var(--ui-ink)}
-.db-box{min-width:0;padding:22px;border-radius:16px;background:var(--ui-panel);border:1px solid var(--ui-line)}
-.db-grid{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
-@media (min-width:1180px){.db-grid{grid-template-columns:repeat(12,minmax(0,1fr))}.c8{grid-column:span 8}.c7{grid-column:span 7}.c5{grid-column:span 5}.c4{grid-column:span 4}.c12{grid-column:1/-1}}
-.db-btn{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 15px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap;background:var(--ui-panel);border:1px solid var(--ui-line);color:var(--ui-ink);transition:border-color .15s,filter .15s}
-.db-btn:hover{border-color:var(--ui-line-2)}
-.db-btn svg{width:16px;height:16px}
-.db-btn.go{background:#faff00;border-color:#faff00;color:#000}
-.db-btn.go:hover{filter:brightness(1.05)}
+.dq{--dq-cell:#141414;--dq-line:rgb(255 255 255 / .07);--dq-muted:rgb(255 255 255 / .5)}
+[data-theme=light] .dq{--dq-cell:#fff;--dq-line:#00000014;--dq-muted:#71717a}
+.dq-x{font-weight:900;font-stretch:125%;letter-spacing:-.03em;font-variation-settings:"wdth" 125}
+.dq-num{font-variant-numeric:tabular-nums}
+.dq-label{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--dq-muted)}
+.dq-y{color:#faff00}
+[data-theme=light] .dq-y{color:#a16207}
+.dq-sub{font-size:13px;color:var(--dq-muted)}
 
-/* Průměr: jediné velké číslo stránky a pod ním 30 dní po dnech. */
-.db-avg{display:flex;flex-direction:column}
-.db-avg-top{display:grid;gap:18px 32px;align-items:end}
-@media (min-width:760px){.db-avg-top{grid-template-columns:minmax(0,1fr) auto}}
-.db-big{display:block;margin-top:6px;font-size:var(--db-hero);line-height:.82}
-.db-delta{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:99px;font-size:12px;font-weight:700;background:rgb(47 191 113 / .13);color:#4fd18b}
-.db-delta.down{background:rgb(229 72 77 / .13);color:#f2777b}
-.db-facts{display:grid;grid-template-columns:repeat(3,auto);gap:0 28px}
-@media (min-width:760px){.db-facts{grid-template-columns:auto;gap:14px;text-align:right}}
-.db-facts strong{display:block;font-size:22px;font-weight:700;line-height:1.1}
-.db-facts span{font-size:12px;color:var(--ui-muted)}
-.db-chart{position:relative;display:flex;align-items:flex-end;gap:3px;height:150px;margin-top:auto;padding-top:28px}
-.db-chart>span{position:relative;flex:1;border-radius:4px 4px 2px 2px;background:var(--ui-line-2);transform-origin:bottom;animation:db-grow .7s cubic-bezier(.2,.7,.2,1) both}
-.db-chart>span.none{background:var(--ui-line)}
-.db-chart>span.best{background:var(--ui-muted)}
-.db-chart>span.now{background:#faff00}
-.db-chart>span:hover:not(.none){background:var(--ui-ink)}
-.db-chart>span b{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);display:none;padding:3px 7px;border-radius:6px;background:var(--ui-ink);color:var(--ui-sheet);font-size:11px;white-space:nowrap;z-index:1}
-.db-chart>span:hover b{display:block}
-.db-ref{position:absolute;left:0;right:0;border-top:1px dashed var(--ui-line-2);pointer-events:none}
-.db-ref em{position:absolute;right:0;top:-18px;font-style:normal;font-size:11px;color:var(--ui-muted)}
-.db-axis{display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--ui-muted)}
-@keyframes db-grow{from{transform:scaleY(0)}}
+/* Hlavička: celá žlutá, bez černých ploch. Pozdrav vlevo, čísla vpravo. */
+.dq-hero{position:relative;isolation:isolate;overflow:hidden;border-radius:30px;color:#000;padding:22px 26px 24px;display:grid;gap:22px;align-items:end;background:linear-gradient(150deg,#fbff3d 0%,#faff00 30%,#f3d000 62%,#e19a00 100%)}
+@media (min-width:1100px){.dq-hero{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);padding:26px 30px 28px}}
+.dq-hero::before{content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(rgb(0 0 0 / .09) 1.2px,transparent 1.4px);background-size:9px 9px;-webkit-mask:linear-gradient(100deg,#000 0%,#0006 45%,transparent 70%);mask:linear-gradient(100deg,#000 0%,#0006 45%,transparent 70%)}
+.dq-glow{position:absolute;z-index:-1;border-radius:50%;pointer-events:none;animation:dq-in 1.4s .2s cubic-bezier(.2,.7,.2,1) both}
+.dq-glow i{display:block;width:100%;height:100%;border-radius:50%}
+.dq-glow.a{width:420px;height:420px;right:8%;top:-160px;filter:blur(80px)}.dq-glow.a i{background:#ff7a0070;animation:dq-a 10s 1.4s ease-in-out infinite alternate}
+.dq-glow.b{width:360px;height:360px;left:-80px;bottom:-200px;filter:blur(70px)}.dq-glow.b i{background:#ffffffa0;animation:dq-b 12s 1.4s ease-in-out infinite alternate}
+.dq-glow.c{width:380px;height:380px;right:-120px;bottom:-180px;filter:blur(80px)}.dq-glow.c i{background:#ff5a0060;animation:dq-c 14s 1.4s ease-in-out infinite alternate}
+@keyframes dq-in{from{opacity:0;transform:scale(.3)}to{opacity:1;transform:none}}
+@keyframes dq-a{to{transform:translate(-160px,90px) scale(1.15)}}
+@keyframes dq-b{to{transform:translate(220px,-40px) scale(.9)}}
+@keyframes dq-c{to{transform:translate(-120px,-60px)}}
+@media (prefers-reduced-motion:reduce){.dq *{animation:none!important}}
+.dq-top{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dq-date{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:rgb(0 0 0 / .6)}
+.dq-date i{width:28px;height:2px;border-radius:2px;background:rgb(0 0 0 / .35)}
+.dq-chip{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:600;color:#000;background:rgb(0 0 0 / .08);border:1px solid rgb(0 0 0 / .08);transition:background .2s}
+.dq-chip:hover{background:rgb(0 0 0 / .16)}
+.dq-chip svg{width:16px;height:16px}
+.dq-chip b{display:grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#000;color:#faff00;font-size:12px}
+.dq-chip.icon{width:40px;padding:0;justify-content:center}
+.dq-top .icon-btn{width:40px;height:40px;color:#000;background:rgb(0 0 0 / .08);border-color:rgb(0 0 0 / .08)}
+.dq-hello h1{margin:0;font-size:clamp(40px,5.4vw,84px);line-height:.88;text-transform:uppercase;color:#000}
+.dq-hello p{margin-top:14px;font-size:15px;font-weight:500;color:rgb(0 0 0 / .62)}
+.dq-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.dq-btn{display:inline-flex;align-items:center;gap:9px;height:48px;padding:0 20px;border-radius:999px;font-size:15px;white-space:nowrap;transition:transform .2s,background .2s}
+.dq-btn:hover{transform:translateY(-1px)}
+.dq-btn:active{transform:scale(.97)}
+.dq-btn svg{width:17px;height:17px;flex:none}
+.dq-btn.main{background:#000;color:#faff00}
+.dq-btn.alt{background:rgb(0 0 0 / .08);color:#000;border:1px solid rgb(0 0 0 / .1)}
+.dq-glass{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;border-radius:26px;background:rgb(10 10 10 / .86);color:#fff;border:1px solid rgb(255 255 255 / .08);box-shadow:0 24px 50px -24px rgb(0 0 0 / .6);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.dq-glass>div{padding:20px 22px;min-width:0}
+.dq-glass>div+div{border-left:1px solid rgb(255 255 255 / .09)}
+.dq-glass strong{display:block;font-size:30px;line-height:1}
+.dq-glass .big strong{font-size:clamp(40px,3.6vw,56px)}
+.dq-glass .big strong em{font-style:normal;font-size:.45em;color:#faff00;margin-right:6px}
+.dq-glass .dq-label{display:block;margin-top:8px;font-size:11px;color:rgb(255 255 255 / .5)}
+.dq-glass small{display:block;margin-top:4px;font-size:12px;color:rgb(255 255 255 / .55)}
+.dq-lvl{margin-top:10px;height:5px;border-radius:99px;background:rgb(255 255 255 / .14);overflow:hidden}
+.dq-lvl i{display:block;height:100%;border-radius:inherit;background:#faff00;box-shadow:0 0 10px #faff00aa}
 
-/* Hráč: avatar, level a XP. */
-.db-side{display:flex;flex-direction:column;gap:14px;min-width:0}
-.db-me{display:flex;align-items:center;gap:14px}
-.db-ava{display:grid;place-items:center;width:56px;height:56px;flex:none;overflow:hidden;border-radius:50%;background:var(--ui-raised);font-size:22px;font-weight:700}
-.db-ava img{width:100%;height:100%;object-fit:cover}
-.db-me strong{display:block;font-size:18px;font-weight:700;line-height:1.2}
-.db-lvl{display:flex;align-items:baseline;justify-content:space-between;margin-top:18px;font-size:13px;color:var(--ui-muted)}
-.db-lvl b{font-size:15px;color:var(--ui-ink)}
-.db-xp{height:6px;margin-top:8px;border-radius:99px;background:var(--ui-raised);overflow:hidden}
-.db-xp i{display:block;height:100%;border-radius:inherit;background:#faff00}
-.db-cta{display:flex;align-items:center;gap:14px;color:inherit}
-.db-cta:hover{border-color:var(--ui-line-2)}
+/* Mřížka obsahu */
+.dq-grid{display:grid;gap:16px;margin-top:16px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:768px){.dq-grid{grid-template-columns:repeat(12,minmax(0,1fr))}}
+.s12{grid-column:1/-1}
+@media (min-width:768px){.s3{grid-column:span 6}.s4,.s5,.s7,.s8{grid-column:1/-1}}
+@media (min-width:1200px){.s3{grid-column:span 3}.s4{grid-column:span 4}.s5{grid-column:span 5}.s7{grid-column:span 7}.s8{grid-column:span 8}}
+.dq-card{position:relative;overflow:hidden;min-width:0;border-radius:26px;padding:22px;background:#161616;border:1px solid var(--dq-line);color:inherit}
+[data-theme=light] .dq-card{background:#fff}
+a.dq-card,button.dq-card{text-align:left;transition:transform .2s,border-color .2s}
+a.dq-card:hover,button.dq-card:hover{transform:translateY(-2px);border-color:rgb(250 255 0 / .25)}
+.dq-head{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--dq-muted)}
+.dq-head>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dq-head a,.dq-head em{font-style:normal;letter-spacing:0;text-transform:none;font-size:13px;font-weight:600}
+.dq-head a{color:#faff00}
+[data-theme=light] .dq-head a{color:#a16207}
+.dq-ico{width:15px;height:15px;flex:none}
+.dq-stack{display:flex;flex-direction:column;gap:16px;min-width:0}
 
-/* Čísla za 30 dní v jednom pruhu. */
-.db-kpis{display:grid;grid-template-columns:minmax(0,1fr);padding:0}
-@media (min-width:760px){.db-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (min-width:1180px){.db-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.db-kpis>div{min-width:0;padding:20px 22px;border-top:1px solid var(--ui-line)}
-.db-kpis>div:first-child{border-top:0}
-@media (min-width:760px){.db-kpis>div:nth-child(-n+2){border-top:0}.db-kpis>div:nth-child(even){border-left:1px solid var(--ui-line)}}
-@media (min-width:1180px){.db-kpis>div{border-top:0}.db-kpis>div+div{border-left:1px solid var(--ui-line)}}
-.db-kpis small{display:block;font-size:13px;color:var(--ui-muted)}
-.db-kpis strong{display:block;margin-top:6px;font-size:32px;line-height:1}
-.db-kpis .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.db-kpis .chart{height:44px;margin-top:14px}
-.db-form{display:flex;gap:5px;margin-top:12px}
-.db-form i{flex:1;height:36px;border-radius:8px;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:800;background:var(--ui-raised);color:var(--ui-muted)}
-.db-form i.win{background:rgb(47 191 113 / .16);color:#4fd18b}
-.db-form i.loss{background:rgb(229 72 77 / .14);color:#f2777b}
-.db-form i.empty{background:none;border:1px dashed var(--ui-line-2)}
+/* KPI */
+.dq-kpi strong{font-size:40px;line-height:1}
+.dq-kpi .chart{height:64px;margin-top:16px}
+.dq-delta{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:99px;font-size:12px;font-weight:700}
+.dq-delta.up{background:rgb(52 211 153 / .12);color:#6ee7b7}.dq-delta.down{background:rgb(251 113 133 / .12);color:#fda4af}
 
-/* Aktivita: kalendář měsíce, výzva dne. */
-.db-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
-.db-cal>b{font-size:11px;font-weight:500;color:var(--ui-muted);text-align:center;padding-bottom:2px}
-.db-cal>i{aspect-ratio:1;max-height:44px;border-radius:7px;background:var(--ui-raised);display:grid;place-items:center;font-style:normal;font-size:11px;color:var(--ui-muted)}
-.db-cal>i.l1{background:rgb(250 255 0 / .25);color:var(--ui-ink)}
-.db-cal>i.l2{background:rgb(250 255 0 / .55);color:#000}
-.db-cal>i.l3{background:#faff00;color:#000;font-weight:700}
-.db-cal>i.f{opacity:.35}
-.db-cal>i.t{box-shadow:inset 0 0 0 1.5px var(--ui-ink)}
-.db-cal>span{aspect-ratio:1}
-.db-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:18px;padding-top:16px;border-top:1px solid var(--ui-line)}
-.db-stats strong{display:block;font-size:22px;font-weight:700;line-height:1.1}
-.db-stats span{font-size:12px;color:var(--ui-muted)}
-.db-tasks{display:flex;flex-direction:column;gap:6px}
-.db-task{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:var(--ui-raised)}
-.db-task>b{display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;border:1.5px solid var(--ui-line-2)}
-.db-task>b svg{width:13px;height:13px}
-.db-task.done>b{background:#2fbf71;border-color:#2fbf71;color:#000}
-.db-task.done strong{color:var(--ui-muted);text-decoration:line-through}
-.db-task>span{flex:1;min-width:0}
-.db-task strong{display:block;font-size:14px;font-weight:600}
-.db-task small{display:block;font-size:12px;color:var(--ui-muted)}
-.db-task em{font-style:normal;font-size:12px;font-weight:600;color:var(--ui-muted)}
-.db-games{display:flex;flex-direction:column;gap:6px}
-.db-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 20px;border-radius:12px;border:1px dashed var(--ui-line-2);text-align:center}
-[data-theme=light] .db-cal>i.l1{background:rgb(202 180 0 / .25)}
-[data-theme=light] .db-delta{color:#178a4c}
-[data-theme=light] .db-delta.down,[data-theme=light] .db-form i.loss{color:#c22f34}
-[data-theme=light] .db-form i.win{color:#178a4c}
-@media (prefers-reduced-motion:reduce){.db *{animation:none!important}}
+/* Průměr po dnech */
+.dq-trend{position:relative;display:flex;align-items:flex-end;gap:4px;height:190px;margin-top:22px}
+.dq-trend>span{position:relative;flex:1;border-radius:6px 6px 3px 3px;background:rgb(255 255 255 / .09);transform-origin:bottom;animation:dq-grow .8s cubic-bezier(.2,.7,.2,1) both}
+[data-theme=light] .dq-trend>span{background:#0000000f}
+.dq-trend>span.none{background:rgb(255 255 255 / .035)}
+.dq-trend>span.best{background:rgb(250 255 0 / .55)}
+.dq-trend>span.now{background:#faff00;box-shadow:0 0 18px #faff0066}
+.dq-trend>span:hover:not(.none){background:rgb(250 255 0 / .8)}
+.dq-trend>span b{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);display:none;padding:2px 7px;border-radius:7px;background:#fafafa;color:#09090b;font-size:11px;white-space:nowrap}
+.dq-trend>span:hover b{display:block}
+.dq-ref{position:absolute;left:0;right:0;border-top:1px dashed rgb(255 255 255 / .22);pointer-events:none}
+.dq-ref em{position:absolute;right:0;top:-20px;font-style:normal;font-size:11px;color:var(--dq-muted)}
+@keyframes dq-grow{from{transform:scaleY(0)}}
+
+/* Aktivita */
+.dq-bars{display:flex;align-items:flex-end;gap:10px;margin-top:22px}
+.dq-bars>span{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;font-weight:500;color:var(--dq-muted)}
+.dq-bars .bar{position:relative;width:100%;max-width:34px;height:110px;border-radius:12px;background:rgb(255 255 255 / .07);overflow:hidden}
+[data-theme=light] .dq-bars .bar{background:#0000000d}
+.dq-bars .bar.future{opacity:.45}
+.dq-bars .bar.today{box-shadow:inset 0 0 0 1.5px #faff00}
+.dq-bars .bar i{position:absolute;left:0;right:0;bottom:0;border-radius:12px;background:linear-gradient(180deg,#faff00,#ff9e00);box-shadow:0 0 14px #faff0059;transform-origin:bottom;animation:dq-grow .9s cubic-bezier(.2,.7,.2,1) both}
+.dq-bars .bar em{position:absolute;inset:auto 0 6px;font-style:normal;font-size:11px;font-weight:800;color:#000;text-align:center}
+.dq-bars .is-today{color:#faff00;font-weight:700}
+.dq-strip{display:flex;align-items:center;gap:3px;height:14px;margin-top:20px}
+.dq-strip i{flex:1;height:8px;border-radius:99px;background:rgb(255 255 255 / .14)}
+[data-theme=light] .dq-strip i{background:#00000017}
+.dq-strip i.f{opacity:.4}.dq-strip i.on{background:#faff00}.dq-strip i.t{height:14px}
+.dq-mini{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:18px}
+.dq-mini>div{padding:12px 14px;border-radius:16px;background:rgb(255 255 255 / .04);border:1px solid var(--dq-line)}
+[data-theme=light] .dq-mini>div{background:#00000006}
+.dq-mini strong{display:block;font-size:24px;font-weight:800;line-height:1.1}
+.dq-mini span{display:block;margin-top:2px;font-size:11px;color:var(--dq-muted)}
+
+/* Výzva, série, forma, další */
+.dq-pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.dq-ring{position:relative;width:64px;height:64px;flex:none}
+.dq-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.dq-ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:15px;font-weight:800}
+.dq-form{display:flex;gap:6px;margin-top:16px}
+.dq-form i{flex:1;height:42px;border-radius:12px;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:800}
+.dq-games{display:flex;flex-direction:column;gap:6px;margin-top:16px}
+.dq-more{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:1200px){.dq-more{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.dq-soon{border-style:dashed!important}
+.dq-soon b{height:24px;padding:0 10px;border-radius:99px;display:inline-grid;place-items:center;background:#faff00;color:#000;font-size:12px;letter-spacing:.08em}
+.dq-cta{display:flex;align-items:center;gap:16px;background:radial-gradient(60% 140% at 0% 0%,#b5683a40,transparent 70%),var(--dq-cell)}
+@media (max-width:640px){.dq-hero{padding:16px;border-radius:26px}.dq-glass{grid-template-columns:1fr 1fr}.dq-glass>div:nth-child(3){border-left:0}.dq-glass>div:nth-child(n+3){border-top:1px solid rgb(255 255 255 / .09)}.dq-top .dq-chip span{display:none}.dq-mini{grid-template-columns:1fr 1fr}.dq-pair{grid-template-columns:1fr}}
 </style>
 
-<main class="db w-full">
+<main class="dq w-full">
 
-<header class="flex flex-wrap items-end justify-between gap-4">
-<div>
-<p class="eyebrow">Dnes, <?= e($dateShort) ?></p>
-<h1 class="mt-2">Vítej, <span data-player-first></span></h1>
-<p class="mt-2"><?= e($subtitle) ?></p>
+<section class="dq-hero" aria-label="Úvod">
+<span class="dq-glow a" aria-hidden="true"><i></i></span>
+<span class="dq-glow b" aria-hidden="true"><i></i></span>
+<span class="dq-glow c" aria-hidden="true"><i></i></span>
+
+<div class="dq-top">
+<span class="dq-date"><i></i>Dnes · <?= e($dateShort) ?></span>
+<div class="flex flex-wrap items-center gap-2">
+<button class="dq-chip" type="button" data-sheet="sheet-daily"><?= dartiqo_i('flag') ?><span>Denní výzva</span><b><?= 3 - $tasksDone ?></b></button>
+<button class="dq-chip" type="button" data-sheet="sheet-streak"><?= dartiqo_i('flame') ?><span>Série</span><b><?= $streak ?></b></button>
 </div>
-<div class="flex flex-wrap gap-2">
-<a class="db-btn" href="<?= e(url('/app/games')) ?>"><?= dartiqo_i('clock') ?>Moje hry</a>
-<a class="db-btn" href="<?= e(url('/app/statistics')) ?>"><?= dartiqo_i('chart') ?>Statistiky</a>
-<a class="db-btn go" href="<?= e(url('/app/live')) ?>"><?= dartiqo_i('target') ?>Živý zápas</a>
 </div>
-</header>
+
+<div class="dq-hello">
+<h1 class="dq-x">Vítej,<br><span data-player-first></span></h1>
+<p><?= e($subtitle) ?></p>
+<div class="dq-actions">
+<a class="dq-btn main dq-x" href="<?= e(url('/app/games')) ?>"><?= dartiqo_i('clock') ?>Moje hry</a>
+<a class="dq-btn alt dq-x" href="<?= e(url('/app/statistics')) ?>"><?= dartiqo_i('chart') ?>Statistiky</a>
+<a class="dq-btn alt dq-x" href="<?= e(url('/app/live')) ?>"><?= dartiqo_i('target') ?>Živě</a>
+</div>
+</div>
+
+<div class="dq-glass" role="group" aria-label="Hlavní čísla">
+<div class="big"><strong class="dq-x dq-num"><em>Ø</em><span data-count="<?= e($fmt($dash['average'])) ?>" data-dec="1"><?= e($fmt($dash['average'])) ?></span></strong><span class="dq-label">Celkový průměr</span><?php if ($dash['averageDelta'] !== '–'): ?><small><?= e($dash['averageDelta']) ?> za 30 dní</small><?php endif; ?></div>
+<div><strong class="dq-x dq-num"><?php if ($winRate === null): ?>–<?php else: ?><span data-count="<?= $winRate ?>"><?= $winRate ?></span>%<?php endif; ?></strong><span class="dq-label">Výhry</span><small><?= e($k['wins']['label'] ?? '') ?> · 30 dní</small></div>
+<div><strong class="dq-x dq-num <?= $streak > 0 ? 'dq-y' : '' ?>" data-count="<?= $streak ?>"><?= $streak ?></strong><span class="dq-label">Série</span><small><?= e($days($streak)) ?> v řadě</small></div>
+<div><strong class="dq-x dq-num" data-count="<?= (int) $progress['level'] ?>"><?= (int) $progress['level'] ?></strong><span class="dq-label">Level</span><div class="dq-lvl" title="<?= (int) $progress['intoLevel'] ?> / <?= (int) $progress['needed'] ?> XP"><i style="width:<?= e((string) $levelPct) ?>%"></i></div></div>
+</div>
+</section>
 
 <?php if (($incomingFriends ?? 0) > 0): ?>
-<a class="db-box db-cta mb-4" href="<?= e(url('/app/friends?folder=requests')) ?>" style="padding:14px 18px">
-<span class="grid size-10 shrink-0 place-items-center rounded-full" style="background:var(--ui-raised)"><?= dartiqo_i('users', 'size-5') ?></span>
-<span class="min-w-0 flex-1"><strong class="block text-sm">Máš <?= e($friendWord((int) $incomingFriends)) ?> o přátelství</strong><span class="db-muted block text-xs">Otevři žádosti a potvrď je, nebo je odmítni.</span></span>
-<?= dartiqo_i('chevron', 'size-4 shrink-0 db-muted') ?>
+<a class="dq-card mt-4 flex items-center gap-4 p-4!" href="<?= e(url('/app/friends?folder=requests')) ?>">
+<span class="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent text-black"><?= dartiqo_i('users', 'size-5') ?></span>
+<span class="min-w-0 flex-1"><strong class="block text-sm">Máš <?= e($friendWord((int) $incomingFriends)) ?> o přátelství</strong><span class="dq-sub block">Otevři žádosti a potvrď je, nebo je odmítni.</span></span>
+<?= dartiqo_i('arrow', 'size-4 shrink-0 text-zinc-500') ?>
 </a>
 <?php endif; ?>
 
-<div id="live-hero" class="mb-4" data-href="<?= e(url('/app/live')) ?>" data-reload-on-finish hidden></div>
+<div id="live-hero" class="mt-4" data-href="<?= e(url('/app/live')) ?>" data-reload-on-finish hidden></div>
 
-<div class="db-grid">
+<div class="dq-grid">
 
-<section class="db-box db-avg c8" aria-labelledby="avg-title">
-<div class="db-avg-top">
-<div>
-<div class="flex flex-wrap items-center gap-3"><h2 id="avg-title" class="m-0 text-[15px] font-semibold">Průměr na 3 šipky</h2><?php if ($avgDelta !== '–'): ?><span class="db-delta<?= $deltaDown ? ' down' : '' ?>"><?= e($avgDelta) ?> za 30 dní</span><?php endif; ?></div>
-<strong class="db-big db-x db-num"><span data-count="<?= e($fmt($dash['average'])) ?>" data-dec="1"><?= e($fmt($dash['average'])) ?></span></strong>
+<?php foreach ($kpiCards as $i => [$icon, $label, $value, $delta, $color, $note, $chart]): ?>
+<a class="dq-card dq-kpi s3" href="<?= e(url('/app/statistics')) ?>">
+<div class="dq-head"><b class="flex" style="color:<?= e($color) ?>"><?= dartiqo_i($icon, 'dq-ico') ?></b><span><?= e($label) ?></span><em class="dq-sub">30 dní</em></div>
+<div class="mt-4 flex items-end justify-between gap-3">
+<strong class="dq-x dq-num <?= $value === '–' ? 'opacity-40' : '' ?>"><?= e($value) ?></strong>
+<?php if ($delta !== '–'): $down = str_starts_with($delta, '-'); ?><span class="dq-delta <?= $down ? 'down' : 'up' ?>"><?= e($delta) ?></span><?php endif; ?>
 </div>
-<div class="db-facts">
-<div><strong class="db-num"><?= e($fmt($monthAvg)) ?></strong><span>průměr za 30 dní</span></div>
-<div><strong class="db-num"><?= e($fmt($trendValues === [] ? null : $trendMax)) ?></strong><span>nejlepší den</span></div>
-<div><strong class="db-num"><?= $trendDays ?></strong><span><?= e($trendDaysWord) ?></span></div>
+<?php if ($note !== null): ?><span class="dq-sub mt-1 block"><?= e($note) ?></span><?php endif; ?>
+<div class="chart"><?= $chart ?></div>
+</a>
+<?php endforeach; ?>
+
+<section class="dq-card s8" aria-labelledby="trend-title">
+<div class="dq-head"><?= dartiqo_i('chart', 'dq-ico dq-y') ?><span id="trend-title">Průměr po dnech</span><a href="<?= e(url('/app/statistics')) ?>">Všechny statistiky →</a></div>
+<div class="mt-4 flex flex-wrap items-end" style="gap:8px 36px">
+<div><strong class="dq-x dq-num block" style="font-size:44px;line-height:1"><?= e($fmt($monthAvg)) ?></strong><span class="dq-sub">průměr za 30 dní</span></div>
+<div><strong class="dq-num block text-2xl font-extrabold dq-y"><?= e($fmt($trendValues === [] ? null : $trendMax)) ?></strong><span class="dq-sub">nejlepší den</span></div>
+<div><strong class="dq-num block text-2xl font-extrabold"><?= $trendDays ?></strong><span class="dq-sub">hracích dní</span></div>
 </div>
-</div>
-<div class="db-chart" role="img" aria-label="Denní průměr na 3 šipky za posledních 30 dní">
-<?php if ($monthAvg !== null): ?><div class="db-ref" style="bottom:<?= e((string) round((round($monthAvg, 1) - $trendMin) / $trendSpan * 122, 1)) ?>px"><em>Ø <?= e($fmt($monthAvg)) ?></em></div><?php endif; ?>
+<div class="dq-trend" role="img" aria-label="Denní průměr na 3 šipky za posledních 30 dní">
+<?php if ($monthAvg !== null): ?><div class="dq-ref" style="bottom:<?= e((string) round((round($monthAvg, 1) - $trendMin) / $trendSpan * 100, 1)) ?>%"><em>Ø <?= e($fmt($monthAvg)) ?></em></div><?php endif; ?>
 <?php foreach ($trend as $i => $value): $isLast = $i === count($trend) - 1; ?>
-<?php if ($value === null): ?><span class="none" style="height:3%;animation-delay:<?= $i * 15 ?>ms" title="Bez hry"></span>
-<?php else: ?><span class="<?= $isLast ? 'now' : ($value === $trendMax ? 'best' : '') ?>" style="height:<?= e((string) max(5, round(($value - $trendMin) / $trendSpan * 100, 1))) ?>%;animation-delay:<?= $i * 15 ?>ms"><b><?= e((string) $value) ?>, <?= $isLast ? 'dnes' : 'před ' . (29 - $i) . ' d' ?></b></span><?php endif; ?>
+<?php if ($value === null): ?><span class="none" style="height:4%;animation-delay:<?= $i * 18 ?>ms" title="Bez hry"></span>
+<?php else: ?><span class="<?= $isLast ? 'now' : ($value === $trendMax ? 'best' : '') ?>" style="height:<?= e((string) max(5, round(($value - $trendMin) / $trendSpan * 100, 1))) ?>%;animation-delay:<?= $i * 18 ?>ms"><b><?= e((string) $value) ?> · <?= $isLast ? 'dnes' : 'před ' . (29 - $i) . ' d' ?></b></span><?php endif; ?>
 <?php endforeach; ?>
 </div>
-<div class="db-axis"><span>před 30 dny</span><span>dnes</span></div>
+<div class="mt-3 flex justify-between text-[11px] font-semibold" style="color:var(--dq-muted)"><span>před 30 dny</span><span>dnes</span></div>
 </section>
 
-<div class="db-side c4">
-<a class="db-box db-cta" href="<?= e(url('/app/profile')) ?>" style="display:block">
-<span class="db-me"><span class="db-ava" data-player-avatar>A</span><span class="min-w-0"><strong data-player-full>Hráč</strong><span class="db-muted block text-sm"><?= e($progress['rank']) ?></span></span></span>
-<span class="db-lvl"><span>Level <b class="db-num"><?= (int) $progress['level'] ?></b></span><span class="db-num"><?= e(number_format((int) $progress['intoLevel'], 0, ',', ' ')) ?> / <?= e(number_format((int) $progress['needed'], 0, ',', ' ')) ?> XP</span></span>
-<span class="db-xp" style="display:block"><i style="width:<?= e((string) $levelPct) ?>%"></i></span>
-</a>
+<div class="dq-stack s4">
 <?php if (!empty($ranked['standing'])): ?>
 <?php require __DIR__ . '/../partials/ranked-card.php'; ?>
 <?php else: ?>
-<a class="db-box db-cta" href="<?= e(url('/app/ranked')) ?>">
-<span class="grid size-12 shrink-0 place-items-center rounded-full" style="background:var(--ui-raised)"><?= dartiqo_i('trophy', 'size-6') ?></span>
-<span class="min-w-0 flex-1"><strong class="block">Ranked</strong><span class="db-muted block text-sm">Hraj o ligy od Bronzu po Legendu.</span></span>
-<?= dartiqo_i('chevron', 'size-4 shrink-0 db-muted') ?>
+<a class="dq-card dq-cta" href="<?= e(url('/app/ranked')) ?>">
+<span class="grid size-14 shrink-0 place-items-center rounded-2xl" style="background:linear-gradient(160deg,#f3b985,#b5683a);color:#4e2711"><?= dartiqo_i('trophy', 'size-7') ?></span>
+<span class="min-w-0 flex-1"><span class="dq-label">Ranked</span><strong class="dq-x mt-1 block text-lg">Hraj o ligy</strong><span class="dq-sub block">Od Bronzu až po Legendu.</span></span>
 </a>
 <?php endif; ?>
+<div class="dq-pair">
+<button class="dq-card" type="button" data-sheet="sheet-daily">
+<div class="dq-head"><?= dartiqo_i('flag', 'dq-ico dq-y') ?><span>Výzva</span></div>
+<div class="mt-4 flex items-center gap-3">
+<span class="dq-ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="currentColor" stroke-opacity=".12" stroke-width="7"/><circle cx="32" cy="32" r="27" fill="none" stroke="#faff00" stroke-width="7" stroke-linecap="round" stroke-dasharray="<?= round(169.6 * $tasksDone / 3, 1) ?> 170"/></svg><b class="dq-num"><?= $tasksDone ?>/3</b></span>
+<span class="dq-sub leading-snug"><?= $nextTask ? 'Zbývá ' . e($nextTask[0]) : 'Vše splněno' ?></span>
 </div>
-
-<section class="db-box db-kpis c12" aria-label="Posledních 30 dní">
-<?php foreach ($kpis as [$label, $value, $note, $delta, $chart]): ?>
-<div>
-<div class="row"><small><?= e($label) ?></small><?php if ($delta !== '–'): ?><span class="db-delta<?= str_starts_with($delta, '-') ? ' down' : '' ?>"><?= e($delta) ?></span><?php endif; ?></div>
-<strong class="db-x db-num<?= $value === '–' ? ' opacity-40' : '' ?>"><?= e($value) ?></strong>
-<span class="db-muted mt-1 block text-xs"><?= e($note) ?></span>
-<div class="chart"><?= $chart ?></div>
+</button>
+<button class="dq-card" type="button" data-sheet="sheet-streak">
+<div class="dq-head"><?= dartiqo_i('flame', 'dq-ico text-orange-300') ?><span>Série</span></div>
+<div class="mt-4 flex items-baseline gap-1.5"><strong class="dq-x dq-num <?= $streak > 0 ? 'dq-y' : '' ?>" style="font-size:44px;line-height:1"><?= $streak ?></strong><span class="dq-sub font-semibold"><?= e($days($streak)) ?></span></div>
+<span class="dq-sub mt-1 block">Nejdelší <?= (int) $dash['longestStreak'] ?> <?= e($days((int) $dash['longestStreak'])) ?></span>
+</button>
 </div>
-<?php endforeach; ?>
-<div>
-<div class="row"><small>Forma</small><span class="db-muted text-xs"><?= $form === [] ? 'posledních 5' : $formWins . ' z ' . count($form) . ' vyhráno' ?></span></div>
-<strong class="db-x db-num"><?= $form === [] ? '–' : $formWins . '/' . count($form) ?></strong>
-<span class="db-muted mt-1 block text-xs">posledních 5 zápasů</span>
-<div class="db-form" aria-label="Forma výher a proher">
+<div class="dq-card">
+<div class="dq-head"><?= dartiqo_i('chart', 'dq-ico dq-y') ?><span>Forma</span><em class="dq-sub"><?= $form === [] ? 'posledních 5' : $formWins . ' z ' . count($form) . ' vyhráno' ?></em></div>
+<div class="dq-form" aria-label="Forma výher a proher">
 <?php for ($i = 0; $i < 5; $i++): $result = $form[$i] ?? null; ?>
-<?php if ($result === null): ?><i class="empty"></i>
-<?php else: ?><i class="<?= $result === 'win' ? 'win' : ($result === 'loss' ? 'loss' : '') ?>"><?= e(dartiqo_result($result)['mark']) ?></i><?php endif; ?>
+<?php if ($result === null): ?><i style="border:1px dashed var(--dq-line)"></i>
+<?php else: ?><i style="<?= $result === 'win' ? 'background:#34d399;color:#000' : 'background:rgb(255 255 255 / .06);color:var(--dq-muted)' ?>"><?= e(dartiqo_result($result)['mark']) ?></i><?php endif; ?>
 <?php endfor; ?>
 </div>
 </div>
+</div>
+
+<section class="dq-card s5" aria-label="Aktivita, <?= e(mb_strtolower($monthName)) ?>: <?= $activeMonth ?> <?= e($activeWord) ?>">
+<div class="dq-head"><?= dartiqo_i('chart', 'dq-ico dq-y') ?><span>Aktivita</span><em class="dq-sub"><?= e(mb_convert_case($monthName, MB_CASE_TITLE)) ?></em></div>
+<div class="mt-4 flex items-end gap-3">
+<strong class="dq-x dq-num leading-none <?= $activeMonth > 0 ? 'dq-y' : '' ?>" style="font-size:60px" data-count="<?= $activeMonth ?>"><?= $activeMonth ?></strong>
+<span class="dq-sub mb-2"><?= e($activeWord) ?> tento měsíc</span>
+</div>
+<div class="dq-bars" role="img" aria-label="Tento týden <?= $weekTotal ?> her">
+<?php foreach ($week as $i => $w): $h = $w['count'] === 0 ? 0 : max(22, 110 * min(1, $w['count'] / max($best, 3))); ?>
+<span class="<?= $w['today'] ? 'is-today' : '' ?>"><span class="bar<?= $w['future'] ? ' future' : '' ?><?= $w['today'] ? ' today' : '' ?>"><?php if ($h > 0): ?><i style="height:<?= round($h) ?>px;animation-delay:<?= $i * 60 ?>ms"></i><em><?= $w['count'] ?></em><?php endif; ?></span><?= e($w['label']) ?></span>
+<?php endforeach; ?>
+</div>
+<div class="dq-strip" aria-hidden="true"><?php foreach ($month as $m): ?><i class="<?= $m['count'] > 0 ? 'on' : '' ?><?= $m['future'] ? ' f' : '' ?><?= $m['today'] ? ' t' : '' ?>"></i><?php endforeach; ?></div>
+<div class="mt-2 flex justify-between text-[11px] font-semibold" style="color:var(--dq-muted)"><span>1.</span><span class="<?= $playedToday ? 'dq-y' : '' ?>"><?= $playedToday ? 'Dnes odehráno' : 'Dnes ještě nic' ?></span><span><?= $monthLen ?>.</span></div>
+<div class="dq-mini">
+<div><strong class="dq-num"><?= $weekTotal ?></strong><span>her tento týden</span></div>
+<div><strong class="dq-num"><?= $best ?></strong><span>nejvíc za den</span></div>
+<div><strong class="dq-num"><?= (int) $dash['monthDays'] ?></strong><span>dní v měsíci</span></div>
+<div><strong class="dq-num"><?= (int) $dash['longestStreak'] ?></strong><span>nejdelší série</span></div>
+</div>
 </section>
 
-<section class="db-box c7" aria-labelledby="recent-title">
-<div class="db-head"><h2 id="recent-title">Poslední hry</h2><?php if ($recent !== []): ?><a href="<?= e(url('/app/games')) ?>">Všechny hry</a><?php endif; ?></div>
+<section class="dq-card s7" aria-labelledby="recent-title">
+<div class="dq-head"><?= dartiqo_i('clock', 'dq-ico dq-y') ?><span id="recent-title">Moje hry</span><?php if ($recent !== []): ?><a href="<?= e(url('/app/games')) ?>">Všechny hry →</a><?php endif; ?></div>
 <?php if ($recent !== []): ?>
-<div class="db-games">
+<div class="dq-games">
 <?php foreach ($recent as $game): ?>
 <?php $attrs = ''; require __DIR__ . '/../partials/game-row.php'; ?>
 <?php endforeach; ?>
 </div>
 <?php else: ?>
-<div class="db-empty"><strong class="text-sm">Zatím žádné hry</strong><p class="db-muted max-w-sm text-sm">Dohraj zápas v aplikaci a objeví se tady.</p></div>
+<div class="mt-4 flex flex-col items-center gap-3 rounded-2xl border border-dashed border-white/10 px-6 py-10 text-center">
+<span class="grid size-12 place-items-center rounded-2xl bg-white/[.04] text-zinc-500 [&_svg]:size-5"><?= dartiqo_i('clock') ?></span>
+<strong class="text-sm">Zatím žádné hry</strong>
+<p class="dq-sub max-w-sm">Dohraj zápas v aplikaci a objeví se tady.</p>
+</div>
 <?php endif; ?>
 </section>
 
-<div class="db-side c5">
-<section class="db-box" aria-label="Aktivita, <?= e($monthLabel) ?>: <?= $activeMonth ?> <?= e($activeWord) ?>">
-<div class="db-head"><h2>Aktivita</h2><em><?= e($monthLabel) ?></em></div>
-<div class="db-cal">
-<?php foreach (['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'] as $label): ?><b><?= $label ?></b><?php endforeach; ?>
-<?php for ($i = 0; $i < $monthStart; $i++): ?><span></span><?php endfor; ?>
-<?php foreach ($month as $d => $m): $lvl = $m['count'] === 0 ? '' : ' l' . min(3, $m['count']); ?><i class="<?= trim($lvl . ($m['future'] ? ' f' : '') . ($m['today'] ? ' t' : '')) ?>" title="<?= $d + 1 ?>. — <?= $m['count'] ?>×"><?= $d + 1 ?></i><?php endforeach; ?>
-</div>
-<div class="db-stats">
-<div><strong class="db-num"><?= $activeMonth ?></strong><span><?= e($activeWord) ?></span></div>
-<div><strong class="db-num"><?= $weekTotal ?></strong><span>her tento týden</span></div>
-<div><strong class="db-num"><?= $streak ?></strong><span>série, nejdelší <?= (int) $dash['longestStreak'] ?></span></div>
-</div>
-</section>
-<section class="db-box" aria-labelledby="daily-title">
-<div class="db-head"><h2 id="daily-title">Denní výzva</h2><em><?= $tasksDone ?> ze 3</em></div>
-<div class="db-tasks">
-<?php foreach ($tasks as [$name, $meta, $done]): ?>
-<div class="db-task<?= $done ? ' done' : '' ?>"><b><?= $done ? dartiqo_i('check') : '' ?></b><span><strong><?= e($name) ?></strong><small><?= e($meta) ?></small></span><?php if (!$done): ?><em>+50 XP</em><?php endif; ?></div>
-<?php endforeach; ?>
-</div>
-</section>
+<div class="dq-more s12">
+<a class="dq-card" href="<?= e(url('/app/career')) ?>">
+<div class="dq-head"><?= dartiqo_i('trophy', 'dq-ico dq-y') ?><span>Kariéra</span><em>›</em></div>
+<strong class="dq-x mt-4 block text-2xl">Kariéra</strong><span class="dq-sub">Až po Tour Card</span>
+</a>
+<a class="dq-card" href="<?= e(url('/app/friends')) ?>">
+<div class="dq-head"><?= dartiqo_i('users', 'dq-ico dq-y') ?><span>Kamarádi</span><em>›</em></div>
+<strong class="dq-x mt-4 block text-2xl">Kamarádi</strong><span class="dq-sub"><?= ($incomingFriends ?? 0) > 0 ? e($friendWord((int) $incomingFriends)) : 'Přidej a porovnej se' ?></span>
+</a>
+<a class="dq-card" href="<?= e(url('/app/profile')) ?>">
+<div class="dq-head"><?= dartiqo_i('bolt', 'dq-ico dq-y') ?><span>Profil</span><em>›</em></div>
+<strong class="dq-x mt-4 block text-2xl"><?= e($progress['rank']) ?></strong><span class="dq-sub dq-num"><?= e(number_format((int) $progress['intoLevel'], 0, ',', ' ')) ?> / <?= e(number_format((int) $progress['needed'], 0, ',', ' ')) ?> XP do levelu <?= (int) $progress['level'] + 1 ?></span>
+</a>
+<a class="dq-card dq-soon" href="<?= e(url('/tournaments')) ?>">
+<div class="dq-head"><?= dartiqo_i('flag', 'dq-ico') ?><span>Turnaje</span><b>BRZY</b></div>
+<strong class="dq-x mt-4 block text-2xl opacity-60">Turnaje</strong><span class="dq-sub">Připravujeme</span>
+</a>
 </div>
 
 </div>
@@ -318,14 +392,15 @@ $kpis = [
 <script>
 (() => {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  document.querySelectorAll('.db [data-count]').forEach((el) => {
+  document.querySelectorAll('.dq [data-count]').forEach((el) => {
     const target = parseFloat(el.dataset.count);
     if (!Number.isFinite(target)) return;
     const dec = parseInt(el.dataset.dec || '0', 10);
-    const start = performance.now() + 200;
+    const start = performance.now() + 450;
     const tick = (now) => {
-      const t = Math.min(1, Math.max(0, (now - start) / 1100));
-      el.textContent = (target * (1 - Math.pow(1 - t, 3))).toFixed(dec);
+      const t = Math.min(1, Math.max(0, (now - start) / 1600));
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = (target * eased).toFixed(dec);
       if (t < 1) requestAnimationFrame(tick);
     };
     el.textContent = (0).toFixed(dec);
@@ -333,3 +408,44 @@ $kpis = [
   });
 })();
 </script>
+
+<dialog class="m-auto max-h-[min(860px,calc(100svh-2rem))] w-[min(520px,calc(100%-2rem))] overflow-auto rounded-[28px] border border-white/10 bg-zinc-950 p-5 text-left text-zinc-100 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm open:animate-reveal" id="sheet-daily">
+<div class="mb-4 flex items-center justify-between gap-3"><p class="eyebrow">Dnes</p><button class="icon-btn size-9" type="button" data-sheet-close aria-label="Zavřít">×</button></div>
+<div class="relative overflow-hidden rounded-3xl bg-accent p-6 text-black">
+<span class="pointer-events-none absolute -right-8 -bottom-8 size-36 rounded-full border-[14px] border-black/[.06]" aria-hidden="true"></span>
+<span class="text-[11px] font-semibold tracking-[.16em] uppercase opacity-60">Denní výzva</span>
+<strong class="num mt-3 block text-6xl leading-none"><?= $tasksDone ?> <small class="text-2xl opacity-50">/ 3</small></strong>
+<span class="mt-3 block text-sm opacity-75">Splň všechny tři v aplikaci. Za hotový úkol přibude 50 XP.</span>
+<div class="mt-5 flex gap-1.5"><?php foreach ($tasks as $task): ?><i class="h-1.5 flex-1 rounded-full <?= $task[2] ? 'bg-black' : 'bg-black/15' ?>"></i><?php endforeach; ?></div>
+</div>
+<div class="mt-3 flex flex-col gap-2">
+<?php foreach ($tasks as [$name, $meta, $done]): ?>
+<div class="flex items-center gap-3 rounded-2xl p-3 <?= $done ? 'tile opacity-70' : 'bg-accent/[.06] ring-1 ring-accent/30 ring-inset' ?>">
+<b class="grid size-9 shrink-0 place-items-center rounded-xl <?= $done ? 'bg-emerald-400/15 text-emerald-300' : 'bg-accent/15 text-accent' ?>"><?= $done ? dartiqo_i('check', 'size-4') : dartiqo_i('target', 'size-4') ?></b>
+<span class="min-w-0 flex-1"><strong class="block text-sm <?= $done ? 'line-through decoration-zinc-600' : '' ?>"><?= e($name) ?></strong><small class="block text-xs text-zinc-500"><?= e($meta) ?></small></span>
+<?php if (!$done): ?><span class="chip bg-accent text-black">+50 XP</span><?php endif; ?>
+</div>
+<?php endforeach; ?>
+</div>
+</dialog>
+
+<dialog class="m-auto max-h-[min(860px,calc(100svh-2rem))] w-[min(520px,calc(100%-2rem))] overflow-auto rounded-[28px] border border-white/10 bg-zinc-950 p-5 text-left text-zinc-100 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm open:animate-reveal" id="sheet-streak">
+<div class="mb-4 flex items-center justify-between gap-3"><p class="eyebrow">Série</p><button class="icon-btn size-9" type="button" data-sheet-close aria-label="Zavřít">×</button></div>
+<div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-orange-300 to-orange-500 p-6 text-black">
+<span class="text-[11px] font-semibold tracking-[.16em] uppercase opacity-60">Série hracích dní</span>
+<strong class="num mt-3 block text-6xl leading-none"><?= $dash['streak'] ?> <small class="text-2xl opacity-50"><?= $days($dash['streak']) ?></small></strong>
+<span class="mt-3 block text-sm opacity-75"><?= $dash['playedToday'] ? 'Dnešek máš odehraný.' : 'Dnešek ještě chybí. Sérii udržíš zápasem v aplikaci.' ?></span>
+<div class="mt-5 grid grid-cols-7 gap-1.5 text-center">
+<?php foreach ($streakDays as $day): ?>
+<div>
+<small class="block text-[9px] font-semibold opacity-60"><?= e($day['label']) ?></small>
+<i class="mx-auto mt-1 grid aspect-square w-full max-w-9 place-items-center rounded-xl text-xs not-italic <?= $day['trained'] ? 'bg-black text-orange-300' : ($day['today'] ? 'border-2 border-dashed border-black/40' : 'bg-black/10') ?>"><?= $day['trained'] ? '✓' : '' ?></i>
+</div>
+<?php endforeach; ?>
+</div>
+</div>
+<div class="mt-3 grid grid-cols-2 gap-2">
+<div class="tile p-4"><span class="eyebrow">Nejdelší série</span><strong class="num mt-1 block text-2xl"><?= $dash['longestStreak'] ?> <?= $days($dash['longestStreak']) ?></strong></div>
+<div class="tile p-4"><span class="eyebrow">Tento měsíc</span><strong class="num mt-1 block text-2xl"><?= $dash['monthDays'] ?> <?= $days($dash['monthDays']) ?></strong></div>
+</div>
+</dialog>
