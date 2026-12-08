@@ -207,7 +207,7 @@ $match = $rules['match'] ?? [];
 <li><span>🎯</span><span><b>Zápas</b> <?= (int) ($match['startingScore'] ?? 501) ?>, <?= ($match['outRule'] ?? 'double') === 'double' ? 'double out' : 'straight out' ?>, na <?= (int) ($match['legsToWin'] ?? 3) ?> vítězné legy. Stejná pravidla pro všechny.</span></li>
 <li><span>⬆️</span><span><b>Výhra</b> +25 bodů proti stejné lize, proti silnější víc, proti slabší míň. Od třetí výhry v řadě +5 navíc.</span></li>
 <li><span>⬇️</span><span><b>Prohra</b> ubere body, se silnějším soupeřem míň. V Bronzu jen polovinu.</span></li>
-<li><span>🏆</span><span><b>Postup</b> o úroveň výš na hranici úrovně: Bronz III <?= (int) ($rules['promoteAt'] ?? 100) ?> bodů, každá další úroveň o <?= (int) ($rules['promoteStep'] ?? 20) ?> víc, Mistr I <?= (int) \App\Services\RankedLeagues::promoteAt(5, 1) ?>. Z úrovně I do další ligy. Po postupu do nové ligy máš <?= (int) ($rules['shieldMatches'] ?? 3) ?> zápasy ochranu.</span></li>
+<li><span>🏆</span><span><b>Postup</b> o úroveň výš na hranici úrovně: Bronz III <?= (int) ($rules['promoteAt'] ?? 100) ?> bodů, Bronz II <?= (int) \App\Services\RankedLeagues::promoteAt(0, 2) ?> a odstup roste s každou úrovní až na Mistr I <?= (int) \App\Services\RankedLeagues::promoteAt(5, 1) ?>. Z úrovně I do další ligy. Po postupu do nové ligy máš <?= (int) ($rules['shieldMatches'] ?? 3) ?> zápasy ochranu.</span></li>
 <li><span>🛡</span><span><b>Sestup</b> pod nulou o úroveň níž, začínáš na <?= (int) ($rules['relegatedShare'] ?? 70) ?> % hranice nové úrovně.</span></li>
 <li><span>🚪</span><span><b>Odchod soupeře</b> se počítá jako výhra až po prvním dohraném legu. Kdo odejde, body ztratí vždycky.</span></li>
 </ul>
