@@ -319,6 +319,109 @@ final class RankedRepository
         return $list;
     }
 
+    /** Pořadí celkového žebříčku: liga, úroveň (I je nejvýš), body, výhry, kdo byl dřív. */
+    private const OVERALL_ORDER = 's.tier DESC, s.division ASC, s.points DESC, s.wins DESC, s.updated_at ASC, s.user_id ASC';
+
+    /**
+     * Celkový žebříček sezóny přes všechny ligy, od Legendy po Bronz, po stránkách.
+     * K tomu počty hráčů v ligách s pozicí, kde každá liga začíná, a pozice přihlášeného hráče.
+     *
+     * @return array<string, mixed>
+     */
+    public function overall(int $viewerId, int $offset, int $limit): array
+    {
+        $offset = max(0, $offset);
+        $limit = max(1, min(100, $limit));
+        $season = RankedLeagues::SEASON;
+
+        $counts = [];
+        foreach ($this->db->fetchAll(
+            'SELECT tier, COUNT(*) AS players FROM ranked_standings WHERE season = :season AND played > 0 GROUP BY tier',
+            ['season' => $season]
+        ) as $row) {
+            $counts[(int) $row['tier']] = (int) $row['players'];
+        }
+        $leagues = [];
+        $start = 1;
+        for ($tier = RankedLeagues::top(); $tier >= 0; $tier--) {
+            $count = $counts[$tier] ?? 0;
+            $leagues[] = ['tier' => $tier, 'name' => RankedLeagues::name($tier), 'players' => $count, 'start' => $start];
+            $start += $count;
+        }
+        $total = $start - 1;
+
+        $rows = $this->db->fetchAll(
+            'SELECT s.user_id, s.tier, s.division, s.points, s.wins, s.losses, s.streak,
+                    u.public_id, u.username, u.first_name, u.last_name, u.avatar_path, u.profile_revision
+             FROM ranked_standings s
+             JOIN users u ON u.id = s.user_id
+             WHERE s.season = :season AND s.played > 0
+             ORDER BY ' . self::OVERALL_ORDER . '
+             LIMIT ' . $limit . ' OFFSET ' . $offset,
+            ['season' => $season]
+        );
+        $players = [];
+        foreach ($rows as $index => $row) {
+            $tier = (int) $row['tier'];
+            $players[] = [
+                'position' => $offset + $index + 1,
+                'id' => (string) $row['public_id'],
+                'name' => self::name($row),
+                'username' => (string) $row['username'],
+                'photo' => $row['avatar_path'] !== null && $row['avatar_path'] !== ''
+                    ? '/' . $row['avatar_path'] . '?v=' . (int) $row['profile_revision']
+                    : null,
+                'tier' => $tier,
+                'division' => RankedLeagues::hasDivisions($tier) ? (int) $row['division'] : null,
+                'points' => (int) $row['points'],
+                'wins' => (int) $row['wins'],
+                'losses' => (int) $row['losses'],
+                'streak' => (int) $row['streak'],
+                'you' => (int) $row['user_id'] === $viewerId,
+            ];
+        }
+
+        // Pozice přihlášeného hráče ve stejném pořadí jako výpis.
+        $me = $this->db->fetch(
+            'SELECT tier, division, points, wins, updated_at FROM ranked_standings
+             WHERE season = :season AND user_id = :user AND played > 0',
+            ['season' => $season, 'user' => $viewerId]
+        );
+        $you = null;
+        if (is_array($me)) {
+            $ahead = $this->db->fetch(
+                'SELECT COUNT(*) AS ahead FROM ranked_standings
+                 WHERE season = :season AND played > 0 AND (
+                    tier > :t1
+                    OR (tier = :t2 AND division < :d1)
+                    OR (tier = :t3 AND division = :d2 AND points > :p1)
+                    OR (tier = :t4 AND division = :d3 AND points = :p2 AND wins > :w1)
+                    OR (tier = :t5 AND division = :d4 AND points = :p3 AND wins = :w2 AND updated_at < :u1)
+                    OR (tier = :t6 AND division = :d5 AND points = :p4 AND wins = :w3 AND updated_at = :u2 AND user_id < :id)
+                 )',
+                [
+                    'season' => $season,
+                    't1' => $me['tier'], 't2' => $me['tier'], 't3' => $me['tier'], 't4' => $me['tier'], 't5' => $me['tier'], 't6' => $me['tier'],
+                    'd1' => $me['division'], 'd2' => $me['division'], 'd3' => $me['division'], 'd4' => $me['division'], 'd5' => $me['division'],
+                    'p1' => $me['points'], 'p2' => $me['points'], 'p3' => $me['points'], 'p4' => $me['points'],
+                    'w1' => $me['wins'], 'w2' => $me['wins'], 'w3' => $me['wins'],
+                    'u1' => $me['updated_at'], 'u2' => $me['updated_at'],
+                    'id' => $viewerId,
+                ]
+            );
+            $you = (int) ($ahead['ahead'] ?? 0) + 1;
+        }
+
+        return [
+            'season' => ['id' => $season, 'name' => RankedLeagues::SEASON_NAME],
+            'total' => $total,
+            'offset' => $offset,
+            'leagues' => $leagues,
+            'you' => $you,
+            'players' => $players,
+        ];
+    }
+
     /**
      * Najde soupeře. Rozehraný ranked zápas vrátí, jinak se připojí k čekajícímu hráči
      * z blízké ligy, a když nikdo nečeká, založí vlastní ranked lobby a čeká na soupeře.
