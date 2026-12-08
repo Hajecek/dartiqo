@@ -223,7 +223,7 @@ final class RankedRepository
                 'promoteAt' => RankedLeagues::PROMOTE_AT,
                 'relegatedPoints' => RankedLeagues::RELEGATED_POINTS,
                 'relegatedShare' => RankedLeagues::RELEGATED_SHARE,
-                'promoteSteps' => RankedLeagues::PROMOTE_STEPS,
+                'promoteStep' => RankedLeagues::PROMOTE_STEP,
                 'shieldMatches' => RankedLeagues::SHIELD_MATCHES,
                 'divisions' => RankedLeagues::DIVISIONS,
                 'match' => OnlineX01::RANKED_RULES,
