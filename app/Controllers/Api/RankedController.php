@@ -35,6 +35,23 @@ final class RankedController extends ApiController
         ]);
     }
 
+    /**
+     * Celkový žebříček přes všechny ligy, po stránkách: ?offset=0&limit=50.
+     *
+     * @param array<string, string> $params
+     */
+    public function overall(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $offset = $request->input('offset');
+        $limit = $request->input('limit');
+        $this->json(['ok' => true] + (new RankedRepository(db()))->overall(
+            (int) $user['id'],
+            is_numeric($offset) ? (int) $offset : 0,
+            is_numeric($limit) ? (int) $limit : 50
+        ));
+    }
+
     /** @param array<string, string> $params */
     public function queue(Request $request, array $params = []): void
     {
