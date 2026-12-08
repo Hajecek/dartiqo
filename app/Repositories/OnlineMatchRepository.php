@@ -461,7 +461,7 @@ final class OnlineMatchRepository
      * @param array<string, mixed> $state
      * @return array<string, mixed>
      */
-    private function rate(Database $db, array $match, array $state, int $winnerSlot, bool $voidWin = false): array
+    private function rate(Database $db, array $match, array $state, int $winnerSlot, bool $voidWin = false, bool $forfeit = false): array
     {
         if (!$this->isRanked($match) || isset($state['rating'])) {
             return $state;
@@ -495,7 +495,14 @@ final class OnlineMatchRepository
         }
         $state['rating'] = $change;
         // Ligy a body rankedu. Elo zůstává pro párování, hráč vidí hlavně ligu.
-        $state['league'] = (new RankedRepository($db))->settle($db, (int) $match['id'], $ids, $winnerSlot, $voidWin);
+        // Bonusy za 180 a zavírání z hodů zápasu. Kdo zápas opustil, žádné nedostane.
+        $bonuses = [];
+        $outRule = (string) ($this->rules($match)['outRule'] ?? 'double');
+        foreach ($ids as $slot => $id) {
+            $left = $forfeit && $slot !== $winnerSlot;
+            $bonuses[$slot] = $left ? [] : RankedLeagues::bonuses(RankedLeagues::performance((array) ($state['visits'] ?? []), $slot, $outRule));
+        }
+        $state['league'] = (new RankedRepository($db))->settle($db, (int) $match['id'], $ids, $winnerSlot, $voidWin, $bonuses);
 
         return $state;
     }
@@ -756,7 +763,7 @@ final class OnlineMatchRepository
             // Odchod před koncem prvního legu: kdo odešel, body ztratí, soupeř je nedostane.
             $voidWin = $forfeit && !RankedLeagues::forfeitCounts($state);
             if ($forfeit) {
-                $state = $this->rate($db, $match, $state, 1 - (int) $member['slot'], $voidWin);
+                $state = $this->rate($db, $match, $state, 1 - (int) $member['slot'], $voidWin, true);
                 // Ranked vzdání má vítěze: klient podle něj ukáže výhru s body.
                 $state['winner'] = 1 - (int) $member['slot'];
             }

@@ -31,6 +31,20 @@ final class RankedLeagues
      * Jak daleko (v ligách) smí být soupeř podle toho, jak dlouho se čeká.
      * Klíč jsou sekundy čekání, hodnota rozdíl lig. Poslední krok pustí kohokoli.
      */
+    /** Každá 180 v zápase přidá body, nejvýš do stropu. */
+    public const BONUS_180 = 2;
+    public const BONUS_180_MAX = 6;
+    /** Zavírání se hodnotí až od tolika pokusů na double, ať jeden šťastný pokus nerozhoduje. */
+    public const CHECKOUT_MIN_ATTEMPTS = 4;
+    /** Od tohoto procenta zavírání bonus. */
+    public const CHECKOUT_GOOD = 40;
+    public const CHECKOUT_GOOD_POINTS = 4;
+    /** Pod tímto procentem zavírání postih. */
+    public const CHECKOUT_POOR = 20;
+    public const CHECKOUT_POOR_POINTS = 3;
+    /** Prohra s bonusy vezme vždycky aspoň tolik bodů. */
+    public const LOSS_MIN = 2;
+
     public const SEARCH_STEPS = [0 => 0, 20 => 1, 45 => 99];
 
     public const LEAGUES = [
@@ -147,6 +161,72 @@ final class RankedLeagues
     }
 
     /**
+     * Výkon hráče v zápase z jeho hodů: počet 180, zavřené legy a pokusy na double.
+     * Pokus je šipka hozená ve chvíli, kdy šlo zavřít jedním doublem (stejně jako MatchStats).
+     *
+     * @param list<array<string, mixed>> $visits návštěvy online zápasu
+     * @return array{scores180:int, checkouts:int, attempts:int}
+     */
+    public static function performance(array $visits, int $slot, string $outRule = 'double'): array
+    {
+        $result = ['scores180' => 0, 'checkouts' => 0, 'attempts' => 0];
+        foreach ($visits as $visit) {
+            if ((int) ($visit['player'] ?? -1) !== $slot) {
+                continue;
+            }
+            $score = (int) ($visit['score'] ?? 0);
+            $bust = (bool) ($visit['bust'] ?? false);
+            if ($score === 180) {
+                $result['scores180']++;
+            }
+            if ($visit['checkout'] ?? false) {
+                $result['checkouts']++;
+            }
+            if ($outRule !== 'double' || !isset($visit['remaining'])) {
+                continue;
+            }
+            $left = $bust ? (int) $visit['remaining'] : (int) $visit['remaining'] + $score;
+            foreach ((array) ($visit['darts'] ?? []) as $dart) {
+                if ($left === 50 || ($left >= 2 && $left <= 40 && $left % 2 === 0)) {
+                    $result['attempts']++;
+                }
+                $left -= (int) ($dart['score'] ?? 0);
+                if ($left <= 1) {
+                    break;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Bonusy a postihy za výkon: 180 a procento zavírání.
+     *
+     * @param array{scores180:int, checkouts:int, attempts:int} $performance
+     * @return list<array{kind:string, points:int, count?:int, percent?:float}>
+     */
+    public static function bonuses(array $performance): array
+    {
+        $list = [];
+        $count180 = max(0, (int) ($performance['scores180'] ?? 0));
+        if ($count180 > 0) {
+            $list[] = ['kind' => '180', 'points' => min(self::BONUS_180_MAX, $count180 * self::BONUS_180), 'count' => $count180];
+        }
+        $attempts = max(0, (int) ($performance['attempts'] ?? 0));
+        if ($attempts >= self::CHECKOUT_MIN_ATTEMPTS) {
+            $percent = round(max(0, (int) ($performance['checkouts'] ?? 0)) / $attempts * 100, 1);
+            if ($percent >= self::CHECKOUT_GOOD) {
+                $list[] = ['kind' => 'checkout', 'points' => self::CHECKOUT_GOOD_POINTS, 'percent' => $percent];
+            } elseif ($percent < self::CHECKOUT_POOR) {
+                $list[] = ['kind' => 'checkout', 'points' => -self::CHECKOUT_POOR_POINTS, 'percent' => $percent];
+            }
+        }
+
+        return $list;
+    }
+
+    /**
      * Započítá se výhra, když soupeř odešel? Jen když už skončil aspoň první leg.
      * Odchod hned po startu by jinak šel zneužít k nahrávání bodů z druhého účtu.
      *
@@ -161,22 +241,25 @@ final class RankedLeagues
      * Nezapočítaná výhra: pořadí se nemění, v historii zůstane záznam s událostí `void`.
      *
      * @param array<string, int> $standing
-     * @return array{standing: array<string, int>, delta:int, event:string}
+     * @return array{standing: array<string, int>, delta:int, base:int, bonuses:list<array<string, mixed>>, event:string}
      */
     public static function void(array $standing): array
     {
-        return ['standing' => $standing, 'delta' => 0, 'event' => 'void'];
+        return ['standing' => $standing, 'delta' => 0, 'base' => 0, 'bonuses' => [], 'event' => 'void'];
     }
 
     /**
      * Započítá jeden zápas. Vrací nové pořadí a co se stalo.
      * `promoted` a `relegated` platí pro úroveň i ligu, změnu ligy pozná klient z `tier`.
+     * Bonusy za výkon se přičtou k výsledku. Prohru jen zmírní, vždycky vezme aspoň LOSS_MIN bodů.
      *
      * @param array<string, int> $standing
-     * @return array{standing: array{tier:int,division:int,points:int,peakTier:int,peakDivision:int,played:int,wins:int,losses:int,streak:int,shield:int}, delta:int, event:?string}
+     * @param list<array{kind:string, points:int}> $bonuses výstup bonuses()
+     * @return array{standing: array{tier:int,division:int,points:int,peakTier:int,peakDivision:int,played:int,wins:int,losses:int,streak:int,shield:int}, delta:int, base:int, bonuses:list<array<string, mixed>>, event:?string}
      */
-    public static function apply(array $standing, bool $won, int $opponentTier): array
+    public static function apply(array $standing, bool $won, int $opponentTier, array $bonuses = []): array
     {
+        $extra = array_sum(array_map(static fn (array $b): int => (int) $b['points'], $bonuses));
         $tier = self::clampTier((int) $standing['tier']);
         $division = self::clampDivision($tier, (int) ($standing['division'] ?? self::DIVISIONS));
         $points = max(0, (int) $standing['points']);
@@ -185,7 +268,8 @@ final class RankedLeagues
         $event = null;
 
         if ($won) {
-            $delta = self::winPoints($tier, $opponentTier, max(0, $streak));
+            $base = self::winPoints($tier, $opponentTier, max(0, $streak));
+            $delta = $base + $extra;
             $points += $delta;
             $streak = $streak > 0 ? $streak + 1 : 1;
             if (self::hasDivisions($tier) && $points >= self::PROMOTE_AT) {
@@ -202,7 +286,8 @@ final class RankedLeagues
                 $shield--;
             }
         } else {
-            $delta = -self::lossPoints($tier, $opponentTier);
+            $base = -self::lossPoints($tier, $opponentTier);
+            $delta = min(-self::LOSS_MIN, $base + $extra);
             $points += $delta;
             $streak = $streak < 0 ? $streak - 1 : -1;
             if ($points < 0) {
@@ -248,7 +333,7 @@ final class RankedLeagues
             'shield' => $shield,
         ];
 
-        return ['standing' => $next, 'delta' => $delta, 'event' => $event];
+        return ['standing' => $next, 'delta' => $delta, 'base' => $base, 'bonuses' => $bonuses, 'event' => $event];
     }
 
     /** @return list<array<string, mixed>> */

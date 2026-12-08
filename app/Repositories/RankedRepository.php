@@ -92,9 +92,10 @@ final class RankedRepository
      *
      * @param array<int, int> $userIds slot => user id
      * @param bool $voidWin Výhra se nezapočítá (soupeř odešel moc brzo). Poražený body ztratí i tak.
+     * @param array<int, list<array<string, mixed>>> $bonuses slot => bonusy za výkon (RankedLeagues::bonuses)
      * @return array<int, array<string, mixed>> slot => změna pro klienta
      */
-    public function settle(Database $db, int $matchId, array $userIds, int $winnerSlot, bool $voidWin = false): array
+    public function settle(Database $db, int $matchId, array $userIds, int $winnerSlot, bool $voidWin = false, array $bonuses = []): array
     {
         $sorted = array_values($userIds);
         sort($sorted);
@@ -109,7 +110,7 @@ final class RankedRepository
             $old = $before[$id];
             $result = $won && $voidWin
                 ? RankedLeagues::void($old)
-                : RankedLeagues::apply($old, $won, (int) ($before[$opponent]['tier'] ?? 0));
+                : RankedLeagues::apply($old, $won, (int) ($before[$opponent]['tier'] ?? 0), $bonuses[$slot] ?? []);
             $new = $result['standing'];
             $db->query(
                 'INSERT INTO ranked_standings
@@ -153,6 +154,8 @@ final class RankedRepository
             ]);
             $changes[$slot] = [
                 'delta' => $result['delta'],
+                'base' => $result['base'],
+                'bonuses' => $result['bonuses'],
                 'event' => $result['event'],
                 'won' => $won,
                 'tierBefore' => $old['tier'],
@@ -220,6 +223,16 @@ final class RankedRepository
                 'shieldMatches' => RankedLeagues::SHIELD_MATCHES,
                 'divisions' => RankedLeagues::DIVISIONS,
                 'match' => OnlineX01::RANKED_RULES,
+                'bonuses' => [
+                    'per180' => RankedLeagues::BONUS_180,
+                    'max180' => RankedLeagues::BONUS_180_MAX,
+                    'checkoutMinAttempts' => RankedLeagues::CHECKOUT_MIN_ATTEMPTS,
+                    'checkoutGood' => RankedLeagues::CHECKOUT_GOOD,
+                    'checkoutGoodPoints' => RankedLeagues::CHECKOUT_GOOD_POINTS,
+                    'checkoutPoor' => RankedLeagues::CHECKOUT_POOR,
+                    'checkoutPoorPoints' => RankedLeagues::CHECKOUT_POOR_POINTS,
+                    'lossMin' => RankedLeagues::LOSS_MIN,
+                ],
             ],
             'history' => $this->history($userId),
         ];

@@ -97,5 +97,47 @@ check('forfeit after first leg counts', L::forfeitCounts(['leg' => 2, 'set' => 1
 $v = L::void($s);
 check('void keeps standing', $v['standing'] === $s && $v['delta'] === 0 && $v['event'] === 'void');
 
+// Bonusy za výkon: 180 a procento zavírání.
+check('180 bonus', L::bonuses(['scores180' => 2, 'checkouts' => 0, 'attempts' => 0]) === [['kind' => '180', 'points' => 4, 'count' => 2]]);
+check('180 bonus capped', L::bonuses(['scores180' => 5, 'checkouts' => 0, 'attempts' => 0])[0]['points'] === L::BONUS_180_MAX);
+check('checkout too few attempts', L::bonuses(['scores180' => 0, 'checkouts' => 0, 'attempts' => 3]) === []);
+$good = L::bonuses(['scores180' => 0, 'checkouts' => 2, 'attempts' => 5]);
+check('checkout good +4', $good[0]['kind'] === 'checkout' && $good[0]['points'] === 4 && $good[0]['percent'] === 40.0);
+$poor = L::bonuses(['scores180' => 0, 'checkouts' => 1, 'attempts' => 6]);
+check('checkout poor -3', $poor[0]['points'] === -3);
+check('checkout middle nothing', L::bonuses(['scores180' => 0, 'checkouts' => 1, 'attempts' => 4]) === []);
+
+$r = L::apply(L::fresh(), true, 0, [['kind' => '180', 'points' => 4], ['kind' => 'checkout', 'points' => 4]]);
+check('win with bonuses', $r['delta'] === 33 && $r['base'] === 25 && $r['standing']['points'] === 33);
+$r = L::apply(L::fresh(), true, 0, [['kind' => 'checkout', 'points' => -3]]);
+check('win with checkout penalty', $r['delta'] === 22);
+$mid = ['tier' => 2, 'division' => 2, 'points' => 50, 'peakTier' => 2, 'peakDivision' => 2, 'played' => 5, 'wins' => 3, 'losses' => 2, 'streak' => 0, 'shield' => 0];
+$r = L::apply($mid, false, 2, [['kind' => '180', 'points' => 6]]);
+check('loss softened', $r['delta'] === -14 && $r['base'] === -20);
+$r = L::apply($mid, false, 2, [['kind' => '180', 'points' => 6], ['kind' => 'checkout', 'points' => 4]]);
+check('loss softened more', $r['delta'] === -10);
+$r = L::apply(L::fresh(), false, 0, [['kind' => '180', 'points' => 6], ['kind' => 'checkout', 'points' => 4]]);
+check('loss never above -2', $r['delta'] === -L::LOSS_MIN);
+$r = L::apply($mid, false, 2, [['kind' => 'checkout', 'points' => -3]]);
+check('loss with checkout penalty', $r['delta'] === -23);
+
+// Výkon z hodů: 180, zavření a pokusy na double.
+$visits = [
+    ['player' => 0, 'score' => 180, 'remaining' => 321, 'bust' => false, 'checkout' => false, 'darts' => [['score' => 60], ['score' => 60], ['score' => 60]]],
+    ['player' => 1, 'score' => 180, 'remaining' => 321, 'bust' => false, 'checkout' => false, 'darts' => [['score' => 60], ['score' => 60], ['score' => 60]]],
+    // 40 zbývá: dvakrát mimo, třetí šipka 1 -> zbude 39, tři pokusy.
+    ['player' => 0, 'score' => 1, 'remaining' => 39, 'bust' => false, 'checkout' => false, 'darts' => [['score' => 0], ['score' => 0], ['score' => 1]]],
+    // 32: první šipka 16 -> 16, druhá D8 zavře: dva pokusy, jedno zavření.
+    ['player' => 0, 'score' => 32, 'remaining' => 0, 'bust' => false, 'checkout' => true, 'darts' => [['score' => 16], ['score' => 16]]],
+    // Bust z 20: remaining je stav před návštěvou.
+    ['player' => 0, 'score' => 0, 'remaining' => 20, 'bust' => true, 'checkout' => false, 'darts' => [['score' => 40]]],
+];
+$p = L::performance($visits, 0);
+check('performance 180', $p['scores180'] === 1);
+check('performance checkouts', $p['checkouts'] === 1);
+check('performance attempts', $p['attempts'] === 6);
+check('performance other player', L::performance($visits, 1)['scores180'] === 1 && L::performance($visits, 1)['attempts'] === 0);
+check('straight out no attempts', L::performance($visits, 0, 'straight')['attempts'] === 0);
+
 echo "{$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);
