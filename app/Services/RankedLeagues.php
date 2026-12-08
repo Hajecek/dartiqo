@@ -6,7 +6,7 @@ namespace App\Services;
 
 /**
  * Ligy rankedu. Každá liga má tři úrovně: III, II a I. Začíná se v Bronzu III.
- * V úrovni hráč sbírá body od nuly do hranice úrovně: Bronz III 100, každá další úroveň o 60 víc, Mistr I 1 120.
+ * V úrovni hráč sbírá body od nuly do hranice úrovně: Bronz III 100, Bronz II 150 a odstup roste s každou úrovní až na Mistr I 3 670.
  * Na hranici postoupí o úroveň (z I do další ligy na III), pod nulou sestoupí o úroveň (z III do předchozí ligy na I).
  * Čistá logika bez databáze, ať jde pravidla otestovat samostatně.
  *
@@ -21,8 +21,13 @@ final class RankedLeagues
 
     /** Body potřebné k postupu z Bronzu III. */
     public const PROMOTE_AT = 100;
-    /** O kolik bodů víc chce každá další úroveň. Mistr I tak chce 1 120, Legenda nemá strop. */
-    public const PROMOTE_STEP = 60;
+    /** O kolik bodů víc chce Bronz II než Bronz III, bez růstu odstupu. */
+    public const PROMOTE_STEP = 40;
+    /**
+     * Růst odstupu: hranice je PROMOTE_AT + PROMOTE_STEP·s + PROMOTE_GROWTH·s², kde s je pořadí úrovně od Bronzu III.
+     * Odstupy tak jdou +50, +70, +90 … a Mistr I chce 3 670. Legenda nemá strop.
+     */
+    public const PROMOTE_GROWTH = 10;
     /** Úrovně v lize. Nejnižší je 3, nejvyšší 1. */
     public const DIVISIONS = 3;
     /** Body po sestupu do Bronzu III. Jinde se začíná na RELEGATED_SHARE procentech hranice nové úrovně. */
@@ -79,7 +84,7 @@ final class RankedLeagues
         return count(self::LEAGUES) - 1;
     }
 
-    /** Body na postup z dané úrovně. Každá úroveň chce o PROMOTE_STEP víc než předchozí, Legenda nemá strop. */
+    /** Body na postup z dané úrovně. Odstup mezi úrovněmi roste o 2·PROMOTE_GROWTH, Legenda nemá strop. */
     public static function promoteAt(int $tier, int $division): ?int
     {
         $tier = self::clampTier($tier);
@@ -87,7 +92,9 @@ final class RankedLeagues
             return null;
         }
 
-        return self::PROMOTE_AT + self::PROMOTE_STEP * self::step($tier, self::clampDivision($tier, $division));
+        $step = self::step($tier, self::clampDivision($tier, $division));
+
+        return self::PROMOTE_AT + self::PROMOTE_STEP * $step + self::PROMOTE_GROWTH * $step * $step;
     }
 
     /** Hranice úrovní ligy v pořadí III, II, I. Legenda žádné nemá. */

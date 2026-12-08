@@ -42,7 +42,7 @@ check('no shield for division', $r['standing']['shield'] === 0);
 check('peak division', $r['standing']['peakDivision'] === 2);
 
 // Z úrovně I do další ligy na III, s ochranou.
-$top = ['tier' => 1, 'division' => 1, 'points' => 390, 'peakTier' => 1, 'peakDivision' => 1, 'played' => 10, 'wins' => 6, 'losses' => 4, 'streak' => 0, 'shield' => 0];
+$top = ['tier' => 1, 'division' => 1, 'points' => 540, 'peakTier' => 1, 'peakDivision' => 1, 'played' => 10, 'wins' => 6, 'losses' => 4, 'streak' => 0, 'shield' => 0];
 $r = L::apply($top, true, 1);
 check('league promotion', $r['event'] === 'promoted' && $r['standing']['tier'] === 2 && $r['standing']['division'] === 3 && $r['standing']['points'] === 15);
 check('league promotion shield', $r['standing']['shield'] === L::SHIELD_MATCHES && $r['standing']['peakTier'] === 2 && $r['standing']['peakDivision'] === 3);
@@ -55,7 +55,7 @@ check('streak flips to loss', $r['standing']['streak'] === -1);
 // Bez ochrany: sestup o úroveň v lize.
 $down = ['tier' => 2, 'division' => 2, 'points' => 5, 'peakTier' => 2, 'peakDivision' => 1, 'played' => 10, 'wins' => 5, 'losses' => 5, 'streak' => -2, 'shield' => 0];
 $r = L::apply($down, false, 2);
-check('division relegation', $r['event'] === 'relegated' && $r['standing']['tier'] === 2 && $r['standing']['division'] === 3 && $r['standing']['points'] === 322);
+check('division relegation', $r['event'] === 'relegated' && $r['standing']['tier'] === 2 && $r['standing']['division'] === 3 && $r['standing']['points'] === 490);
 check('peak kept', $r['standing']['peakTier'] === 2 && $r['standing']['peakDivision'] === 1);
 
 // Z úrovně III do předchozí ligy na I.
@@ -78,7 +78,7 @@ check('loss to stronger', L::lossPoints(2, 4) === 12);
 check('loss to weaker', L::lossPoints(3, 1) === 28);
 
 // Mistr I -> Legenda, Legenda bez úrovní a stropu.
-$master = ['tier' => 5, 'division' => 1, 'points' => 1100, 'peakTier' => 5, 'peakDivision' => 1, 'played' => 1, 'wins' => 1, 'losses' => 0, 'streak' => 0, 'shield' => 0];
+$master = ['tier' => 5, 'division' => 1, 'points' => 3650, 'peakTier' => 5, 'peakDivision' => 1, 'played' => 1, 'wins' => 1, 'losses' => 0, 'streak' => 0, 'shield' => 0];
 $r = L::apply($master, true, 5);
 check('master I -> legend', $r['standing']['tier'] === 6 && $r['standing']['division'] === 1 && L::title(6, 1) === 'Legenda');
 $legend = ['tier' => 6, 'division' => 1, 'points' => 95, 'peakTier' => 6, 'peakDivision' => 1, 'played' => 1, 'wins' => 1, 'losses' => 0, 'streak' => 0, 'shield' => 0];
@@ -140,22 +140,22 @@ check('performance other player', L::performance($visits, 1)['scores180'] === 1 
 check('straight out no attempts', L::performance($visits, 0, 'straight')['attempts'] === 0);
 
 // Hranice postupu rostou s ligou, Legenda nemá strop.
-check('promote per division', L::promoteAt(0, 3) === 100 && L::promoteAt(0, 2) === 160 && L::promoteAt(0, 1) === 220 && L::promoteAt(1, 3) === 280 && L::promoteAt(5, 3) === 1000 && L::promoteAt(5, 1) === 1120 && L::promoteAt(6, 1) === null);
-check('league thresholds', L::leagueThresholds(2) === [460, 520, 580] && L::leagueThresholds(6) === []);
-check('relegated points share', L::relegatedPoints(0, 3) === 70 && L::relegatedPoints(1, 1) === 280 && L::relegatedPoints(5, 1) === 784);
+check('promote per division', L::promoteAt(0, 3) === 100 && L::promoteAt(0, 2) === 150 && L::promoteAt(0, 1) === 220 && L::promoteAt(1, 3) === 310 && L::promoteAt(5, 3) === 2950 && L::promoteAt(5, 1) === 3670 && L::promoteAt(6, 1) === null);
+check('league thresholds', L::leagueThresholds(2) === [700, 870, 1060] && L::leagueThresholds(6) === []);
+check('relegated points share', L::relegatedPoints(0, 3) === 70 && L::relegatedPoints(1, 1) === 385 && L::relegatedPoints(5, 1) === 2569);
 $silver = ['tier' => 1, 'division' => 3, 'points' => 110, 'peakTier' => 1, 'peakDivision' => 3, 'played' => 5, 'wins' => 3, 'losses' => 2, 'streak' => 0, 'shield' => 0];
 $r = L::apply($silver, true, 1);
 check('silver III 135 no promotion', $r['event'] === null && $r['standing']['points'] === 135);
-$silver['points'] = 270;
+$silver['points'] = 300;
 $r = L::apply($silver, true, 1);
-check('silver III 295 promotes with carry', $r['event'] === 'promoted' && $r['standing']['division'] === 2 && $r['standing']['points'] === 15);
+check('silver III 325 promotes with carry', $r['event'] === 'promoted' && $r['standing']['division'] === 2 && $r['standing']['points'] === 15);
 $r = L::apply(['tier' => 6, 'division' => 1, 'points' => 5, 'peakTier' => 6, 'peakDivision' => 1, 'played' => 1, 'wins' => 1, 'losses' => 0, 'streak' => 0, 'shield' => 0], false, 6);
-check('legend -> master I at 784', $r['standing']['tier'] === 5 && $r['standing']['points'] === 784);
-check('catalog thresholds', L::catalog()[3]['promoteAt'] === 640 && L::catalog()[3]['thresholds'] === [640, 700, 760] && L::present(['tier' => 4, 'division' => 2, 'points' => 0, 'peakTier' => 4, 'played' => 0, 'wins' => 0, 'losses' => 0, 'streak' => 0, 'shield' => 0])['promoteAt'] === 880);
-// Bronz II -> Bronz I chce 160, Bronz I -> Stříbro 220.
+check('legend -> master I at 2569', $r['standing']['tier'] === 5 && $r['standing']['points'] === 2569);
+check('catalog thresholds', L::catalog()[3]['promoteAt'] === 1270 && L::catalog()[3]['thresholds'] === [1270, 1500, 1750] && L::present(['tier' => 4, 'division' => 2, 'points' => 0, 'peakTier' => 4, 'played' => 0, 'wins' => 0, 'losses' => 0, 'streak' => 0, 'shield' => 0])['promoteAt'] === 2310);
+// Bronz II -> Bronz I chce 150, Bronz I -> Stříbro 220.
 $b = ['tier' => 0, 'division' => 2, 'points' => 140, 'peakTier' => 0, 'peakDivision' => 2, 'played' => 1, 'wins' => 1, 'losses' => 0, 'streak' => 0, 'shield' => 0];
 $r = L::apply($b, true, 0);
-check('bronze II needs 160', $r['event'] === 'promoted' && $r['standing']['division'] === 1 && $r['standing']['points'] === 5);
+check('bronze II needs 150', $r['event'] === 'promoted' && $r['standing']['division'] === 1 && $r['standing']['points'] === 15);
 $b['division'] = 1;
 $r = L::apply($b, true, 0);
 check('bronze I needs 220', $r['event'] === null && $r['standing']['points'] === 165);
