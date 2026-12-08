@@ -223,6 +223,8 @@ CREATE TABLE IF NOT EXISTS ranked_history (
     opponent_user_id BIGINT UNSIGNED NULL,
     won TINYINT(1) NOT NULL,
     delta SMALLINT NOT NULL,
+    base SMALLINT NULL,
+    bonuses JSON NULL,
     tier_before TINYINT UNSIGNED NOT NULL,
     division_before TINYINT UNSIGNED NOT NULL DEFAULT 3,
     points_before SMALLINT UNSIGNED NOT NULL,

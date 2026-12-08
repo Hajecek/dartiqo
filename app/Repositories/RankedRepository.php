@@ -143,6 +143,8 @@ final class RankedRepository
                 'opponent_user_id' => $opponent > 0 ? $opponent : null,
                 'won' => $won ? 1 : 0,
                 'delta' => $result['delta'],
+                'base' => $result['base'],
+                'bonuses' => $result['bonuses'] !== [] ? json_encode($result['bonuses'], JSON_THROW_ON_ERROR) : null,
                 'tier_before' => $old['tier'],
                 'division_before' => RankedLeagues::clampDivision($old['tier'], $old['division']),
                 'points_before' => $old['points'],
@@ -242,7 +244,7 @@ final class RankedRepository
     public function history(int $userId): array
     {
         $rows = $this->db->fetchAll(
-            'SELECT h.id, h.won, h.delta, h.tier_before, h.division_before, h.points_before,
+            'SELECT h.id, h.won, h.delta, h.base, h.bonuses, h.tier_before, h.division_before, h.points_before,
                     h.tier_after, h.division_after, h.points_after, h.event, h.created_at,
                     m.public_id AS match_public_id,
                     u.username, u.first_name, u.last_name
@@ -261,6 +263,8 @@ final class RankedRepository
             'opponent' => $row['username'] !== null ? self::name($row) : null,
             'won' => (int) $row['won'] === 1,
             'delta' => (int) $row['delta'],
+            'base' => $row['base'] !== null ? (int) $row['base'] : null,
+            'bonuses' => self::bonusList($row['bonuses']),
             'tierBefore' => (int) $row['tier_before'],
             'divisionBefore' => RankedLeagues::hasDivisions((int) $row['tier_before']) ? (int) $row['division_before'] : null,
             'pointsBefore' => (int) $row['points_before'],
@@ -491,6 +495,21 @@ final class RankedRepository
             'streak' => $standing['streak'],
         ];
     }
+    /**
+     * Bonusy z historie. Starší záznamy je nemají.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function bonusList(mixed $raw): array
+    {
+        if (!is_string($raw) || $raw === '') {
+            return [];
+        }
+        $list = json_decode($raw, true);
+
+        return is_array($list) ? array_values(array_filter($list, 'is_array')) : [];
+    }
+
     private static function name(array $row): string
     {
         $name = trim((string) ($row['first_name'] ?? '') . ' ' . (string) ($row['last_name'] ?? ''));
