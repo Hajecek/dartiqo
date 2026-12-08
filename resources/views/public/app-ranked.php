@@ -207,8 +207,9 @@ $match = $rules['match'] ?? [];
 <li><span>🎯</span><span><b>Zápas</b> <?= (int) ($match['startingScore'] ?? 501) ?>, <?= ($match['outRule'] ?? 'double') === 'double' ? 'double out' : 'straight out' ?>, na <?= (int) ($match['legsToWin'] ?? 3) ?> vítězné legy. Stejná pravidla pro všechny.</span></li>
 <li><span>⬆️</span><span><b>Výhra</b> +25 bodů proti stejné lize, proti silnější víc, proti slabší míň. Od třetí výhry v řadě +5 navíc.</span></li>
 <li><span>⬇️</span><span><b>Prohra</b> ubere body, se silnějším soupeřem míň. V Bronzu jen polovinu.</span></li>
-<li><span>🏆</span><span><b>Postup</b> při <?= (int) ($rules['promoteAt'] ?? 100) ?> bodech o úroveň výš, z úrovně I do další ligy. Po postupu do nové ligy máš <?= (int) ($rules['shieldMatches'] ?? 3) ?> zápasy ochranu.</span></li>
-<li><span>🛡</span><span><b>Sestup</b> pod nulou o úroveň níž, začínáš na <?= (int) ($rules['relegatedPoints'] ?? 70) ?> bodech.</span></li>
+<?php $steps = $rules['promoteSteps'] ?? [100, 150, 200, 250, 300, 350]; ?>
+<li><span>🏆</span><span><b>Postup</b> o úroveň výš na hranici ligy: Bronz <?= (int) $steps[0] ?>, každá další liga víc, Mistr <?= (int) end($steps) ?> bodů. Z úrovně I do další ligy. Po postupu do nové ligy máš <?= (int) ($rules['shieldMatches'] ?? 3) ?> zápasy ochranu.</span></li>
+<li><span>🛡</span><span><b>Sestup</b> pod nulou o úroveň níž, začínáš na <?= (int) ($rules['relegatedShare'] ?? 70) ?> % hranice nové úrovně.</span></li>
 <li><span>🚪</span><span><b>Odchod soupeře</b> se počítá jako výhra až po prvním dohraném legu. Kdo odejde, body ztratí vždycky.</span></li>
 </ul>
 </section>

@@ -6,8 +6,8 @@ namespace App\Services;
 
 /**
  * Ligy rankedu. Každá liga má tři úrovně: III, II a I. Začíná se v Bronzu III.
- * V úrovni hráč sbírá body 0–100. Na stovce postoupí o úroveň (z I do další ligy na III),
- * pod nulou sestoupí o úroveň (z III do předchozí ligy na I).
+ * V úrovni hráč sbírá body od nuly do hranice ligy (Bronz 100, každá další liga o 50 víc, Mistr 350).
+ * Na hranici postoupí o úroveň (z I do další ligy na III), pod nulou sestoupí o úroveň (z III do předchozí ligy na I).
  * Čistá logika bez databáze, ať jde pravidla otestovat samostatně.
  *
  * Pořadí lig (tier): 0 Bronz, 1 Stříbro, 2 Zlato, 3 Platina, 4 Diamant, 5 Mistr, 6 Legenda.
@@ -19,18 +19,18 @@ final class RankedLeagues
     public const SEASON = 1;
     public const SEASON_NAME = 'Sezóna 1';
 
-    /** Body potřebné k postupu o úroveň výš. */
+    /** Body potřebné k postupu o úroveň v Bronzu. Vyšší ligy chtějí víc, viz PROMOTE_STEPS. */
     public const PROMOTE_AT = 100;
+    /** Body potřebné k postupu o úroveň v každé lize. Legenda nemá strop. */
+    public const PROMOTE_STEPS = [100, 150, 200, 250, 300, 350];
     /** Úrovně v lize. Nejnižší je 3, nejvyšší 1. */
     public const DIVISIONS = 3;
-    /** S kolika body začíná hráč po sestupu, ať nespadne hned znovu. */
+    /** Body po sestupu v Bronzu. Jinde se začíná na RELEGATED_SHARE procentech hranice nové úrovně. */
     public const RELEGATED_POINTS = 70;
+    /** Po sestupu se začíná na tolika procentech hranice nové úrovně, ať hráč nespadne hned znovu. */
+    public const RELEGATED_SHARE = 70;
     /** Kolik zápasů po postupu do nové ligy nejde sestoupit. */
     public const SHIELD_MATCHES = 3;
-    /**
-     * Jak daleko (v ligách) smí být soupeř podle toho, jak dlouho se čeká.
-     * Klíč jsou sekundy čekání, hodnota rozdíl lig. Poslední krok pustí kohokoli.
-     */
     /** Každá 180 v zápase přidá body, nejvýš do stropu. */
     public const BONUS_180 = 2;
     public const BONUS_180_MAX = 6;
@@ -45,6 +45,10 @@ final class RankedLeagues
     /** Prohra s bonusy vezme vždycky aspoň tolik bodů. */
     public const LOSS_MIN = 2;
 
+    /**
+     * Jak daleko (v ligách) smí být soupeř podle toho, jak dlouho se čeká.
+     * Klíč jsou sekundy čekání, hodnota rozdíl lig. Poslední krok pustí kohokoli.
+     */
     public const SEARCH_STEPS = [0 => 0, 20 => 1, 45 => 99];
 
     public const LEAGUES = [
@@ -73,6 +77,20 @@ final class RankedLeagues
     public static function top(): int
     {
         return count(self::LEAGUES) - 1;
+    }
+
+    /** Body na postup o úroveň v dané lize. Legenda nemá strop. */
+    public static function promoteAt(int $tier): ?int
+    {
+        $tier = self::clampTier($tier);
+
+        return $tier < self::top() ? (self::PROMOTE_STEPS[$tier] ?? self::PROMOTE_AT) : null;
+    }
+
+    /** Body po sestupu do dané ligy. */
+    public static function relegatedPoints(int $tier): int
+    {
+        return intdiv((self::promoteAt($tier) ?? self::PROMOTE_STEPS[array_key_last(self::PROMOTE_STEPS)]) * self::RELEGATED_SHARE, 100);
     }
 
     public static function clampTier(int $tier): int
@@ -272,8 +290,9 @@ final class RankedLeagues
             $delta = $base + $extra;
             $points += $delta;
             $streak = $streak > 0 ? $streak + 1 : 1;
-            if (self::hasDivisions($tier) && $points >= self::PROMOTE_AT) {
-                $points -= self::PROMOTE_AT;
+            $limit = self::promoteAt($tier);
+            if (self::hasDivisions($tier) && $limit !== null && $points >= $limit) {
+                $points -= $limit;
                 $event = 'promoted';
                 if ($division > 1) {
                     $division--;
@@ -299,13 +318,13 @@ final class RankedLeagues
                     $points = 0;
                 } else {
                     $event = 'relegated';
-                    $points = self::RELEGATED_POINTS;
                     if (self::hasDivisions($tier) && $division < self::DIVISIONS) {
                         $division++;
                     } else {
                         $tier--;
                         $division = 1;
                     }
+                    $points = self::relegatedPoints($tier);
                 }
             }
             if ($shield > 0) {
@@ -346,7 +365,7 @@ final class RankedLeagues
                 'key' => $league['key'],
                 'name' => $league['name'],
                 'divisions' => self::hasDivisions($tier) ? self::DIVISIONS : 0,
-                'promoteAt' => $tier < self::top() ? self::PROMOTE_AT : null,
+                'promoteAt' => self::promoteAt($tier),
                 'canRelegate' => $tier > 0,
             ];
         }
@@ -373,7 +392,7 @@ final class RankedLeagues
             'leagueName' => self::name($tier),
             'title' => self::title($tier, $division),
             'points' => (int) $standing['points'],
-            'promoteAt' => $tier < self::top() ? self::PROMOTE_AT : null,
+            'promoteAt' => self::promoteAt($tier),
             'peakTier' => $peakTier,
             'peakDivision' => self::hasDivisions($peakTier) ? self::clampDivision($peakTier, (int) ($standing['peakDivision'] ?? 3)) : null,
             'played' => (int) $standing['played'],
