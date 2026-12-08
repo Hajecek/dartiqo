@@ -6,7 +6,7 @@ namespace App\Services;
 
 /**
  * Ligy rankedu. Každá liga má tři úrovně: III, II a I. Začíná se v Bronzu III.
- * V úrovni hráč sbírá body od nuly do hranice úrovně: Bronz III 100, Bronz II 150 a odstup roste s každou úrovní až na Mistr I 3 670.
+ * V úrovni hráč sbírá body od nuly do hranice úrovně: Bronz III 100, Bronz II 145 a odstup roste s každou úrovní až na Mistr I 2 225.
  * Na hranici postoupí o úroveň (z I do další ligy na III), pod nulou sestoupí o úroveň (z III do předchozí ligy na I).
  * Čistá logika bez databáze, ať jde pravidla otestovat samostatně.
  *
@@ -25,9 +25,9 @@ final class RankedLeagues
     public const PROMOTE_STEP = 40;
     /**
      * Růst odstupu: hranice je PROMOTE_AT + PROMOTE_STEP·s + PROMOTE_GROWTH·s², kde s je pořadí úrovně od Bronzu III.
-     * Odstupy tak jdou +50, +70, +90 … a Mistr I chce 3 670. Legenda nemá strop.
+     * Odstupy tak jdou +45, +55, +65 … a Mistr I chce 2 225. Legenda nemá strop.
      */
-    public const PROMOTE_GROWTH = 10;
+    public const PROMOTE_GROWTH = 5;
     /** Úrovně v lize. Nejnižší je 3, nejvyšší 1. */
     public const DIVISIONS = 3;
     /** Body po sestupu do Bronzu III. Jinde se začíná na RELEGATED_SHARE procentech hranice nové úrovně. */
