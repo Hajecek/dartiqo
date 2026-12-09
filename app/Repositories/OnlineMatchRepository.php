@@ -7,6 +7,7 @@ namespace App\Repositories;
 use App\Core\Database;
 use App\Services\MatchStats;
 use App\Services\OnlineMatchException;
+use App\Services\OnlinePresence;
 use App\Services\OnlineX01;
 use App\Services\PushService;
 use App\Services\RankedLeagues;
@@ -510,7 +511,8 @@ final class OnlineMatchRepository
     /** @return array<string, mixed>|null */
     public function current(int $userId): ?array
     {
-        return $this->db->transaction(function (Database $db) use ($userId): ?array {
+        $notice = null;
+        $view = $this->db->transaction(function (Database $db) use ($userId, &$notice): ?array {
             $this->lockUser($db, $userId);
             $row = $db->fetch(
                 'SELECT id
@@ -526,6 +528,7 @@ final class OnlineMatchRepository
                 return null;
             }
             $match = $this->settle($db, $this->lockId($db, (int) $row['id']));
+            [$match, $notice] = $this->attend($db, $match, $userId);
             if (!in_array($match['status'], ['lobby', 'live'], true)) {
                 return null;
             }
@@ -533,20 +536,28 @@ final class OnlineMatchRepository
 
             return $this->present($db, (int) $match['id'], $userId);
         });
+        $this->notify($notice);
+
+        return $view;
     }
 
     /** @return array<string, mixed> */
     public function show(int $userId, string $publicId): array
     {
-        return $this->db->transaction(function (Database $db) use ($userId, $publicId): array {
+        $notice = null;
+        $view = $this->db->transaction(function (Database $db) use ($userId, $publicId, &$notice): array {
             $this->lockUser($db, $userId);
             $match = $this->requireMatch($db, $publicId);
             $this->requireMember($this->players($db, (int) $match['id']), $userId);
             $match = $this->settle($db, $match);
+            [$match, $notice] = $this->attend($db, $match, $userId);
             $this->keepAlive($db, $match, $userId);
 
             return $this->present($db, (int) $match['id'], $userId);
         });
+        $this->notify($notice);
+
+        return $view;
     }
 
     /** @return array<string, mixed> */
@@ -662,6 +673,7 @@ final class OnlineMatchRepository
             $this->lockUser($db, $userId);
             $match = $this->settle($db, $this->requireMatch($db, $publicId));
             $member = $this->requireMember($this->players($db, (int) $match['id']), $userId);
+            [$match, $notice] = $this->attend($db, $match, $userId);
             $view = $this->present($db, (int) $match['id'], $userId);
             if ($match['status'] !== 'live') {
                 $error = new OnlineMatchException('Teď se házet nedá.', 409, 'match_not_live', $view);
@@ -720,10 +732,11 @@ final class OnlineMatchRepository
 
             return $this->present($db, (int) $match['id'], $userId);
         });
+        // Hod mohl ukončit zápas soupeři, který vypadl. Zpráva mu odejde i při chybě.
+        $this->notify($notice);
         if ($error !== null) {
             throw $error;
         }
-        $this->notify($notice);
 
         return $view;
     }
@@ -759,24 +772,12 @@ final class OnlineMatchRepository
                 return $this->present($db, (int) $match['id'], $userId);
             }
             $wasLive = $match['status'] === 'live';
-            $forfeit = $wasLive && $this->isRanked($match) && !$this->stale($match);
-            // Odchod před koncem prvního legu: kdo odešel, body ztratí, soupeř je nedostane.
-            $voidWin = $forfeit && !RankedLeagues::forfeitCounts($state);
-            if ($forfeit) {
-                $state = $this->rate($db, $match, $state, 1 - (int) $member['slot'], $voidWin, true);
-                // Ranked vzdání má vítěze: klient podle něj ukáže výhru s body.
-                $state['winner'] = 1 - (int) $member['slot'];
-            }
+            $forfeit = false;
+            $voidWin = false;
             if ($wasLive) {
-                // Sloupec status pak drží výsledek hostitele. Klient pořád vidí abandoned.
-                $state['forfeit'] = true;
-                $db->update('matches', ['state' => self::json($state)], 'id = :id', ['id' => (int) $match['id']]);
-            }
-            $this->markAbandoned($db, (int) $match['id'], (int) $match['seq']);
-            if ($wasLive) {
-                // Zrušený live zápas zůstane v matches: kdo odešel má abandoned, soupeř finished.
-                $closed = $this->lockId($db, (int) $match['id']);
-                $this->mirrorQuit($db, $closed, $this->rules($closed), $state, $userId);
+                ['forfeit' => $forfeit, 'voidWin' => $voidWin] = $this->quitLive($db, $match, $state, $userId, (int) $member['slot'], false);
+            } else {
+                $this->markAbandoned($db, (int) $match['id'], (int) $match['seq']);
             }
             foreach ($this->players($db, (int) $match['id']) as $player) {
                 if ((int) $player['user_id'] !== $userId) {
@@ -1094,6 +1095,121 @@ final class OnlineMatchRepository
             }
             $this->removePlayer($db, $row, $userId);
         }
+    }
+
+    /**
+     * Hráč se ozval z živého zápasu. Zapíše, že je u zápasu, a ukončí zápas soupeři,
+     * který je pryč déle než OnlinePresence::GRACE_SECONDS. Prohraje ten, kdo vypadl.
+     *
+     * @param array<string, mixed> $match
+     * @return array{0: array<string, mixed>, 1: array{userId:int,title:string,body:string,type:string}|null}
+     */
+    private function attend(Database $db, array $match, int $userId): array
+    {
+        if ($match['status'] !== 'live') {
+            return [$match, null];
+        }
+        $state = $this->state($match);
+        if (($state['forfeit'] ?? false) === true) {
+            return [$match, null];
+        }
+        $now = time();
+        $seen = $this->presence($db, $match, $state);
+        $before = $seen[$userId] ?? $now;
+        $this->markSeen($db, (int) $match['id'], $userId, $now);
+        foreach ($this->players($db, (int) $match['id']) as $player) {
+            $otherId = (int) $player['user_id'];
+            if ($otherId === $userId) {
+                continue;
+            }
+            $verdict = OnlinePresence::verdict($now, $before, $seen[$otherId] ?? $now);
+            if ($verdict === 'refresh') {
+                $this->markSeen($db, (int) $match['id'], $otherId, $now);
+            } elseif ($verdict === 'forfeit') {
+                $this->quitLive($db, $match, $state, $otherId, (int) $player['slot'], true);
+
+                return [$this->lockId($db, (int) $match['id']), [
+                    'userId' => $otherId,
+                    'title' => 'Online zápas',
+                    'body' => 'Spojení se nevrátilo do dvou minut. Zápas skončil a počítá se jako prohra.',
+                    'type' => 'online.dropped',
+                ]];
+            }
+        }
+
+        return [$match, null];
+    }
+
+    /**
+     * Kdy se který hráč živého zápasu ozval naposledy (unix čas podle user id).
+     * Kdo se ještě neozval, počítá se od začátku zápasu. Jinak platí jeho poslední dotaz.
+     *
+     * @param array<string, mixed> $match
+     * @param array<string, mixed> $state
+     * @return array<int, int>
+     */
+    private function presence(Database $db, array $match, array $state): array
+    {
+        $started = is_int($state['startedAt'] ?? null) ? $state['startedAt'] : time();
+        $seen = [];
+        foreach ($state['players'] ?? [] as $player) {
+            if (is_array($player) && (int) ($player['userId'] ?? 0) > 0) {
+                $seen[(int) $player['userId']] = $started;
+            }
+        }
+        foreach ($db->fetchAll(
+            'SELECT user_id, seen_at FROM online_presence WHERE match_id = :id',
+            ['id' => (int) $match['id']]
+        ) as $row) {
+            $at = strtotime((string) $row['seen_at'] . ' UTC');
+            if ($at !== false && isset($seen[(int) $row['user_id']])) {
+                $seen[(int) $row['user_id']] = $at;
+            }
+        }
+
+        return $seen;
+    }
+
+    private function markSeen(Database $db, int $matchId, int $userId, int $at): void
+    {
+        $db->query(
+            'INSERT INTO online_presence (match_id, user_id, seen_at) VALUES (:match, :user, :seen)
+             ON DUPLICATE KEY UPDATE seen_at = VALUES(seen_at)',
+            ['match' => $matchId, 'user' => $userId, 'seen' => gmdate('Y-m-d H:i:s', $at)]
+        );
+    }
+
+    /**
+     * Hráč opustil živý zápas, nebo z něj vypadl. Prohrál: v matches má abandoned, soupeř finished.
+     * Ranked mu vezme body jako při odchodu.
+     *
+     * @param array<string, mixed> $match
+     * @param array<string, mixed> $state
+     * @return array{forfeit: bool, voidWin: bool}
+     */
+    private function quitLive(Database $db, array $match, array $state, int $quitterId, int $quitterSlot, bool $dropped): array
+    {
+        $forfeit = $this->isRanked($match) && !$this->stale($match);
+        // Odchod před koncem prvního legu: kdo odešel, body ztratí, soupeř je nedostane.
+        $voidWin = $forfeit && !RankedLeagues::forfeitCounts($state);
+        if ($forfeit) {
+            $state = $this->rate($db, $match, $state, 1 - $quitterSlot, $voidWin, true);
+            // Ranked vzdání má vítěze: klient podle něj ukáže výhru s body.
+            $state['winner'] = 1 - $quitterSlot;
+        }
+        // Sloupec status pak drží výsledek hostitele. Klient pořád vidí abandoned.
+        $state['forfeit'] = true;
+        if ($dropped) {
+            // Klient podle toho napíše „ztratil spojení" místo „opustil zápas".
+            $state['dropped'] = $quitterSlot;
+        }
+        $db->update('matches', ['state' => self::json($state)], 'id = :id', ['id' => (int) $match['id']]);
+        $this->markAbandoned($db, (int) $match['id'], (int) $match['seq']);
+        // Zrušený live zápas zůstane v matches: kdo odešel má abandoned, soupeř finished.
+        $closed = $this->lockId($db, (int) $match['id']);
+        $this->mirrorQuit($db, $closed, $this->rules($closed), $state, $quitterId);
+
+        return ['forfeit' => $forfeit, 'voidWin' => $voidWin];
     }
 
     /** @param array<string, mixed> $match */
@@ -1548,6 +1664,9 @@ final class OnlineMatchRepository
         $ranks = $this->isRanked($match)
             ? (new RankedRepository($db))->ranks($db, array_map(static fn (array $player): int => (int) $player['user_id'], $players))
             : [];
+        $live = $match['status'] === 'live' && ($state['forfeit'] ?? false) !== true;
+        $seen = $live ? $this->presence($db, $match, $state) : [];
+        $now = time();
         $listed = [];
         foreach ($players as $player) {
             $score = $scores[(int) $player['user_id']] ?? null;
@@ -1568,7 +1687,7 @@ final class OnlineMatchRepository
                 'division' => $ranks[$userId]['division'] ?? null,
                 'rankedPoints' => $ranks[$userId]['points'] ?? null,
                 'matchCompletion' => $completion[$userId] ?? ['completed' => 0, 'abandoned' => 0, 'percent' => null],
-            ];
+            ] + ($live ? OnlinePresence::status($now, $seen[$userId] ?? $now) : []);
         }
         $slot = $mine === null ? null : (int) $mine['slot'];
         $winner = is_int($state['winner'] ?? null) ? $state['winner'] : null;
@@ -1589,6 +1708,9 @@ final class OnlineMatchRepository
             'member' => $mine !== null,
             'hasPassword' => $match['password_hash'] !== null,
             'winner' => $winner,
+            // Slot hráče, který ztratil spojení a nevrátil se včas. Jinak null.
+            'dropped' => is_int($state['dropped'] ?? null) ? $state['dropped'] : null,
+            'graceSeconds' => OnlinePresence::GRACE_SECONDS,
             'startedAt' => is_int($state['startedAt'] ?? null) ? gmdate('c', $state['startedAt']) : null,
             'rules' => $rules,
             'players' => $listed,
