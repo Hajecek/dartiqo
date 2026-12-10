@@ -423,7 +423,7 @@ test('formáty: skupiny po koších, kruhový rozpis večerů, osmifinále ze sk
 });
 
 /** Vloží do kariéry turnaj (kopie existujícího řádku) a odehraje ho celý. */
-function playFormat(string $publicId, string $name, array $prize, string $start, string $end): int
+function playFormat(string $publicId, string $name, array $prize, string $start, string $end, array $extra = []): int
 {
     $career = row($publicId);
     $db = career_db();
@@ -433,7 +433,7 @@ function playFormat(string $publicId, string $name, array $prize, string $start,
         'name' => $name, 'tier' => 'major', 'structure' => 'knockout', 'status' => 'scheduled', 'start_date' => $start, 'end_date' => $end,
         'prize_money' => json_encode($prize), 'prize_simulated' => 0, 'is_ranking' => 1, 'field_size' => null, 'winner_player_id' => null,
         'pdc_edition_id' => null, 'entrants' => null,
-    ]));
+    ], $extra));
     $te = engine()->world->tournaments;
     $te->start($career, $tid, $start);
     for ($i = 0; $i < 100; $i++) {
@@ -529,6 +529,88 @@ test('Premier League: večery, tabulka, play-off, výplaty za místa a bonusy za
     same([$table[0]['player_id'], $table[3]['player_id']], [(int) $sf[0]['player1_id'], (int) $sf[0]['player2_id']]);
     $after = (float) $db->fetch('SELECT SUM(a.career_earnings) AS s FROM career_player_attributes a JOIN career_players p ON p.id = a.career_player_id WHERE p.career_id = ?', [(int) row($c['id'])['id']])['s'];
     same(1250000, (int) round($after - $before), 'celý fond včetně bonusů');
+});
+
+test('Premier League od 2027: rozpis deseti hráčů na večery 1–15', function (): void {
+    $S = App\Career\Engine\TournamentStages::class;
+    same(15, count($S::TEN_PLAYER_NIGHTS));
+    $out = [];
+    $met = [];
+    $lastOut = [];
+    foreach ($S::TEN_PLAYER_NIGHTS as $n => [$sitting, $pairs]) {
+        $playing = array_merge(...$pairs);
+        sort($playing);
+        same(array_values(array_diff(range(0, 9), $sitting)), $playing, 'večer ' . ($n + 1) . ': hraje osm, dva vynechávají');
+        foreach ($sitting as $p) {
+            $out[$p] = ($out[$p] ?? 0) + 1;
+            ok(!isset($lastOut[$p]) || $n - $lastOut[$p] >= 4, 'vynechání aspoň čtyři večery od sebe');
+            $lastOut[$p] = $n;
+        }
+        foreach ($pairs as [$a, $b]) {
+            $met[min($a, $b) . '-' . max($a, $b)] = ($met[min($a, $b) . '-' . max($a, $b)] ?? 0) + 1;
+        }
+    }
+    same(array_fill(0, 10, 3), array_values(array_replace(array_fill(0, 10, 0), $out)), 'každý vynechá 3 večery');
+    same(45, count($met), 'každá dvojice se potká');
+    ok(max($met) <= 2, 'nejvýš dvakrát');
+    same([[101, 109], [104, 107], [105, 110], [106, 108]], $S::tenPlayerNightPairs(range(101, 110), 1));
+    $rows = [['player_id' => 1], ['player_id' => 2], ['player_id' => 3]];
+    same([1, 3, 2], array_column($S::withEliminated($rows, [2]), 'player_id'));
+});
+
+test('Premier League od 2027: 10 hráčů, vyřazení po 15. večeru, 16. večer osmička, finálový večer', function (): void {
+    $c = newCareer(USER_W, ['start_level' => 'amateur']);
+    $prize = ['winner' => 350000, 'runner_up' => 170000, 'semi_final' => 110000, 'fifth' => 95000, 'sixth' => 90000, 'seventh' => 85000, 'eighth' => 80000, 'night_winner_bonus' => 10000];
+    $db = career_db();
+    $tid = playFormat($c['id'], 'Premier League Darts', $prize, '2027-02-04', '2027-05-27', ['season' => 2027]);
+    $t = $db->fetch('SELECT * FROM career_tournaments WHERE id = ?', [$tid]);
+    same('league', $t['structure']);
+    same('completed', $t['status']);
+    same(10, (int) $t['entrants']);
+    $seeds = array_map('intval', json_decode((string) $t['league_seeds'], true));
+    same(10, count($seeds));
+    same(16 * 3 + 2, (int) $db->fetch('SELECT COUNT(*) AS n FROM career_tournament_rounds WHERE career_tournament_id = ?', [$tid])['n']);
+    same('Finálový večer: finále', $db->fetch('SELECT name FROM career_tournament_rounds WHERE career_tournament_id = ? AND result_key = \'runner_up\'', [$tid])['name']);
+    $nightMatches = $db->fetchAll('SELECT m.*, r.result_key, r.stage_no FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id WHERE m.career_tournament_id = ? AND r.stage = \'night\' ORDER BY r.stage_no, m.slot', [$tid]);
+    same(16 * 7, count($nightMatches));
+    // Večery 1–15 podle rozpisu: osm hráčů, dva vynechávají
+    $played = [];
+    for ($night = 1; $night <= 15; $night++) {
+        $qf = array_map(static fn (array $m): array => [(int) $m['player1_id'], (int) $m['player2_id']],
+            array_values(array_filter($nightMatches, static fn (array $m): bool => (int) $m['stage_no'] === $night && $m['result_key'] === 'night_qf')));
+        same(App\Career\Engine\TournamentStages::tenPlayerNightPairs($seeds, $night), $qf, 'večer ' . $night);
+        foreach (array_merge(...$qf) as $p) {
+            $played[$p] = ($played[$p] ?? 0) + 1;
+        }
+    }
+    same(array_fill(0, 10, 12), array_values($played), 'každý hraje 12 z 15 večerů');
+    // Po 15. večeru končí poslední dva; 16. večer hraje zbylá osmička podle tabulky
+    $before = array_values(array_filter($nightMatches, static fn (array $m): bool => (int) $m['stage_no'] <= 15));
+    $points = [];
+    foreach ($before as $m) {
+        $w = (int) $m['winner_id'];
+        $l = $w === (int) $m['player1_id'] ? (int) $m['player2_id'] : (int) $m['player1_id'];
+        if ($m['result_key'] === 'night_final') {
+            $points[$w] = ($points[$w] ?? 0) + 5;
+            $points[$l] = ($points[$l] ?? 0) + 3;
+        } elseif ($m['result_key'] === 'night_sf') {
+            $points[$l] = ($points[$l] ?? 0) + 2;
+        }
+    }
+    $order = array_column(App\Career\Engine\TournamentStages::table($seeds, $points, $before), 'player_id');
+    $qf16 = array_map(static fn (array $m): array => [(int) $m['player1_id'], (int) $m['player2_id']],
+        array_values(array_filter($nightMatches, static fn (array $m): bool => (int) $m['stage_no'] === 16 && $m['result_key'] === 'night_qf')));
+    same([[$order[0], $order[7]], [$order[3], $order[4]], [$order[1], $order[6]], [$order[2], $order[5]]], $qf16, '16. večer podle tabulky bez vyřazených');
+    $te = engine()->world->tournaments;
+    $table = $te->leagueTable($tid);
+    same(10, count($table));
+    same([$order[8], $order[9]], array_column(array_slice($table, 8), 'player_id'), 'vyřazení na posledních místech');
+    same([false, true], [$table[7]['eliminated'], $table[8]['eliminated']]);
+    same(16 * 12, array_sum(array_column($table, 'points')));
+    $results = $te->results($tid);
+    same(['fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'], array_map(static fn (array $r): string => $results[$r['player_id']], array_slice($table, 4)));
+    $sf = $db->fetchAll('SELECT m.player1_id, m.player2_id FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id WHERE m.career_tournament_id = ? AND r.stage = \'playoff\' AND r.result_key = \'semi_final\' ORDER BY m.slot', [$tid]);
+    same([[$table[0]['player_id'], $table[3]['player_id']], [$table[1]['player_id'], $table[2]['player_id']]], array_map(static fn (array $m): array => [(int) $m['player1_id'], (int) $m['player2_id']], $sf));
 });
 
 test('kalendář: jen Premier League PDC je liga večerů, regionální ANZ Premier League ne', function (): void {

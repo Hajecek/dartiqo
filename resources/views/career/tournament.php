@@ -122,7 +122,8 @@ $systemNames = ['pdc_order_of_merit' => 'PDC Order of Merit', 'protour_order_of_
 <section class="panel lg:col-span-12" aria-labelledby="standings-title">
 <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
 <div><p class="eyebrow"><?= $league ? 'Liga' : 'Skupinová fáze' ?></p><h2 class="mt-1" id="standings-title"><?= $league ? 'Tabulka po večerech' : 'Skupiny' ?></h2></div>
-<p class="text-xs text-zinc-500"><?= $league ? 'Body za večer: vítěz, finalista, semifinalista. První čtyři hrají play-off.' : '2 body za výhru, pak rozdíl legů. Dva nejlepší postupují do osmifinále.' ?></p>
+<?php $tenLeague = $league && count($standings['tables'][0]['rows'] ?? []) > 8; ?>
+<p class="text-xs text-zinc-500"><?= $league ? ($tenLeague ? 'Body za večer: vítěz, finalista, semifinalista. Po 15. večeru končí 9. a 10. místo, po 16. večeru jdou čtyři nejlepší na finálový večer.' : 'Body za večer: vítěz, finalista, semifinalista. První čtyři hrají play-off.') : '2 body za výhru, pak rozdíl legů. Dva nejlepší postupují do osmifinále.' ?></p>
 </div>
 <div class="grid gap-3 <?= $league ? '' : 'md:grid-cols-2' ?>">
 <?php foreach ($standings['tables'] as $table): ?>
@@ -138,7 +139,7 @@ $systemNames = ['pdc_order_of_merit' => 'PDC Order of Merit', 'protour_order_of_
 <?php foreach ($table['rows'] as $row): $pl = $row['player']; $diff = $row['legs_for'] - $row['legs_against']; ?>
 <tr class="border-t border-white/[.05] <?= $row['advances'] ? 'text-zinc-100' : 'text-zinc-500' ?>">
 <td class="num py-1.5 pr-2"><span class="<?= $row['advances'] ? 'text-accent' : '' ?>"><?= (int) $row['position'] ?></span></td>
-<td class="w-full max-w-0 truncate py-1.5 pr-2"><?php if ($pl): ?><a class="hover:underline <?= $pl['is_user'] ? 'font-semibold text-accent' : '' ?>" href="<?= e(url($base . '/players/' . $pl['id'])) ?>"><?= e($pl['name']) ?></a><?php endif; ?></td>
+<td class="w-full max-w-0 truncate py-1.5 pr-2"><?php if ($pl): ?><a class="hover:underline <?= $pl['is_user'] ? 'font-semibold text-accent' : '' ?> <?= !empty($row['eliminated']) ? 'line-through' : '' ?>" href="<?= e(url($base . '/players/' . $pl['id'])) ?>"><?= e($pl['name']) ?></a><?php endif; ?><?php if (!empty($row['eliminated'])): ?> <span class="text-[10px] uppercase tracking-wide text-red-400">vyřazen</span><?php endif; ?></td>
 <?php if ($league): ?><td class="num whitespace-nowrap py-1.5 pr-3 text-right"><?= (int) $row['nights_won'] ?></td><?php endif; ?>
 <td class="num whitespace-nowrap py-1.5 pr-3 text-right"><?= (int) $row['played'] ?></td>
 <td class="num whitespace-nowrap py-1.5 pr-3 text-right"><?= (int) $row['won'] ?></td>

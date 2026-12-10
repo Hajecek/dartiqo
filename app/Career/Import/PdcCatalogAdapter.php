@@ -19,7 +19,7 @@ final class PdcCatalogAdapter
         'preliminary_last_128', 'preliminary_last_64', 'preliminary_last_32', 'preliminary_last_16',
         'last_1024', 'last_512', 'last_256', 'last_128', 'last_96', 'last_64', 'last_48', 'last_32', 'last_24',
         'group_third', 'group_second', 'last_16',
-        'quarter_final', 'eighth', 'seventh', 'sixth', 'fifth', 'semi_final', 'runner_up', 'winner',
+        'quarter_final', 'tenth', 'ninth', 'eighth', 'seventh', 'sixth', 'fifth', 'semi_final', 'runner_up', 'winner',
         'night_winner_bonus',
     ];
 
@@ -29,7 +29,7 @@ final class PdcCatalogAdapter
         'last_64' => 'Posledních 64', 'last_96' => 'Posledních 96', 'last_128' => 'Posledních 128', 'last_256' => 'Posledních 256',
         'last_512' => 'Posledních 512', 'last_1024' => 'Posledních 1024',
         'group_second' => 'Skupina (vyšší výplata)', 'group_third' => 'Skupina (nižší výplata)',
-        'fifth' => '5. místo', 'sixth' => '6. místo', 'seventh' => '7. místo', 'eighth' => '8. místo',
+        'fifth' => '5. místo', 'sixth' => '6. místo', 'seventh' => '7. místo', 'eighth' => '8. místo', 'ninth' => '9. místo', 'tenth' => '10. místo',
         'night_winner_bonus' => 'Bonus za vítězství večera',
         'preliminary_last_16' => 'Předkolo (16)', 'preliminary_last_32' => 'Předkolo (32)', 'preliminary_last_64' => 'Předkolo (64)', 'preliminary_last_128' => 'Předkolo (128)',
     ];
