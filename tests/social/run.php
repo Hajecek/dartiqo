@@ -362,6 +362,40 @@ check('comments cascade', (int) $social->fetch('SELECT COUNT(*) AS n FROM social
 $svc->delete($dana, $photoId);
 check('delete twice is fine', true);
 
+// Soukromí: publikum, komentáře, sdílení a výchozí nastavení
+$eva = $user('eva');
+$main->insert('friendships', ['user_low' => min($eva, $ben), 'user_high' => max($eva, $ben), 'requester_id' => $eva, 'status' => 'accepted']);
+$svcP = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$friendsPost = uuid();
+$onlyMe = uuid();
+$open = uuid();
+$svcP->create($eva, $friendsPost, ['kind' => 'text', 'body' => 'Pro kamarády', 'audience' => 'friends', 'comments' => 'friends'], null);
+$svcP->create($eva, $onlyMe, ['kind' => 'text', 'body' => 'Jen pro mě', 'audience' => 'me'], null);
+$openPost = $svcP->create($eva, $open, ['kind' => 'text', 'body' => 'Pro všechny', 'comments' => 'off'], null);
+check('bad audience refused', throws(fn () => $svcP->create($eva, uuid(), ['kind' => 'text', 'body' => 'x', 'audience' => 'world'], null)));
+check('default audience everyone', $openPost['audience'] === 'everyone' && $openPost['commentPolicy'] === 'off' && $openPost['canComment'] === true);
+check('friend sees friends post', in_array($friendsPost, $ids($svcP->feed($ben, 'all', null)), true) && $svcP->show($ben, $friendsPost)['canComment'] === true);
+check('stranger misses friends post', !in_array($friendsPost, $ids($svcP->feed($dana, 'all', null)), true) && throws(fn () => $svcP->show($dana, $friendsPost), SocialNotFound::class));
+check('only me hidden from friend', !in_array($onlyMe, $ids($svcP->feed($ben, 'all', null)), true) && throws(fn () => $svcP->show($ben, $onlyMe), SocialNotFound::class));
+check('author sees all own', count(array_intersect([$friendsPost, $onlyMe, $open], $ids($svcP->authorFeed($eva, 'me', null)))) === 3);
+check('stranger profile shows only public', $ids($svcP->authorFeed($dana, str_pad('eva', 24, '0'), null)) === [$open]);
+check('comments off refused', throws(fn () => $svcP->comment($dana, $open, uuid(), 'ahoj')));
+check('author comments even when off', $svcP->comment($eva, $open, uuid(), 'já můžu')['body'] === 'já můžu');
+check('friends post cannot be reposted', $svcP->show($ben, $friendsPost)['canRepost'] === false && throws(fn () => $svcP->repost($ben, $friendsPost, true)));
+check('public post can be reposted', $svcP->show($dana, $open)['canRepost'] === true);
+check('privacy only by author', throws(fn () => $svcP->privacy($dana, $open, ['audience' => 'me'])));
+$changed = $svcP->privacy($eva, $onlyMe, ['audience' => 'everyone', 'comments' => 'friends']);
+check('privacy changed', $changed['audience'] === 'everyone' && $changed['commentPolicy'] === 'friends' && $svcP->show($dana, $onlyMe)['canComment'] === false);
+check('settings default', $svcP->settings($eva) === ['audience' => 'everyone', 'comments' => 'everyone', 'reposts' => true, 'privateProfile' => false]);
+$saved = $svcP->saveSettings($eva, ['audience' => 'friends', 'reposts' => false]);
+check('settings saved', $saved['audience'] === 'friends' && $saved['comments'] === 'everyone' && $saved['reposts'] === false);
+check('bad settings refused', throws(fn () => $svcP->saveSettings($eva, ['comments' => 'all'])));
+$defaulted = $svcP->create($eva, uuid(), ['kind' => 'text', 'body' => 'Výchozí'], null);
+check('new post uses default audience', $defaulted['audience'] === 'friends');
+check('reposts disabled by author', (new SocialService(new SocialRepository($social), new SocialPeople($main), $photos))->show($dana, $open)['canRepost'] === false
+    && throws(fn () => $svcP->repost($dana, $open, true)));
+check('private profile flag', $svcP->settings($cyril)['privateProfile'] === true);
+
 $photos->delete(null);
 @rmdir(dirname($photoFile));
 

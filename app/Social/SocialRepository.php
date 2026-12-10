@@ -124,6 +124,47 @@ final class SocialRepository
     }
 
     /** @return array<string, mixed>|null */
+    public function setPrivacy(int $postId, string $audience, string $comments): void
+    {
+        $this->db->query('UPDATE social_posts SET audience = ?, comment_policy = ? WHERE id = ?', [$audience, $comments, $postId]);
+    }
+
+    /** @return array{audience: string, comments: string, reposts: bool} */
+    public function settings(int $userId): array
+    {
+        $row = $this->db->fetch('SELECT * FROM social_settings WHERE user_id = :u', ['u' => $userId]);
+
+        return [
+            'audience' => (string) ($row['default_audience'] ?? 'everyone'),
+            'comments' => (string) ($row['default_comments'] ?? 'everyone'),
+            'reposts' => (bool) ($row['allow_reposts'] ?? true),
+        ];
+    }
+
+    /** @param list<int> $userIds @return array<int, bool> kdo zakázal sdílení svých příspěvků */
+    public function repostsBlocked(array $userIds): array
+    {
+        if ($userIds === []) {
+            return [];
+        }
+        $rows = $this->db->fetchAll(
+            'SELECT user_id FROM social_settings WHERE allow_reposts = 0 AND user_id IN (' . implode(',', array_fill(0, count($userIds), '?')) . ')',
+            array_values($userIds)
+        );
+
+        return array_fill_keys(array_map(static fn (array $r): int => (int) $r['user_id'], $rows), true);
+    }
+
+    /** @param array{audience: string, comments: string, reposts: bool} $settings */
+    public function saveSettings(int $userId, array $settings): void
+    {
+        $this->db->query(
+            'INSERT INTO social_settings (user_id, default_audience, default_comments, allow_reposts) VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE default_audience = VALUES(default_audience), default_comments = VALUES(default_comments), allow_reposts = VALUES(allow_reposts)',
+            [$userId, $settings['audience'], $settings['comments'], (int) $settings['reposts']]
+        );
+    }
+
     public function postById(int $id): ?array
     {
         return $this->db->fetch('SELECT * FROM social_posts WHERE id = :id', ['id' => $id]);
@@ -146,11 +187,17 @@ final class SocialRepository
      * @param list<string>|null $uuids jen tyhle příspěvky (obnova načtených)
      * @return list<array<string, mixed>>
      */
-    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false, ?int $after = null, ?array $uuids = null): array
+    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false, ?int $after = null, ?array $uuids = null, array $friends = []): array
     {
         $where = ['(p.status = \'visible\' OR p.author_id = ?)'];
         // První tři ? patří do LEFT JOINů, další do WHERE.
         $params = [$viewerId, $viewerId, $viewerId, $viewerId];
+        // Publikum: vlastní vždy, „kamarádi“ jen kamarádům autora, „jen já“ nikomu dalšímu.
+        $where[] = $friends === []
+            ? '(p.author_id = ? OR p.audience = \'everyone\')'
+            : '(p.author_id = ? OR p.audience = \'everyone\' OR (p.audience = \'friends\' AND p.author_id IN (' . implode(',', array_fill(0, count($friends), '?')) . ')))';
+        $params[] = $viewerId;
+        array_push($params, ...$friends);
         if ($bookmarksOnly) {
             $where[] = 'b.user_id IS NOT NULL';
         }

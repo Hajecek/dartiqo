@@ -10,6 +10,10 @@ use InvalidArgumentException;
 final class SocialPayload
 {
     public const KINDS = ['text', 'moment', 'photo', 'match', 'poll'];
+    /** Pro koho je příspěvek: všichni, jen kamarádi, jen autor. */
+    public const AUDIENCES = ['everyone', 'friends', 'me'];
+    /** Kdo smí komentovat. Autor může vždy. */
+    public const COMMENT_POLICIES = ['everyone', 'friends', 'off'];
     /// Nejvíc legů v průběhu sdíleného zápasu.
     public const MATCH_LEGS = 60;
     /** Jak dlouho jde v anketě hlasovat (hodiny). */
@@ -30,7 +34,9 @@ final class SocialPayload
      * Příspěvek bez fotky a bez údajů Momentu (ty doplní server).
      *
      * @param array<string, mixed> $input
-     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>}
+     * audience a comments jsou null, když je aplikace neposlala (pak platí výchozí nastavení hráče).
+     *
+     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>, audience: ?string, comments: ?string}
      */
     public static function post(array $input): array
     {
@@ -78,7 +84,31 @@ final class SocialPayload
             $poll = self::poll($raw);
         }
 
-        return ['kind' => $kind, 'body' => $body, 'moment_id' => $momentId, 'match' => $match, 'poll' => $poll];
+        return [
+            'kind' => $kind, 'body' => $body, 'moment_id' => $momentId, 'match' => $match, 'poll' => $poll,
+            'audience' => isset($input['audience']) ? self::audience($input['audience']) : null,
+            'comments' => isset($input['comments']) ? self::commentPolicy($input['comments']) : null,
+        ];
+    }
+
+    public static function audience(mixed $value): string
+    {
+        $value = is_string($value) ? $value : '';
+        if (!in_array($value, self::AUDIENCES, true)) {
+            throw new InvalidArgumentException('Vyber, kdo příspěvek uvidí.');
+        }
+
+        return $value;
+    }
+
+    public static function commentPolicy(mixed $value): string
+    {
+        $value = is_string($value) ? $value : '';
+        if (!in_array($value, self::COMMENT_POLICIES, true)) {
+            throw new InvalidArgumentException('Vyber, kdo může komentovat.');
+        }
+
+        return $value;
     }
 
     /**

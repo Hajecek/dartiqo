@@ -82,6 +82,27 @@ final class SocialController extends ApiController
         });
     }
 
+    /** POST /social/posts/{id}/privacy  {"audience": "everyone|friends|me", "comments": "everyone|friends|off"} */
+    public function privacy(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'post' => $this->service()->privacy((int) $user['id'], $this->uuid($params), $request->all())]);
+    }
+
+    /** GET /social/settings: výchozí publikum, komentáře a sdílení mých příspěvků. */
+    public function settings(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'settings' => $this->service()->settings((int) $user['id'])]);
+    }
+
+    /** POST /social/settings  {"audience"?, "comments"?, "reposts"?} */
+    public function saveSettings(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'settings' => $this->service()->saveSettings((int) $user['id'], $request->all())]);
+    }
+
     /** POST /social/posts/{id}/like: klasický lajk, nebo multipart s polem photo (selfie reakce). */
     public function like(Request $request, array $params = []): void
     {
