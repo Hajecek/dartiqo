@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Social;
+
+use App\Core\Database;
+use App\Repositories\UserRepository;
+
+/**
+ * Co Social potřebuje z hlavní DB dartiqo: hráče, kamarády, soukromé profily a Moments.
+ * Jen čte, do hlavní DB nic nezapisuje.
+ */
+final class SocialPeople
+{
+    /** @var array<int, list<int>> */
+    private array $friendCache = [];
+
+    /** @var array<int, list<int>> */
+    private array $hiddenCache = [];
+
+    public function __construct(private readonly Database $main)
+    {
+    }
+
+    /** @return list<int> */
+    public function friendIds(int $userId): array
+    {
+        return $this->friendCache[$userId] ??= array_map('intval', array_column($this->main->fetchAll(
+            'SELECT IF(user_low = ?, user_high, user_low) AS id FROM friendships
+             WHERE status = \'accepted\' AND (user_low = ? OR user_high = ?)',
+            [$userId, $userId, $userId]
+        ), 'id'));
+    }
+
+    /**
+     * Autoři, jejichž příspěvky divák nevidí: zablokovaní a soukromé profily,
+     * které nejsou jeho kamarádi.
+     *
+     * @return list<int>
+     */
+    public function hiddenAuthors(int $viewerId): array
+    {
+        return $this->hiddenCache[$viewerId] ??= $this->loadHiddenAuthors($viewerId);
+    }
+
+    /** @return list<int> */
+    private function loadHiddenAuthors(int $viewerId): array
+    {
+        $friends = array_flip($this->friendIds($viewerId));
+        $hidden = [];
+        foreach ($this->main->fetchAll('SELECT id, status, visibility FROM users WHERE status <> \'active\' OR visibility = \'private\'') as $row) {
+            $id = (int) $row['id'];
+            if ($id === $viewerId) {
+                continue;
+            }
+            if ($row['status'] !== 'active' || !isset($friends[$id])) {
+                $hidden[] = $id;
+            }
+        }
+
+        return $hidden;
+    }
+
+    public function canSee(int $viewerId, int $authorId): bool
+    {
+        return $viewerId === $authorId || !in_array($authorId, $this->hiddenAuthors($viewerId), true);
+    }
+
+    /** @return array<string, mixed>|null */
+    public function userByPublicId(string $publicId): ?array
+    {
+        return $this->main->fetch(
+            'SELECT id, public_id, username, first_name, last_name, avatar_path, profile_revision, visibility, status
+             FROM users WHERE public_id = :p',
+            ['p' => $publicId]
+        );
+    }
+
+    /**
+     * Hráči jako v adresáři aplikace (publicId, jméno, fotka), podle id.
+     *
+     * @param list<int> $ids
+     * @return array<int, array<string, mixed>>
+     */
+    public function users(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            return [];
+        }
+        $rows = $this->main->fetchAll(
+            'SELECT id, public_id, username, first_name, last_name, avatar_path, profile_revision
+             FROM users WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')',
+            $ids
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $user = UserRepository::toDirectory($row);
+            unset($user['id']);
+            $out[(int) $row['id']] = $user;
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, mixed>|null řádek Momentu autora */
+    public function moment(int $userId, string $clientId): ?array
+    {
+        return $this->main->fetch(
+            'SELECT * FROM moments WHERE user_id = :u AND client_id = :c',
+            ['u' => $userId, 'c' => $clientId]
+        );
+    }
+
+    /**
+     * Které sdílené Moments mají na serveru video a náhled (Moment mohl autor mezitím smazat).
+     *
+     * @param list<array{0: int, 1: string}> $pairs [user_id, client_id]
+     * @return array<string, array{video: bool, thumbnail: bool}> klíč "user:client"
+     */
+    public function momentMedia(array $pairs): array
+    {
+        if ($pairs === []) {
+            return [];
+        }
+        $where = [];
+        $params = [];
+        foreach ($pairs as [$userId, $clientId]) {
+            $where[] = '(user_id = ? AND client_id = ?)';
+            $params[] = $userId;
+            $params[] = $clientId;
+        }
+        $out = [];
+        foreach ($this->main->fetchAll('SELECT user_id, client_id, video_path, thumbnail_path FROM moments WHERE ' . implode(' OR ', $where), $params) as $row) {
+            $out[$row['user_id'] . ':' . $row['client_id']] = [
+                'video' => $row['video_path'] !== null,
+                'thumbnail' => $row['thumbnail_path'] !== null,
+            ];
+        }
+
+        return $out;
+    }
+}

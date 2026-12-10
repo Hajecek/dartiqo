@@ -7,6 +7,7 @@ use App\Controllers\Api\CareerController as ApiCareerController;
 use App\Controllers\Api\DeviceController;
 use App\Controllers\Api\MatchController;
 use App\Controllers\Api\MomentController;
+use App\Controllers\Api\SocialController;
 use App\Controllers\Api\LiveMatchController;
 use App\Controllers\Api\OnlineMatchController;
 use App\Controllers\Api\RankedController;
@@ -135,6 +136,22 @@ $router->post('/api/v1/moments/{id}/media', [MomentController::class, 'media']);
 $router->post('/api/v1/moments/{id}/delete', [MomentController::class, 'destroy']);
 $router->get('/api/v1/moments/{id}/video', [MomentController::class, 'video']);
 $router->get('/api/v1/moments/{id}/thumbnail', [MomentController::class, 'thumbnail']);
+
+// Dartiqo Social (vlastní DB dartiqo_social)
+$router->get('/api/v1/social/feed', [SocialController::class, 'feed']);
+$router->get('/api/v1/social/users/{publicId}/posts', [SocialController::class, 'userPosts']);
+$router->get('/api/v1/social/posts/{id}', [SocialController::class, 'show']);
+$router->post('/api/v1/social/posts/{id}', [SocialController::class, 'store']);
+$router->post('/api/v1/social/posts/{id}/delete', [SocialController::class, 'destroy']);
+$router->post('/api/v1/social/posts/{id}/like', [SocialController::class, 'like']);
+$router->post('/api/v1/social/posts/{id}/unlike', [SocialController::class, 'unlike']);
+$router->get('/api/v1/social/posts/{id}/comments', [SocialController::class, 'comments']);
+$router->post('/api/v1/social/posts/{id}/comments', [SocialController::class, 'addComment']);
+$router->post('/api/v1/social/posts/{id}/report', [SocialController::class, 'report']);
+$router->get('/api/v1/social/posts/{id}/photo', [SocialController::class, 'photo']);
+$router->get('/api/v1/social/posts/{id}/video', [SocialController::class, 'video']);
+$router->get('/api/v1/social/posts/{id}/thumbnail', [SocialController::class, 'thumbnail']);
+$router->post('/api/v1/social/comments/{id}/delete', [SocialController::class, 'deleteComment']);
 
 $router->get('/api/v1/careers', [ApiCareerController::class, 'index']);
 $router->post('/api/v1/careers', [ApiCareerController::class, 'store']);

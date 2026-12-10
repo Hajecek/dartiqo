@@ -18,6 +18,8 @@ final class CareerMigrator
         private readonly string $expectedDatabase,
         private readonly string $mainDatabase,
         private readonly string $directory,
+        // Dartiqo Social používá stejný migrátor se svou tabulkou migrací.
+        private readonly string $table = 'career_schema_migrations',
     ) {
     }
 
@@ -28,7 +30,7 @@ final class CareerMigrator
             throw new RuntimeException("Migrace odmítnuta: připojení míří do '{$current}', očekávána '{$this->expectedDatabase}'.");
         }
         if ($current === $this->mainDatabase) {
-            throw new RuntimeException('Migrace odmítnuta: kariérní DB nesmí být hlavní DB Dartiqo.');
+            throw new RuntimeException('Migrace odmítnuta: cílová DB nesmí být hlavní DB Dartiqo.');
         }
     }
 
@@ -37,7 +39,7 @@ final class CareerMigrator
     {
         $this->assertSafeTarget();
         $this->db->pdo()->exec(
-            'CREATE TABLE IF NOT EXISTS career_schema_migrations (
+            'CREATE TABLE IF NOT EXISTS ' . $this->table . ' (
                 name VARCHAR(190) NOT NULL,
                 checksum CHAR(64) NOT NULL,
                 applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -45,7 +47,7 @@ final class CareerMigrator
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
         $applied = [];
-        foreach ($this->db->fetchAll('SELECT name, checksum FROM career_schema_migrations') as $row) {
+        foreach ($this->db->fetchAll('SELECT name, checksum FROM ' . $this->table) as $row) {
             $applied[$row['name']] = $row['checksum'];
         }
         $ran = [];
@@ -63,7 +65,7 @@ final class CareerMigrator
             foreach (self::statements($sql) as $statement) {
                 $this->db->pdo()->exec($statement);
             }
-            $this->db->query('INSERT INTO career_schema_migrations (name, checksum) VALUES (?, ?)', [$name, $checksum]);
+            $this->db->query('INSERT INTO ' . $this->table . ' (name, checksum) VALUES (?, ?)', [$name, $checksum]);
             $ran[] = $name;
         }
 

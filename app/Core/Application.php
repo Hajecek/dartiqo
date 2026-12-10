@@ -14,6 +14,7 @@ final class Application
     private Request $request;
     private Database $database;
     private ?Database $careerDatabase = null;
+    private ?Database $socialDatabase = null;
     private Auth $auth;
 
     /** @var array<string, mixed> */
@@ -44,6 +45,7 @@ final class Application
             'app' => require $root . '/config/app.php',
             'database' => require $root . '/config/database.php',
             'career' => require $root . '/config/career.php',
+            'social' => require $root . '/config/social.php',
         ];
         $this->router = new Router();
         $this->request = new Request();
@@ -92,6 +94,12 @@ final class Application
     public function careerDb(): Database
     {
         return $this->careerDatabase ??= new Database($this->config['career']);
+    }
+
+    /** Samostatné připojení k DB Dartiqo Social. Vzniká až při prvním použití. */
+    public function socialDb(): Database
+    {
+        return $this->socialDatabase ??= new Database($this->config['social']);
     }
 
     /** @return array<string, mixed> */
