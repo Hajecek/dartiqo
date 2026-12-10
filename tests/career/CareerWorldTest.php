@@ -562,6 +562,7 @@ test('Premier League od 2027: 10 hráčů, vyřazení po 15. večeru, 16. večer
     $c = newCareer(USER_W, ['start_level' => 'amateur']);
     $prize = ['winner' => 350000, 'runner_up' => 170000, 'semi_final' => 110000, 'fifth' => 95000, 'sixth' => 90000, 'seventh' => 85000, 'eighth' => 80000, 'night_winner_bonus' => 10000];
     $db = career_db();
+    $earned = (float) $db->fetch('SELECT SUM(a.career_earnings) AS s FROM career_player_attributes a JOIN career_players p ON p.id = a.career_player_id WHERE p.career_id = ?', [(int) row($c['id'])['id']])['s'];
     $tid = playFormat($c['id'], 'Premier League Darts', $prize, '2027-02-04', '2027-05-27', ['season' => 2027]);
     $t = $db->fetch('SELECT * FROM career_tournaments WHERE id = ?', [$tid]);
     same('league', $t['structure']);
@@ -611,6 +612,11 @@ test('Premier League od 2027: 10 hráčů, vyřazení po 15. večeru, 16. večer
     same(['fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'], array_map(static fn (array $r): string => $results[$r['player_id']], array_slice($table, 4)));
     $sf = $db->fetchAll('SELECT m.player1_id, m.player2_id FROM career_matches m JOIN career_tournament_rounds r ON r.id = m.round_id WHERE m.career_tournament_id = ? AND r.stage = \'playoff\' AND r.result_key = \'semi_final\' ORDER BY m.slot', [$tid]);
     same([[$table[0]['player_id'], $table[3]['player_id']], [$table[1]['player_id'], $table[2]['player_id']]], array_map(static fn (array $m): array => [(int) $m['player1_id'], (int) $m['player2_id']], $sf));
+    // 9. a 10. místo dostanou odhad z pravidla (£75k, £70k), oficiální částky zůstanou
+    $stored = json_decode((string) $db->fetch('SELECT prize_money FROM career_tournaments WHERE id = ?', [$tid])['prize_money'], true);
+    same([75000, 70000, 80000], [$stored['ninth'], $stored['tenth'], $stored['eighth']]);
+    $after = (float) $db->fetch('SELECT SUM(a.career_earnings) AS s FROM career_player_attributes a JOIN career_players p ON p.id = a.career_player_id WHERE p.career_id = ?', [(int) row($c['id'])['id']])['s'];
+    same(1250000 + 75000 + 70000, (int) round($after - $earned), 'fond s 16 bonusy za večery a 9.–10. místem');
 });
 
 test('kalendář: jen Premier League PDC je liga večerů, regionální ANZ Premier League ne', function (): void {

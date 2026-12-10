@@ -72,6 +72,15 @@ final class TournamentEngine
         if ($structure === 'league' && count($field) !== $league['players']) {
             $structure = 'knockout';
         }
+        // Liga deseti hráčů: výplaty za 9. a 10. místo, které katalog (tabulka 2026) nemá, doplní odhad z pravidel
+        if ($structure === 'league' && $league['eliminated'] > 0) {
+            $extra = $this->rules->get('premier_league_extra_place_prizes', (int) $t['season'], []);
+            foreach (is_array($extra) ? $extra : [] as $key => $amount) {
+                if (!isset($prize[$key]) && (is_int($amount) || is_float($amount))) {
+                    $prize[$key] = $amount;
+                }
+            }
+        }
         if ($structure === 'groups' && !in_array(count($field), [16, 32, 64], true)) {
             $structure = 'knockout';
         }
