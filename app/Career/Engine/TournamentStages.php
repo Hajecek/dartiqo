@@ -13,6 +13,7 @@ use App\Career\Support\DeterministicRandom;
 final class TournamentStages
 {
     public const GROUP_SIZE = 4;
+    /** Liga 2026: osm hráčů, všichni hrají každý večer. */
     public const LEAGUE_SIZE = 8;
     public const LEAGUE_PLAYOFF = 4;
 
@@ -25,7 +26,30 @@ final class TournamentStages
     public const GROUP_PLACE_KEYS = [3 => 'group_second', 4 => 'group_third'];
 
     /** Výplaty za konečné místo v ligové tabulce pro hráče, kteří nepostoupili do play-off. */
-    public const LEAGUE_PLACE_KEYS = [5 => 'fifth', 6 => 'sixth', 7 => 'seventh', 8 => 'eighth'];
+    public const LEAGUE_PLACE_KEYS = [5 => 'fifth', 6 => 'sixth', 7 => 'seventh', 8 => 'eighth', 9 => 'ninth', 10 => 'tenth'];
+
+    /**
+     * Rozpis ligy deseti hráčů (od 2027) na večery 1–15, indexy podle nasazení (0 = nejvýš nasazený):
+     * [dva vynechávající, čtyři čtvrtfinále v pořadí pavouku]. Každý hráč vynechá tři večery (nejméně čtyři večery od sebe),
+     * každá dvojice se ve čtvrtfinále potká jednou nebo dvakrát a opakovaný zápas nejdřív za čtyři večery.
+     */
+    public const TEN_PLAYER_NIGHTS = [
+        [[1, 2], [[0, 8], [3, 6], [4, 9], [5, 7]]],
+        [[3, 8], [[0, 4], [1, 5], [2, 9], [6, 7]]],
+        [[0, 6], [[1, 3], [2, 4], [5, 9], [7, 8]]],
+        [[4, 7], [[0, 2], [1, 8], [3, 5], [6, 9]]],
+        [[5, 9], [[0, 1], [2, 6], [3, 7], [4, 8]]],
+        [[1, 3], [[0, 6], [2, 7], [4, 5], [8, 9]]],
+        [[0, 2], [[1, 6], [3, 4], [5, 8], [7, 9]]],
+        [[6, 8], [[0, 5], [1, 9], [2, 3], [4, 7]]],
+        [[7, 9], [[0, 3], [1, 4], [2, 5], [6, 8]]],
+        [[4, 5], [[0, 9], [1, 7], [2, 6], [3, 8]]],
+        [[0, 3], [[1, 5], [2, 8], [4, 6], [7, 9]]],
+        [[1, 8], [[0, 7], [2, 4], [3, 9], [5, 6]]],
+        [[2, 6], [[0, 1], [3, 4], [5, 9], [7, 8]]],
+        [[4, 9], [[0, 6], [1, 2], [3, 7], [5, 8]]],
+        [[5, 7], [[0, 2], [1, 3], [4, 8], [6, 9]]],
+    ];
 
     /** Rozpis skupiny (indexy členů seřazených podle nasazení): každý s každým ve třech kolech. */
     public const GROUP_MATCHDAYS = [
@@ -114,6 +138,42 @@ final class TournamentStages
         $round = $half > 0 && $night > $half ? $night - $half - 1 : $night - 1;
 
         return self::roundRobinPairs($seeds, $round);
+    }
+
+    /**
+     * Čtvrtfinále večera ligy deseti hráčů podle pevného rozpisu (večery 1–15; dál se páruje podle tabulky).
+     *
+     * @param list<int> $seeds deset hráčů podle nasazení
+     * @return list<array{0:int,1:int}>
+     */
+    public static function tenPlayerNightPairs(array $seeds, int $night): array
+    {
+        [, $pairs] = self::TEN_PLAYER_NIGHTS[($night - 1) % count(self::TEN_PLAYER_NIGHTS)];
+
+        return array_map(static fn (array $p): array => [$seeds[$p[0]], $seeds[$p[1]]], $pairs);
+    }
+
+    /**
+     * Tabulka po vyřazení: vyřazení hráči jsou vždy pod těmi, kdo hrají dál (i když je později předběhnou v rozdílu legů).
+     *
+     * @param list<array<string, mixed>> $table
+     * @param list<int> $eliminated
+     * @return list<array<string, mixed>> řádky s klíčem eliminated
+     */
+    public static function withEliminated(array $table, array $eliminated): array
+    {
+        $in = [];
+        $out = [];
+        foreach ($table as $row) {
+            $row['eliminated'] = in_array($row['player_id'], $eliminated, true);
+            if ($row['eliminated']) {
+                $out[] = $row;
+            } else {
+                $in[] = $row;
+            }
+        }
+
+        return array_merge($in, $out);
     }
 
     /** Večer, kdy se páruje podle tabulky: polovina a konec ligy (ve skutečné PL večery 8 a 16). */
