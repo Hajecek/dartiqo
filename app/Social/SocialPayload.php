@@ -1,0 +1,300 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Social;
+
+use InvalidArgumentException;
+
+/** Kontrola toho, co aplikace posílá do Dartiqo Social. */
+final class SocialPayload
+{
+    public const KINDS = ['text', 'moment', 'photo', 'match', 'poll'];
+    /** Pro koho je příspěvek: všichni, jen kamarádi, jen autor. */
+    public const AUDIENCES = ['everyone', 'friends', 'me'];
+    /** Kdo smí komentovat. Autor může vždy. */
+    public const COMMENT_POLICIES = ['everyone', 'friends', 'off'];
+    /// Nejvíc legů v průběhu sdíleného zápasu.
+    public const MATCH_LEGS = 60;
+    /** Jak dlouho jde v anketě hlasovat (hodiny). */
+    public const POLL_HOURS = [1, 6, 24, 72, 168];
+    public const POLL_MIN_OPTIONS = 2;
+    public const POLL_MAX_OPTIONS = 6;
+    public const POLL_OPTION_LENGTH = 80;
+    public const REPORT_REASONS = ['spam', 'abuse', 'inappropriate', 'other'];
+    public const MAX_BODY = 2000;
+    public const MAX_COMMENT = 1000;
+
+    public static function isUuid(string $value): bool
+    {
+        return (bool) preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $value);
+    }
+
+    /**
+     * Příspěvek bez fotky a bez údajů Momentu (ty doplní server).
+     *
+     * @param array<string, mixed> $input
+     * audience a comments jsou null, když je aplikace neposlala (pak platí výchozí nastavení hráče).
+     *
+     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>, audience: ?string, comments: ?string}
+     */
+    public static function post(array $input): array
+    {
+        $kind = (string) ($input['kind'] ?? '');
+        if (!in_array($kind, self::KINDS, true)) {
+            throw new InvalidArgumentException('Neznámý druh příspěvku.');
+        }
+        $body = self::text($input['body'] ?? '', self::MAX_BODY, 'Text příspěvku');
+        if ($kind === 'text' && $body === '') {
+            throw new InvalidArgumentException('Napiš text příspěvku.');
+        }
+        if ($kind === 'poll' && $body === '') {
+            throw new InvalidArgumentException('Napiš otázku ankety.');
+        }
+
+        $momentId = null;
+        if ($kind === 'moment') {
+            $momentId = strtolower((string) ($input['momentId'] ?? ''));
+            if (!self::isUuid($momentId)) {
+                throw new InvalidArgumentException('Chybí Moment ke sdílení.');
+            }
+        }
+
+        $match = null;
+        if ($kind === 'match') {
+            $raw = $input['match'] ?? null;
+            if (is_string($raw)) {
+                $raw = json_decode($raw, true);
+            }
+            if (!is_array($raw)) {
+                throw new InvalidArgumentException('Chybí údaje zápasu.');
+            }
+            $match = self::match($raw);
+        }
+
+        $poll = null;
+        if ($kind === 'poll') {
+            $raw = $input['poll'] ?? null;
+            if (is_string($raw)) {
+                $raw = json_decode($raw, true);
+            }
+            if (!is_array($raw)) {
+                throw new InvalidArgumentException('Chybí odpovědi ankety.');
+            }
+            $poll = self::poll($raw);
+        }
+
+        return [
+            'kind' => $kind, 'body' => $body, 'moment_id' => $momentId, 'match' => $match, 'poll' => $poll,
+            'audience' => isset($input['audience']) ? self::audience($input['audience']) : null,
+            'comments' => isset($input['comments']) ? self::commentPolicy($input['comments']) : null,
+        ];
+    }
+
+    public const MAX_BIO = 160;
+
+    public static function bio(mixed $value): string
+    {
+        $text = trim(preg_replace('/\s+/u', ' ', is_string($value) ? $value : '') ?? '');
+        if (mb_strlen($text) > self::MAX_BIO) {
+            throw new InvalidArgumentException('Bio může mít nejvýš ' . self::MAX_BIO . ' znaků.');
+        }
+
+        return $text;
+    }
+
+    public static function audience(mixed $value): string
+    {
+        $value = is_string($value) ? $value : '';
+        if (!in_array($value, self::AUDIENCES, true)) {
+            throw new InvalidArgumentException('Vyber, kdo příspěvek uvidí.');
+        }
+
+        return $value;
+    }
+
+    public static function commentPolicy(mixed $value): string
+    {
+        $value = is_string($value) ? $value : '';
+        if (!in_array($value, self::COMMENT_POLICIES, true)) {
+            throw new InvalidArgumentException('Vyber, kdo může komentovat.');
+        }
+
+        return $value;
+    }
+
+    /**
+     * Pravidla ankety: 2–6 různých odpovědí, délka hlasování z nabídky a přepínače.
+     *
+     * @param array<string, mixed> $raw
+     * @return array{options: list<string>, hours: int, multiple: bool, anonymous: bool, changeable: bool}
+     */
+    public static function poll(array $raw): array
+    {
+        $options = [];
+        $seen = [];
+        foreach (is_array($raw['options'] ?? null) ? $raw['options'] : [] as $value) {
+            $label = self::text($value, self::POLL_OPTION_LENGTH, 'Odpověď');
+            if ($label === '') {
+                continue;
+            }
+            $key = mb_strtolower($label);
+            if (isset($seen[$key])) {
+                throw new InvalidArgumentException('Dvě odpovědi jsou stejné.');
+            }
+            $seen[$key] = true;
+            // Odpověď je vždy na jeden řádek.
+            $options[] = (string) preg_replace('/\s+/u', ' ', $label);
+        }
+        if (count($options) < self::POLL_MIN_OPTIONS) {
+            throw new InvalidArgumentException('Anketa potřebuje aspoň 2 odpovědi.');
+        }
+        if (count($options) > self::POLL_MAX_OPTIONS) {
+            throw new InvalidArgumentException('Anketa může mít nejvýše 6 odpovědí.');
+        }
+        $hours = (int) ($raw['hours'] ?? 24);
+        if (!in_array($hours, self::POLL_HOURS, true)) {
+            throw new InvalidArgumentException('Neplatná délka hlasování.');
+        }
+
+        return [
+            'options' => $options,
+            'hours' => $hours,
+            'multiple' => filter_var($raw['multiple'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'anonymous' => filter_var($raw['anonymous'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'changeable' => filter_var($raw['changeable'] ?? true, FILTER_VALIDATE_BOOLEAN),
+        ];
+    }
+
+    public static function comment(mixed $body): string
+    {
+        $text = self::text($body, self::MAX_COMMENT, 'Komentář');
+        if ($text === '') {
+            throw new InvalidArgumentException('Komentář je prázdný.');
+        }
+
+        return $text;
+    }
+
+    /** @return array{reason: string, note: string} */
+    public static function report(array $input): array
+    {
+        $reason = (string) ($input['reason'] ?? '');
+        if (!in_array($reason, self::REPORT_REASONS, true)) {
+            throw new InvalidArgumentException('Vyber důvod nahlášení.');
+        }
+
+        return ['reason' => $reason, 'note' => self::text($input['note'] ?? '', 500, 'Poznámka')];
+    }
+
+    /**
+     * Karta dohraného zápasu. Ukládá se jen to, co karta zobrazuje.
+     *
+     * @param array<string, mixed> $raw
+     * @return array<string, mixed>
+     */
+    public static function match(array $raw): array
+    {
+        $title = self::text($raw['title'] ?? '', 160, 'Název zápasu');
+        if ($title === '') {
+            throw new InvalidArgumentException('Zápas nemá název.');
+        }
+        $players = $raw['players'] ?? null;
+        if (!is_array($players) || count($players) < 1 || count($players) > 8) {
+            throw new InvalidArgumentException('Zápas musí mít 1 až 8 hráčů.');
+        }
+        $clean = [];
+        foreach (array_values($players) as $player) {
+            if (!is_array($player)) {
+                throw new InvalidArgumentException('Neplatný hráč zápasu.');
+            }
+            $name = self::text($player['name'] ?? '', 80, 'Jméno hráče');
+            if ($name === '') {
+                throw new InvalidArgumentException('Hráč zápasu nemá jméno.');
+            }
+            $clean[] = array_filter([
+                'name' => $name,
+                'score' => self::int($player['score'] ?? 0, 0, 999),
+                'average' => self::number($player['average'] ?? null, 0, 180),
+                'winner' => (bool) ($player['winner'] ?? false),
+                // Statistiky hráče jsou volitelné (starší aplikace je neposílá).
+                'first9' => self::number($player['first9'] ?? null, 0, 180),
+                'checkoutHits' => self::optionalInt($player['checkoutHits'] ?? null, 0, 9999),
+                'checkoutDarts' => self::optionalInt($player['checkoutDarts'] ?? null, 0, 9999),
+                'best' => self::optionalInt($player['best'] ?? null, 0, 180),
+                'highestCheckout' => self::optionalInt($player['highestCheckout'] ?? null, 0, 170),
+                'oneEighties' => self::optionalInt($player['oneEighties'] ?? null, 0, 999),
+                'ton40' => self::optionalInt($player['ton40'] ?? null, 0, 999),
+                'ton' => self::optionalInt($player['ton'] ?? null, 0, 999),
+                'darts' => self::optionalInt($player['darts'] ?? null, 0, 99999),
+                'bestLeg' => self::optionalInt($player['bestLeg'] ?? null, 0, 9999),
+            ], static fn ($value) => $value !== null);
+        }
+        $legs = null;
+        if (is_array($raw['legs'] ?? null)) {
+            $legs = [];
+            foreach (array_slice(array_values($raw['legs']), 0, self::MATCH_LEGS) as $leg) {
+                if (!is_array($leg)) {
+                    continue;
+                }
+                $winner = self::optionalInt($leg['winner'] ?? null, 0, count($clean) - 1);
+                $averages = [];
+                foreach (array_slice(array_values(is_array($leg['averages'] ?? null) ? $leg['averages'] : []), 0, count($clean)) as $average) {
+                    $averages[] = self::number($average, 0, 180);
+                }
+                $legs[] = [
+                    'winner' => $winner,
+                    'darts' => self::optionalInt($leg['darts'] ?? null, 0, 9999),
+                    'averages' => $averages,
+                ];
+            }
+        }
+        $playedAt = (string) ($raw['playedAt'] ?? '');
+        $time = strtotime($playedAt);
+
+        return [
+            'id' => self::isUuid(strtolower((string) ($raw['id'] ?? ''))) ? strtolower((string) $raw['id']) : null,
+            'title' => $title,
+            'mode' => self::text($raw['mode'] ?? '', 60, 'Režim'),
+            'playedAt' => $time === false ? null : gmdate('Y-m-d\TH:i:s\Z', $time),
+            'scoreLabel' => self::text($raw['scoreLabel'] ?? '', 40, 'Skóre'),
+            'players' => $clean,
+            'highestCheckout' => self::int($raw['highestCheckout'] ?? 0, 0, 170) ?: null,
+            'oneEighties' => self::int($raw['oneEighties'] ?? 0, 0, 999),
+            'detail' => self::text($raw['detail'] ?? '', 40, 'Pravidla') ?: null,
+            'duration' => self::optionalInt($raw['duration'] ?? null, 0, 86400),
+            'legs' => $legs,
+        ];
+    }
+
+    private static function text(mixed $value, int $max, string $label): string
+    {
+        if (!is_scalar($value)) {
+            throw new InvalidArgumentException("{$label} musí být text.");
+        }
+        $text = trim(preg_replace('/\R{3,}/u', "\n\n", str_replace("\r\n", "\n", (string) $value)) ?? '');
+        if (!mb_check_encoding($text, 'UTF-8')) {
+            throw new InvalidArgumentException("{$label} není platný text.");
+        }
+        if (mb_strlen($text) > $max) {
+            throw new InvalidArgumentException("{$label} může mít nejvýše {$max} znaků.");
+        }
+
+        return $text;
+    }
+
+    private static function int(mixed $value, int $min, int $max): int
+    {
+        return is_numeric($value) ? max($min, min($max, (int) $value)) : $min;
+    }
+
+    private static function optionalInt(mixed $value, int $min, int $max): ?int
+    {
+        return is_numeric($value) ? max($min, min($max, (int) $value)) : null;
+    }
+
+    private static function number(mixed $value, float $min, float $max): ?float
+    {
+        return is_numeric($value) ? round(max($min, min($max, (float) $value)), 2) : null;
+    }
+}

@@ -1,0 +1,864 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Social;
+
+use App\Repositories\MomentRepository;
+use InvalidArgumentException;
+
+/**
+ * Dartiqo Social: feed, příspěvky, lajky, komentáře a nahlášení.
+ * Výjimky InvalidArgumentException nesou hlášku pro hráče; SocialNotFound znamená 404.
+ */
+final class SocialService
+{
+    public const PAGE = 20;
+    /** Nejvýše tolik příspěvků za hodinu od jednoho hráče. */
+    public const POSTS_PER_HOUR = 30;
+
+    /** Emoji, které jde dát místo lajku. ❤️ je klasický lajk. */
+    public const EMOJIS = ['❤️', '🎯', '🔥', '💪', '🏆', '😮'];
+
+    public function __construct(
+        private readonly SocialRepository $repo,
+        private readonly SocialPeople $people,
+        private readonly SocialPhotoStorage $photos,
+    ) {
+    }
+
+    /**
+     * @param 'all'|'friends' $scope
+     * @return array{posts: list<array<string, mixed>>, nextCursor: ?int}
+     */
+    public function feed(int $viewerId, string $scope, ?int $before): array
+    {
+        $only = $scope === 'friends' ? $this->circle($viewerId) : null;
+
+        return $this->page($viewerId, $this->repo->feed($viewerId, $only, $this->people->hiddenAuthors($viewerId), $before, self::PAGE, friends: $this->people->friendIds($viewerId)));
+    }
+
+    /** Kolik načtených příspěvků jde obnovit jedním dotazem. */
+    public const LIVE_MAX = 50;
+
+    /**
+     * Živá aktualizace feedu: čerstvý stav načtených příspěvků a nové příspěvky od kurzoru.
+     * Příspěvek, který v `posts` chybí, už divák vidět nemá (smazaný, skrytý, soukromý autor).
+     *
+     * @param 'all'|'friends'|'author'|'reposts'|'bookmarks' $scope
+     * @param list<string> $uuids
+     * @return array{posts: list<array<string, mixed>>, fresh: list<array<string, mixed>>}
+     */
+    public function live(int $viewerId, string $scope, ?string $authorPublicId, ?int $after, array $uuids): array
+    {
+        $hidden = $this->people->hiddenAuthors($viewerId);
+        $fresh = [];
+        if ($after !== null && $scope !== 'bookmarks') {
+            $only = null;
+            $withReposts = false;
+            $repostedBy = null;
+            if ($scope === 'friends') {
+                $only = $this->circle($viewerId);
+            } elseif ($scope === 'author' || $scope === 'reposts') {
+                $author = $authorPublicId === 'me' ? $this->people->userById($viewerId) : $this->people->userByPublicId((string) $authorPublicId);
+                $authorId = (int) ($author['id'] ?? 0);
+                $visible = $author !== null && $author['status'] === 'active' && $this->people->canSee($viewerId, $authorId);
+                if ($scope === 'reposts') {
+                    $repostedBy = $visible ? $authorId : -1;
+                } else {
+                    $only = $visible ? [$authorId] : [];
+                }
+            }
+            $fresh = $this->page($viewerId, $this->repo->feed($viewerId, $only, $hidden, null, self::PAGE, $withReposts, after: $after, friends: $this->people->friendIds($viewerId), repostedBy: $repostedBy))['posts'];
+        }
+        $uuids = array_slice(array_values(array_unique(array_filter(
+            array_map(static fn (mixed $u): string => strtolower(trim((string) $u)), $uuids),
+            static fn (string $u): bool => SocialPayload::isUuid($u)
+        ))), 0, self::LIVE_MAX);
+        $rows = $uuids === [] ? [] : $this->repo->feed($viewerId, null, $hidden, null, self::LIVE_MAX, uuids: $uuids, friends: $this->people->friendIds($viewerId));
+
+        return ['posts' => $this->page($viewerId, $rows)['posts'], 'fresh' => $fresh];
+    }
+
+    /**
+     * Moje uložené příspěvky (záložky), od nejnovějšího příspěvku.
+     *
+     * @return array{posts: list<array<string, mixed>>, nextCursor: ?int}
+     */
+    public function bookmarks(int $viewerId, ?int $before): array
+    {
+        return $this->page($viewerId, $this->repo->feed($viewerId, null, $this->people->hiddenAuthors($viewerId), $before, self::PAGE, bookmarksOnly: true, friends: $this->people->friendIds($viewerId)));
+    }
+
+    /** @return array{reposts: int, reposted: bool} */
+    public function repost(int $viewerId, string $uuid, bool $on): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        if ($on && (int) $post['author_id'] === $viewerId) {
+            throw new InvalidArgumentException('Vlastní příspěvek sdílet nejde.');
+        }
+        if ($on && !$this->canRepost($post, $this->repo->repostsBlocked([(int) $post['author_id']]))) {
+            throw new InvalidArgumentException('Tenhle příspěvek autor sdílet nedovolil.');
+        }
+
+        return ['reposts' => $this->repo->setRepost((int) $post['id'], $viewerId, $on), 'reposted' => $on];
+    }
+
+    /** @return array{bookmarked: bool} */
+    public function bookmark(int $viewerId, string $uuid, bool $on): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $this->repo->setBookmark((int) $post['id'], $viewerId, $on);
+
+        return ['bookmarked' => $on];
+    }
+
+    /** @return array{posts: list<array<string, mixed>>, nextCursor: ?int, author: array<string, mixed>} */
+    public function authorFeed(int $viewerId, string $publicId, ?int $before, string $tab = 'posts'): array
+    {
+        // „me“ = můj profil, i když aplikace svoje publicId ještě nezná.
+        $author = $publicId === 'me' ? $this->people->userById($viewerId) : $this->people->userByPublicId($publicId);
+        if ($author === null || $author['status'] !== 'active') {
+            throw new SocialNotFound('Hráč neexistuje.');
+        }
+        $authorId = (int) $author['id'];
+        $hidden = $this->people->hiddenAuthors($viewerId);
+        $friends = $this->people->friendIds($viewerId);
+        $rows = match (true) {
+            !$this->people->canSee($viewerId, $authorId) => [],
+            // Reposty: příspěvky, které hráč sdílel. Autory, které divák vidět nesmí, vynechá.
+            $tab === 'reposts' => $this->repo->feed($viewerId, null, $hidden, $before, self::PAGE, friends: $friends, repostedBy: $authorId),
+            default => $this->repo->feed($viewerId, [$authorId], $hidden, $before, self::PAGE, friends: $friends),
+        };
+
+        return $this->page($viewerId, $rows) + [
+            'author' => $this->people->users([$authorId])[$authorId] ?? [],
+            'private' => !$this->people->canSee($viewerId, $authorId),
+        ];
+    }
+
+    /**
+     * Nový příspěvek. Stejné uuid podruhé vrátí už uložený příspěvek.
+     *
+     * @param array<string, mixed> $input
+     * @param ?string $photoTmp nahraná fotka (u druhu photo povinná)
+     * @return array<string, mixed>
+     */
+    public function create(int $authorId, string $uuid, array $input, ?string $photoTmp): array
+    {
+        $existing = $this->repo->post($uuid);
+        if ($existing !== null) {
+            if ((int) $existing['author_id'] !== $authorId) {
+                throw new InvalidArgumentException('Tohle id příspěvku už je obsazené.');
+            }
+
+            return $this->single($authorId, $existing);
+        }
+        $data = SocialPayload::post($input);
+        if ($this->repo->postsByAuthorSince($authorId, gmdate('Y-m-d H:i:s', time() - 3600)) >= self::POSTS_PER_HOUR) {
+            throw new InvalidArgumentException('Za poslední hodinu jsi přidal hodně příspěvků. Zkus to za chvíli.');
+        }
+
+        $row = [
+            'uuid' => $uuid,
+            'author_id' => $authorId,
+            'kind' => $data['kind'],
+            'body' => $data['body'],
+        ];
+        $defaults = $this->repo->settings($authorId);
+        $row['audience'] = $data['audience'] ?? $defaults['audience'];
+        $row['comment_policy'] = $data['comments'] ?? $defaults['comments'];
+        if ($data['kind'] === 'moment') {
+            $moment = $this->people->moment($authorId, (string) $data['moment_id']);
+            if ($moment === null) {
+                throw new InvalidArgumentException('Moment na serveru není. Nech ho nejdřív uložit.');
+            }
+            $row['moment_client_id'] = $moment['client_id'];
+            $row['moment_snapshot'] = json_encode(MomentRepository::present($moment), JSON_UNESCAPED_UNICODE);
+        }
+        if ($data['kind'] === 'match') {
+            $row['match_snapshot'] = json_encode($data['match'], JSON_UNESCAPED_UNICODE);
+        }
+        if ($data['kind'] === 'photo') {
+            if ($photoTmp === null) {
+                throw new InvalidArgumentException('Chybí fotka.');
+            }
+            $photo = $this->photos->store($authorId, $uuid, $photoTmp);
+            $row['photo_path'] = $photo['path'];
+            $row['photo_width'] = $photo['width'];
+            $row['photo_height'] = $photo['height'];
+        }
+
+        try {
+            $this->repo->createPost($row, $data['poll']);
+        } catch (\Throwable $e) {
+            $this->photos->delete($row['photo_path'] ?? null);
+            throw $e;
+        }
+
+        return $this->single($authorId, (array) $this->repo->post($uuid));
+    }
+
+    /** @return array<string, mixed> */
+    public function show(int $viewerId, string $uuid): array
+    {
+        return $this->single($viewerId, $this->visiblePost($viewerId, $uuid));
+    }
+
+    public function delete(int $viewerId, string $uuid): void
+    {
+        $post = $this->repo->post($uuid);
+        if ($post === null) {
+            return;
+        }
+        if ((int) $post['author_id'] !== $viewerId) {
+            throw new InvalidArgumentException('Smazat můžeš jen svůj příspěvek.');
+        }
+        $reactionPhotos = $this->repo->reactionPhotos((int) $post['id']);
+        $this->repo->deletePost((int) $post['id']);
+        $this->photos->delete($post['photo_path']);
+        foreach ($reactionPhotos as $path) {
+            $this->photos->delete($path);
+        }
+    }
+
+    /**
+     * Lajk, nebo s fotkou foto-reakce (selfie). Nová fotka nahradí předchozí.
+     *
+     * @return array{likes: int, liked: bool, reacted: bool, emoji: ?string, emojis: list<string>}
+     */
+    public function like(int $viewerId, string $uuid, bool $like, ?string $photoTmp = null, ?string $emoji = null): array
+    {
+        if ($emoji !== null && !in_array($emoji, self::EMOJIS, true)) {
+            throw new InvalidArgumentException('Tohle emoji v nabídce není.');
+        }
+        $post = $this->visiblePost($viewerId, $uuid);
+        $postId = (int) $post['id'];
+        $photo = $like && $photoTmp !== null ? $this->photos->storeReaction($viewerId, $uuid, $photoTmp) : null;
+        try {
+            $result = $this->repo->setLike($postId, $viewerId, $like, $photo, $emoji);
+        } catch (\Throwable $e) {
+            $this->photos->delete($photo);
+            throw $e;
+        }
+        $this->photos->delete($result['replaced']);
+        $row = $this->repo->like($postId, $viewerId);
+
+        return [
+            'likes' => $result['likes'],
+            'liked' => $row !== null,
+            'reacted' => ($row['photo_path'] ?? null) !== null,
+            'emoji' => $row['emoji'] ?? null,
+            'emojis' => $this->repo->topEmojis([$postId])[$postId] ?? [],
+        ];
+    }
+
+    /**
+     * Kdo dal lajk; foto-reakce první.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function reactions(int $viewerId, string $uuid): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $rows = $this->repo->likes((int) $post['id']);
+        $authors = $this->people->users(array_map(static fn (array $r): int => (int) $r['user_id'], $rows));
+        $out = [];
+        foreach ($rows as $r) {
+            $userId = (int) $r['user_id'];
+            if (!isset($authors[$userId])) {
+                continue;
+            }
+            $out[] = [
+                'author' => $authors[$userId],
+                'hasPhoto' => $r['photo_path'] !== null,
+                'emoji' => (string) $r['emoji'],
+                'photoKey' => $r['photo_path'] === null ? null : basename((string) $r['photo_path'], '.jpg'),
+                'mine' => $userId === $viewerId,
+                'at' => self::iso((string) $r['updated_at']),
+            ];
+        }
+
+        return $out;
+    }
+
+    /** Selfie hráče u příspěvku (absolutní cesta), nebo null. */
+    public function reactionPhoto(int $viewerId, string $uuid, string $publicId): ?string
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $user = $this->people->userByPublicId($publicId);
+        if ($user === null) {
+            return null;
+        }
+        $row = $this->repo->like((int) $post['id'], (int) $user['id']);
+
+        return ($row['photo_path'] ?? null) === null ? null : $this->photos->absolute((string) $row['photo_path']);
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function comments(int $viewerId, string $uuid): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $rows = $this->repo->comments((int) $post['id'], $viewerId);
+        $authors = $this->people->users(array_map(static fn (array $r): int => (int) $r['author_id'], $rows));
+
+        return array_map(fn (array $r): array => $this->presentComment($viewerId, $post, $r, $authors), $rows);
+    }
+
+    /** @return array<string, mixed> přidaný komentář */
+    public function comment(int $viewerId, string $postUuid, string $commentUuid, mixed $body): array
+    {
+        $post = $this->visiblePost($viewerId, $postUuid);
+        if (!$this->canComment($viewerId, $post)) {
+            throw new InvalidArgumentException((string) $post['comment_policy'] === 'off' ? 'Komentáře jsou u příspěvku vypnuté.' : 'Komentovat můžou jen kamarádi autora.');
+        }
+        $text = SocialPayload::comment($body);
+        $existing = $this->repo->comment($commentUuid);
+        if ($existing !== null && (int) $existing['author_id'] !== $viewerId) {
+            throw new InvalidArgumentException('Tohle id komentáře už je obsazené.');
+        }
+        if ($existing === null) {
+            $this->repo->addComment((int) $post['id'], $commentUuid, $viewerId, $text);
+        }
+        $row = (array) $this->repo->comment($commentUuid);
+
+        return $this->presentComment($viewerId, $post, $row, $this->people->users([$viewerId]));
+    }
+
+    /** Komentář smaže jeho autor nebo autor příspěvku. */
+    public function deleteComment(int $viewerId, string $commentUuid): void
+    {
+        $comment = $this->repo->comment($commentUuid);
+        if ($comment === null) {
+            return;
+        }
+        $post = (array) $this->repo->postById((int) $comment['post_id']);
+        if ((int) $comment['author_id'] !== $viewerId && (int) ($post['author_id'] ?? 0) !== $viewerId) {
+            throw new InvalidArgumentException('Tenhle komentář smazat nemůžeš.');
+        }
+        $this->repo->deleteComment((int) $comment['id'], (int) $comment['post_id']);
+    }
+
+    /** @param array<string, mixed> $input */
+    public function report(int $viewerId, string $postUuid, ?string $commentUuid, array $input): void
+    {
+        $data = SocialPayload::report($input);
+        $post = $this->visiblePost($viewerId, $postUuid);
+        $commentId = null;
+        if ($commentUuid !== null) {
+            $comment = $this->repo->comment($commentUuid);
+            if ($comment === null || (int) $comment['post_id'] !== (int) $post['id']) {
+                throw new SocialNotFound('Komentář neexistuje.');
+            }
+            if ((int) $comment['author_id'] === $viewerId) {
+                throw new InvalidArgumentException('Vlastní komentář nahlásit nejde.');
+            }
+            $commentId = (int) $comment['id'];
+        } elseif ((int) $post['author_id'] === $viewerId) {
+            throw new InvalidArgumentException('Vlastní příspěvek nahlásit nejde.');
+        }
+        $this->repo->report((int) $post['id'], $commentId, $viewerId, $data['reason'], $data['note']);
+    }
+
+    /**
+     * Soubor příspěvku pro diváka, který příspěvek vidí.
+     *
+     * @param 'photo'|'video'|'thumbnail' $what
+     * @return array{0: string, 1: string}|null [absolutní cesta, MIME]
+     */
+    public function media(int $viewerId, string $uuid, string $what): ?array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        if ($what === 'photo') {
+            return $post['photo_path'] === null ? null : [$this->photos->absolute((string) $post['photo_path']), 'image/jpeg'];
+        }
+        if ($post['moment_client_id'] === null) {
+            return null;
+        }
+        $moment = $this->people->moment((int) $post['author_id'], (string) $post['moment_client_id']);
+        $column = $what === 'video' ? 'video_path' : 'thumbnail_path';
+        if ($moment === null || $moment[$column] === null) {
+            return null;
+        }
+
+        return [(new \App\Services\MomentStorage())->absolute((string) $moment[$column]), $what === 'video' ? 'video/mp4' : 'image/jpeg'];
+    }
+
+    /**
+     * Hlas v anketě. U ankety s jednou odpovědí právě jedna, jinak aspoň jedna.
+     * Prázdný seznam hlas stáhne (jen když jde hlas měnit).
+     *
+     * @param mixed $optionIds id odpovědí z karty
+     * @return array{poll: array<string, mixed>}
+     */
+    public function vote(int $viewerId, string $uuid, mixed $optionIds): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $postId = (int) $post['id'];
+        $data = $this->repo->polls([$postId], $viewerId)[$postId] ?? null;
+        if ($data === null) {
+            throw new InvalidArgumentException('Tenhle příspěvek není anketa.');
+        }
+        if (strtotime($data['poll']['closes_at'] . ' UTC') <= time()) {
+            throw new InvalidArgumentException('Hlasování už skončilo.');
+        }
+        if (!is_array($optionIds)) {
+            throw new InvalidArgumentException('Vyber odpověď.');
+        }
+        $valid = array_map(static fn (array $o): int => (int) $o['id'], $data['options']);
+        $chosen = [];
+        foreach ($optionIds as $id) {
+            if (!is_numeric($id) || !in_array((int) $id, $valid, true)) {
+                throw new InvalidArgumentException('Taková odpověď v anketě není.');
+            }
+            $chosen[(int) $id] = (int) $id;
+        }
+        $chosen = array_values($chosen);
+        $multiple = (bool) $data['poll']['multiple'];
+        if (!$multiple && count($chosen) > 1) {
+            throw new InvalidArgumentException('V téhle anketě jde vybrat jen jedna odpověď.');
+        }
+        $mine = $data['mine'];
+        sort($mine);
+        $sorted = $chosen;
+        sort($sorted);
+        if ($mine !== [] && $mine !== $sorted && !(bool) $data['poll']['changeable']) {
+            throw new InvalidArgumentException('V téhle anketě hlas změnit nejde.');
+        }
+        if ($chosen === [] && $mine === []) {
+            throw new InvalidArgumentException('Vyber odpověď.');
+        }
+        if ($mine !== $sorted) {
+            $this->repo->vote($postId, $viewerId, $chosen);
+        }
+
+        return ['poll' => $this->presentPoll($this->repo->polls([$postId], $viewerId)[$postId])];
+    }
+
+    /**
+     * Kdo hlasoval pro kterou odpověď. U anonymní ankety to neví nikdo, ani autor.
+     *
+     * @return list<array{optionId: int, voters: list<array<string, mixed>>}>
+     */
+    public function pollVoters(int $viewerId, string $uuid): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $postId = (int) $post['id'];
+        $data = $this->repo->polls([$postId], $viewerId)[$postId] ?? null;
+        if ($data === null) {
+            throw new InvalidArgumentException('Tenhle příspěvek není anketa.');
+        }
+        if ((bool) $data['poll']['anonymous']) {
+            throw new InvalidArgumentException('Anketa je anonymní.');
+        }
+        $votes = $this->repo->pollVoters($postId);
+        $hidden = array_flip($this->people->hiddenAuthors($viewerId));
+        $people = $this->people->users(array_column($votes, 'user_id'));
+        $out = [];
+        foreach ($data['options'] as $option) {
+            $out[(int) $option['id']] = ['optionId' => (int) $option['id'], 'voters' => []];
+        }
+        foreach ($votes as $vote) {
+            if (isset($out[$vote['option_id']], $people[$vote['user_id']]) && !isset($hidden[$vote['user_id']])) {
+                $out[$vote['option_id']]['voters'][] = $people[$vote['user_id']];
+            }
+        }
+
+        return array_values($out);
+    }
+
+    /** Kamarádi, sledovaní a já: feed „Přátelé“. @return list<int> */
+    private function circle(int $viewerId): array
+    {
+        return array_values(array_unique([...$this->people->friendIds($viewerId), ...$this->repo->followingIds($viewerId), $viewerId]));
+    }
+
+    /** @return array<string, mixed> hráč podle publicId, „me“ = já */
+    private function activeUser(int $viewerId, string $publicId): array
+    {
+        $user = $publicId === 'me' ? $this->people->userById($viewerId) : $this->people->userByPublicId($publicId);
+        if ($user === null || $user['status'] !== 'active') {
+            throw new SocialNotFound('Hráč neexistuje.');
+        }
+
+        return $user;
+    }
+
+    /**
+     * Hlavička profilu: hráč, bio, počty a vztah ke mně.
+     *
+     * @return array<string, mixed>
+     */
+    public function profile(int $viewerId, string $publicId): array
+    {
+        $user = $this->activeUser($viewerId, $publicId);
+        $userId = (int) $user['id'];
+        $mine = $userId === $viewerId;
+        $friends = $this->people->friendIds($viewerId);
+        $canSee = $this->people->canSee($viewerId, $userId);
+        $totals = $canSee ? $this->repo->authorTotals($userId, $viewerId, $friends) : ['posts' => 0, 'likes' => 0];
+
+        return [
+            'author' => $this->people->users([$userId])[$userId] ?? self::missingAuthor(),
+            'bio' => $this->repo->bio($userId),
+            'mine' => $mine,
+            'private' => !$canSee,
+            'privateProfile' => ($user['visibility'] ?? 'public') === 'private',
+            'friend' => !$mine && in_array($userId, $friends, true),
+            'isFollowing' => !$mine && $this->repo->follows($viewerId, $userId),
+            'followsMe' => !$mine && $this->repo->follows($userId, $viewerId),
+            'posts' => $totals['posts'],
+            'likes' => $totals['likes'],
+        ] + $this->repo->followCounts($userId);
+    }
+
+    /** @return array{isFollowing: bool, followers: int} */
+    public function follow(int $viewerId, string $publicId, bool $on): array
+    {
+        $user = $this->activeUser($viewerId, $publicId);
+        $userId = (int) $user['id'];
+        if ($userId === $viewerId) {
+            throw new InvalidArgumentException('Sám sebe sledovat nejde.');
+        }
+        $this->repo->setFollow($viewerId, $userId, $on);
+
+        return ['isFollowing' => $on, 'followers' => $this->repo->followCounts($userId)['followers']];
+    }
+
+    /**
+     * Kdo hráče sleduje, nebo koho sleduje. U soukromého profilu jen pro kamarády.
+     *
+     * @return array{users: list<array<string, mixed>>, private: bool}
+     */
+    public function followList(int $viewerId, string $publicId, bool $followers): array
+    {
+        $user = $this->activeUser($viewerId, $publicId);
+        $userId = (int) $user['id'];
+        if (!$this->people->canSee($viewerId, $userId)) {
+            return ['users' => [], 'private' => true];
+        }
+        $hidden = array_flip($this->people->hiddenAuthors($viewerId));
+        $ids = array_values(array_filter($this->repo->followList($userId, $followers), static fn (int $id): bool => !isset($hidden[$id])));
+        $people = $this->people->users($ids);
+        $mineFollowing = array_flip($this->repo->followingIds($viewerId));
+        $users = [];
+        foreach ($ids as $id) {
+            if (isset($people[$id])) {
+                $users[] = ['author' => $people[$id], 'mine' => $id === $viewerId, 'following' => isset($mineFollowing[$id])];
+            }
+        }
+
+        return ['users' => $users, 'private' => false];
+    }
+
+    /**
+     * Záložka Odpovědi: komentáře hráče i s příspěvkem, ke kterému patří.
+     * Komentáře u příspěvků, které divák nevidí, vynechá.
+     *
+     * @return array{replies: list<array<string, mixed>>, nextCursor: ?int, private: bool}
+     */
+    public function replies(int $viewerId, string $publicId, ?int $before): array
+    {
+        $user = $this->activeUser($viewerId, $publicId);
+        $userId = (int) $user['id'];
+        if (!$this->people->canSee($viewerId, $userId)) {
+            return ['replies' => [], 'nextCursor' => null, 'private' => true];
+        }
+        $rows = $this->repo->commentsByAuthor($userId, $viewerId, $before, self::PAGE);
+        $uuids = array_values(array_unique(array_map(static fn (array $r): string => (string) $r['post_uuid'], $rows)));
+        $postRows = $uuids === [] ? [] : $this->repo->feed($viewerId, null, $this->people->hiddenAuthors($viewerId), null, self::LIVE_MAX, uuids: $uuids, friends: $this->people->friendIds($viewerId));
+        $byUuid = [];
+        foreach ($postRows as $row) {
+            $byUuid[(string) $row['uuid']] = $row;
+        }
+        $presented = [];
+        foreach ($this->page($viewerId, array_values($byUuid))['posts'] as $post) {
+            $presented[$post['id']] = $post;
+        }
+        $authors = $this->people->users([$userId]);
+        $replies = [];
+        foreach ($rows as $r) {
+            $uuid = (string) $r['post_uuid'];
+            if (isset($presented[$uuid])) {
+                $replies[] = [
+                    'cursor' => (int) $r['id'],
+                    'comment' => $this->presentComment($viewerId, $byUuid[$uuid], $r, $authors),
+                    'post' => $presented[$uuid],
+                ];
+            }
+        }
+        $last = end($rows);
+
+        return [
+            'replies' => $replies,
+            'nextCursor' => count($rows) >= self::PAGE && $last !== false ? (int) $last['id'] : null,
+            'private' => false,
+        ];
+    }
+
+    /** @return array{bio: string} */
+    public function saveBio(int $viewerId, mixed $bio): array
+    {
+        $text = SocialPayload::bio($bio);
+        $this->repo->saveBio($viewerId, $text);
+
+        return ['bio' => $text];
+    }
+
+    /** @param array<string, mixed> $post */
+    private function inAudience(int $viewerId, array $post): bool
+    {
+        $authorId = (int) $post['author_id'];
+
+        return match ((string) ($post['audience'] ?? 'everyone')) {
+            'everyone' => true,
+            'friends' => $authorId === $viewerId || in_array($authorId, $this->people->friendIds($viewerId), true),
+            default => $authorId === $viewerId,
+        };
+    }
+
+    /** @param array<string, mixed> $post */
+    private function canComment(int $viewerId, array $post): bool
+    {
+        $authorId = (int) $post['author_id'];
+
+        return $authorId === $viewerId || match ((string) ($post['comment_policy'] ?? 'everyone')) {
+            'everyone' => true,
+            'friends' => in_array($authorId, $this->people->friendIds($viewerId), true),
+            default => false,
+        };
+    }
+
+    /**
+     * Dál sdílet jde jen veřejný příspěvek autora, který sdílení nezakázal.
+     *
+     * @param array<string, mixed> $post
+     * @param array<int, bool> $blocked
+     */
+    private function canRepost(array $post, array $blocked): bool
+    {
+        return (string) ($post['audience'] ?? 'everyone') === 'everyone' && !isset($blocked[(int) $post['author_id']]);
+    }
+
+    /**
+     * Změna publika a komentářů u vlastního příspěvku.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function privacy(int $viewerId, string $uuid, array $input): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        if ((int) $post['author_id'] !== $viewerId) {
+            throw new InvalidArgumentException('Soukromí jde měnit jen u vlastního příspěvku.');
+        }
+        $audience = isset($input['audience']) ? SocialPayload::audience($input['audience']) : (string) $post['audience'];
+        $comments = isset($input['comments']) ? SocialPayload::commentPolicy($input['comments']) : (string) $post['comment_policy'];
+        $this->repo->setPrivacy((int) $post['id'], $audience, $comments);
+
+        return $this->single($viewerId, (array) $this->repo->post($uuid));
+    }
+
+    /**
+     * Moje nastavení soukromí; privateProfile je z hlavního účtu (mění se přes /me).
+     *
+     * @return array{audience: string, comments: string, reposts: bool, privateProfile: bool}
+     */
+    public function settings(int $userId): array
+    {
+        return $this->repo->settings($userId) + ['privateProfile' => ($this->people->userById($userId)['visibility'] ?? 'public') === 'private'];
+    }
+
+    /**
+     * @param array<string, mixed> $input jen pole, která se mění
+     * @return array{audience: string, comments: string, reposts: bool, privateProfile: bool}
+     */
+    public function saveSettings(int $userId, array $input): array
+    {
+        $settings = $this->repo->settings($userId);
+        if (array_key_exists('audience', $input)) {
+            $settings['audience'] = SocialPayload::audience($input['audience']);
+        }
+        if (array_key_exists('comments', $input)) {
+            $settings['comments'] = SocialPayload::commentPolicy($input['comments']);
+        }
+        if (array_key_exists('reposts', $input)) {
+            $settings['reposts'] = filter_var($input['reposts'], FILTER_VALIDATE_BOOLEAN);
+        }
+        $this->repo->saveSettings($userId, $settings);
+
+        return $this->settings($userId);
+    }
+
+    /** @return array<string, mixed> */
+    private function visiblePost(int $viewerId, string $uuid): array
+    {
+        $post = $this->repo->post($uuid);
+        $authorId = (int) ($post['author_id'] ?? 0);
+        $visible = $post !== null
+            && ($post['status'] === 'visible' || $authorId === $viewerId)
+            && $this->people->canSee($viewerId, $authorId)
+            && $this->inAudience($viewerId, $post);
+        if (!$visible) {
+            throw new SocialNotFound('Příspěvek neexistuje nebo ho nevidíš.');
+        }
+
+        return $post;
+    }
+
+    /** @param array<string, mixed> $row @return array<string, mixed> */
+    private function single(int $viewerId, array $row): array
+    {
+        $like = $this->repo->like((int) $row['id'], $viewerId);
+        $row['liked'] = $like !== null;
+        $row['my_reaction'] = ($like['photo_path'] ?? null) !== null;
+        $row['my_emoji'] = $like['emoji'] ?? null;
+        $row = $this->repo->flags((int) $row['id'], $viewerId) + $row;
+
+        return $this->page($viewerId, [$row])['posts'][0];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @return array{posts: list<array<string, mixed>>, nextCursor: ?int}
+     */
+    private function page(int $viewerId, array $rows): array
+    {
+        $ids = array_map(static fn (array $r): int => (int) $r['id'], $rows);
+        $reactions = $this->repo->photoReactions($ids);
+        $emojis = $this->repo->topEmojis($ids);
+        $userIds = array_map(static fn (array $r): int => (int) $r['author_id'], $rows);
+        foreach ($reactions as $list) {
+            foreach ($list as $reaction) {
+                $userIds[] = $reaction['user_id'];
+            }
+        }
+        $authors = $this->people->users($userIds);
+        $pairs = [];
+        foreach ($rows as $r) {
+            if ($r['moment_client_id'] !== null) {
+                $pairs[] = [(int) $r['author_id'], (string) $r['moment_client_id']];
+            }
+        }
+        $media = $this->people->momentMedia($pairs);
+        $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'poll'));
+        $polls = $this->repo->polls(array_values($pollIds), $viewerId);
+        $blocked = $this->repo->repostsBlocked(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['author_id'], $rows))));
+        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [])
+            + [
+                'poll' => isset($polls[(int) $r['id']]) ? $this->presentPoll($polls[(int) $r['id']]) : null,
+                'audience' => (string) ($r['audience'] ?? 'everyone'),
+                'commentPolicy' => (string) ($r['comment_policy'] ?? 'everyone'),
+                'canComment' => $this->canComment($viewerId, $r),
+                'canRepost' => (int) $r['author_id'] !== $viewerId && $this->canRepost($r, $blocked),
+            ], $rows);
+        $last = end($rows);
+
+        return [
+            'posts' => $posts,
+            'nextCursor' => count($rows) >= self::PAGE && $last !== false ? (int) $last['id'] : null,
+        ];
+    }
+
+    /**
+     * Příspěvek v podobě, jakou zná aplikace (SocialPost ve Swiftu).
+     *
+     * @param array<string, mixed> $r
+     * @param array<int, array<string, mixed>> $authors
+     * @param array<string, array{video: bool, thumbnail: bool}> $media
+     * @param list<array{user_id: int, photo_path: string}> $reactions
+     * @return array<string, mixed>
+     */
+    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $reactions = [], array $emojis = []): array
+    {
+        $authorId = (int) $r['author_id'];
+        $moment = null;
+        if ($r['moment_snapshot'] !== null) {
+            $moment = json_decode((string) $r['moment_snapshot'], true) ?: [];
+            $files = $media[$authorId . ':' . $r['moment_client_id']] ?? ['video' => false, 'thumbnail' => false];
+            $moment['hasVideo'] = $files['video'];
+            $moment['hasThumbnail'] = $files['thumbnail'];
+        }
+
+        return [
+            'id' => $r['uuid'],
+            'cursor' => (int) $r['id'],
+            'kind' => $r['kind'],
+            'body' => $r['body'],
+            'createdAt' => self::iso((string) $r['created_at']),
+            'author' => $authors[$authorId] ?? self::missingAuthor(),
+            'mine' => $authorId === $viewerId,
+            'hidden' => $r['status'] !== 'visible',
+            'likes' => (int) $r['like_count'],
+            'comments' => (int) $r['comment_count'],
+            'liked' => (bool) ($r['liked'] ?? false),
+            'myReaction' => (bool) ($r['my_reaction'] ?? false),
+            'myEmoji' => ($r['liked'] ?? false) ? ($r['my_emoji'] ?? '❤️') : null,
+            'emojis' => $emojis,
+            'reposts' => (int) ($r['repost_count'] ?? 0),
+            'reposted' => (bool) ($r['reposted'] ?? false),
+            'bookmarked' => (bool) ($r['bookmarked'] ?? false),
+            // Posledních pár selfie reakcí. photoKey se mění s každou novou fotkou.
+            'reactions' => array_values(array_filter(array_map(static fn (array $x): ?array => isset($authors[$x['user_id']])
+                ? ['author' => $authors[$x['user_id']], 'photoKey' => basename($x['photo_path'], '.jpg')]
+                : null, $reactions))),
+            'moment' => $moment,
+            'match' => $r['match_snapshot'] === null ? null : json_decode((string) $r['match_snapshot'], true),
+            'photo' => $r['photo_path'] === null ? null : ['width' => (int) $r['photo_width'], 'height' => (int) $r['photo_height']],
+        ];
+    }
+
+    /**
+     * Anketa v podobě SocialPoll ve Swiftu.
+     *
+     * @param array{poll: array<string, mixed>, options: list<array<string, mixed>>, mine: list<int>} $data
+     * @return array<string, mixed>
+     */
+    private function presentPoll(array $data): array
+    {
+        $closesAt = (string) $data['poll']['closes_at'];
+
+        return [
+            'options' => array_map(static fn (array $o): array => ['id' => (int) $o['id'], 'label' => (string) $o['label'], 'votes' => (int) $o['vote_count']], $data['options']),
+            'voters' => (int) $data['poll']['voter_count'],
+            'myVotes' => $data['mine'],
+            'multiple' => (bool) $data['poll']['multiple'],
+            'anonymous' => (bool) $data['poll']['anonymous'],
+            'changeable' => (bool) $data['poll']['changeable'],
+            'closesAt' => self::iso($closesAt),
+            'closed' => strtotime($closesAt . ' UTC') <= time(),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $r
+     * @param array<int, array<string, mixed>> $authors
+     * @return array<string, mixed>
+     */
+    private function presentComment(int $viewerId, array $post, array $r, array $authors): array
+    {
+        $authorId = (int) $r['author_id'];
+
+        return [
+            'id' => $r['uuid'],
+            'body' => $r['body'],
+            'createdAt' => self::iso((string) $r['created_at']),
+            'author' => $authors[$authorId] ?? self::missingAuthor(),
+            'mine' => $authorId === $viewerId,
+            'canDelete' => $authorId === $viewerId || (int) $post['author_id'] === $viewerId,
+            'hidden' => $r['status'] !== 'visible',
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function missingAuthor(): array
+    {
+        return ['publicId' => '', 'username' => 'smazaný hráč', 'first' => '', 'last' => '', 'photo' => null];
+    }
+
+    private static function iso(string $utc): string
+    {
+        return gmdate('Y-m-d\TH:i:s\Z', (int) strtotime($utc . ' UTC'));
+    }
+}

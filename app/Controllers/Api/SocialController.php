@@ -1,0 +1,348 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers\Api;
+
+use App\Core\Request;
+use App\Services\FileResponse;
+use App\Social\SocialNotFound;
+use App\Social\SocialPayload;
+use App\Social\SocialPeople;
+use App\Social\SocialPhotoStorage;
+use App\Social\SocialRepository;
+use App\Social\SocialService;
+use InvalidArgumentException;
+
+/** Dartiqo Social: příspěvky v DB dartiqo_social, hráči a Moments z hlavní DB. */
+final class SocialController extends ApiController
+{
+    /** GET /social/feed?scope=all|friends&before=<cursor> */
+    public function feed(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $scope = $request->input('scope') === 'friends' ? 'friends' : 'all';
+        $this->run(fn () => ['ok' => true] + $this->service()->feed((int) $user['id'], $scope, $this->cursor($request)));
+    }
+
+    /**
+     * GET /social/live?scope=all|friends|author|bookmarks&author=<publicId>&after=<cursor>&ids=<uuid,uuid>
+     * Aplikace se ptá každých pár sekund, dokud je feed na obrazovce.
+     */
+    public function live(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $scope = $request->input('scope');
+        $scope = in_array($scope, ['all', 'friends', 'author', 'reposts', 'bookmarks'], true) ? $scope : 'all';
+        $after = $request->input('after');
+        $ids = array_filter(explode(',', $request->input('ids')));
+        $this->run(fn () => ['ok' => true] + $this->service()->live(
+            (int) $user['id'],
+            $scope,
+            $request->input('author') ?: null,
+            ctype_digit($after) ? (int) $after : null,
+            $ids
+        ));
+    }
+
+    /** GET /social/users/{publicId}/posts */
+    public function userPosts(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $tab = $request->input('tab') === 'reposts' ? 'reposts' : 'posts';
+        $this->run(fn () => ['ok' => true] + $this->service()->authorFeed((int) $user['id'], (string) ($params['publicId'] ?? ''), $this->cursor($request), $tab));
+    }
+
+    /** GET /social/users/{publicId}/profile: hlavička profilu (počty, sledování, bio). */
+    public function profile(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'profile' => $this->service()->profile((int) $user['id'], (string) ($params['publicId'] ?? ''))]);
+    }
+
+    /** POST /social/users/{publicId}/follow */
+    public function follow(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->follow((int) $user['id'], (string) ($params['publicId'] ?? ''), true));
+    }
+
+    /** POST /social/users/{publicId}/unfollow */
+    public function unfollow(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->follow((int) $user['id'], (string) ($params['publicId'] ?? ''), false));
+    }
+
+    /** GET /social/users/{publicId}/followers */
+    public function followers(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->followList((int) $user['id'], (string) ($params['publicId'] ?? ''), true));
+    }
+
+    /** GET /social/users/{publicId}/following */
+    public function following(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->followList((int) $user['id'], (string) ($params['publicId'] ?? ''), false));
+    }
+
+    /** GET /social/users/{publicId}/replies?before= : komentáře hráče s příspěvky. */
+    public function replies(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->replies((int) $user['id'], (string) ($params['publicId'] ?? ''), $this->cursor($request)));
+    }
+
+    /** POST /social/profile  {"bio": "…"} */
+    public function saveProfile(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->saveBio((int) $user['id'], $request->all()['bio'] ?? ''));
+    }
+
+    /** GET /social/posts/{id} */
+    public function show(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'post' => $this->service()->show((int) $user['id'], $this->uuid($params))]);
+    }
+
+    /** POST /social/posts/{id}: JSON, nebo multipart s polem photo u fotky. */
+    public function store(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $uuid = $this->uuid($params);
+        $photo = $_FILES['photo'] ?? null;
+        $tmp = is_array($photo) && ($photo['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK ? (string) $photo['tmp_name'] : null;
+        if (is_array($photo) && in_array($photo['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+            $this->json(['ok' => false, 'message' => 'Fotka je moc velká.'], 422);
+        }
+        $this->run(fn () => ['ok' => true, 'post' => $this->service()->create((int) $user['id'], $uuid, $request->all(), $tmp)]);
+    }
+
+    public function destroy(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(function () use ($user, $params): array {
+            $this->service()->delete((int) $user['id'], $this->uuid($params));
+
+            return ['ok' => true];
+        });
+    }
+
+    /** POST /social/posts/{id}/privacy  {"audience": "everyone|friends|me", "comments": "everyone|friends|off"} */
+    public function privacy(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'post' => $this->service()->privacy((int) $user['id'], $this->uuid($params), $request->all())]);
+    }
+
+    /** GET /social/settings: výchozí publikum, komentáře a sdílení mých příspěvků. */
+    public function settings(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'settings' => $this->service()->settings((int) $user['id'])]);
+    }
+
+    /** POST /social/settings  {"audience"?, "comments"?, "reposts"?} */
+    public function saveSettings(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'settings' => $this->service()->saveSettings((int) $user['id'], $request->all())]);
+    }
+
+    /** POST /social/posts/{id}/like: klasický lajk, nebo multipart s polem photo (selfie reakce). */
+    public function like(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $photo = $_FILES['photo'] ?? null;
+        $tmp = is_array($photo) && ($photo['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK ? (string) $photo['tmp_name'] : null;
+        $emoji = trim($request->input('emoji'));
+        $this->run(fn () => ['ok' => true] + $this->service()->like((int) $user['id'], $this->uuid($params), true, $tmp, $emoji === '' ? null : $emoji));
+    }
+
+    public function repost(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->repost((int) $user['id'], $this->uuid($params), true));
+    }
+
+    public function unrepost(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->repost((int) $user['id'], $this->uuid($params), false));
+    }
+
+    public function bookmark(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->bookmark((int) $user['id'], $this->uuid($params), true));
+    }
+
+    public function unbookmark(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->bookmark((int) $user['id'], $this->uuid($params), false));
+    }
+
+    /** POST /social/posts/{id}/vote: {options: [id, …]}, prázdný seznam hlas stáhne. */
+    public function vote(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $options = $request->all()['options'] ?? null;
+        $this->run(fn () => ['ok' => true] + $this->service()->vote((int) $user['id'], $this->uuid($params), $options));
+    }
+
+    /** GET /social/posts/{id}/poll/voters: kdo hlasoval (jen u neanonymní ankety). */
+    public function pollVoters(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'options' => $this->service()->pollVoters((int) $user['id'], $this->uuid($params))]);
+    }
+
+    /** GET /social/bookmarks?before= : moje uložené příspěvky. */
+    public function bookmarks(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->bookmarks((int) $user['id'], $this->cursor($request)));
+    }
+
+    /** GET /social/posts/{id}/reactions: kdo dal lajk, foto-reakce první. */
+    public function reactions(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'reactions' => $this->service()->reactions((int) $user['id'], $this->uuid($params))]);
+    }
+
+    /** GET /social/posts/{id}/reactions/{publicId}/photo */
+    public function reactionPhoto(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        try {
+            $file = $this->service()->reactionPhoto((int) $user['id'], $this->uuid($params), (string) ($params['publicId'] ?? ''));
+        } catch (SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        }
+        if ($file === null || !is_file($file)) {
+            $this->json(['ok' => false, 'message' => 'Reakce tu není.'], 404);
+        }
+        FileResponse::send($request, $file, 'image/jpeg');
+    }
+
+    public function unlike(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->like((int) $user['id'], $this->uuid($params), false));
+    }
+
+    public function comments(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'comments' => $this->service()->comments((int) $user['id'], $this->uuid($params))]);
+    }
+
+    /** POST /social/posts/{id}/comments  {"id": "<uuid komentáře>", "body": "…"} */
+    public function addComment(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $input = $request->all();
+        $commentId = strtolower((string) ($input['id'] ?? ''));
+        if (!SocialPayload::isUuid($commentId)) {
+            $this->json(['ok' => false, 'message' => 'Neplatné id komentáře.'], 422);
+        }
+        $this->run(fn () => ['ok' => true, 'comment' => $this->service()->comment((int) $user['id'], $this->uuid($params), $commentId, $input['body'] ?? '')]);
+    }
+
+    public function deleteComment(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(function () use ($user, $params): array {
+            $this->service()->deleteComment((int) $user['id'], $this->uuid($params));
+
+            return ['ok' => true];
+        });
+    }
+
+    /** POST /social/posts/{id}/report  {"reason": "spam", "note": "…", "commentId": "<volitelně>"} */
+    public function report(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $input = $request->all();
+        $commentId = isset($input['commentId']) && $input['commentId'] !== '' ? strtolower((string) $input['commentId']) : null;
+        if ($commentId !== null && !SocialPayload::isUuid($commentId)) {
+            $this->json(['ok' => false, 'message' => 'Neplatné id komentáře.'], 422);
+        }
+        $this->run(function () use ($user, $params, $commentId, $input): array {
+            $this->service()->report((int) $user['id'], $this->uuid($params), $commentId, $input);
+
+            return ['ok' => true];
+        });
+    }
+
+    public function photo(Request $request, array $params = []): void
+    {
+        $this->serve($request, $params, 'photo');
+    }
+
+    public function video(Request $request, array $params = []): void
+    {
+        $this->serve($request, $params, 'video');
+    }
+
+    public function thumbnail(Request $request, array $params = []): void
+    {
+        $this->serve($request, $params, 'thumbnail');
+    }
+
+    /** @param 'photo'|'video'|'thumbnail' $what */
+    private function serve(Request $request, array $params, string $what): never
+    {
+        $user = $this->requireUser($request);
+        try {
+            $file = $this->service()->media((int) $user['id'], $this->uuid($params), $what);
+        } catch (SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        }
+        if ($file === null || !is_file($file[0])) {
+            $this->json(['ok' => false, 'message' => 'Soubor příspěvku tu není.'], 404);
+        }
+        FileResponse::send($request, $file[0], $file[1]);
+    }
+
+    /** @param callable(): array<string, mixed> $action */
+    private function run(callable $action): never
+    {
+        try {
+            $this->json($action());
+        } catch (SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        } catch (InvalidArgumentException $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
+    private function service(): SocialService
+    {
+        return new SocialService(new SocialRepository(social_db()), new SocialPeople(db()), new SocialPhotoStorage());
+    }
+
+    private function cursor(Request $request): ?int
+    {
+        $before = $request->input('before');
+
+        return ctype_digit($before) ? (int) $before : null;
+    }
+
+    /** @param array<string, string> $params */
+    private function uuid(array $params): string
+    {
+        $id = strtolower((string) ($params['id'] ?? ''));
+        if (!SocialPayload::isUuid($id)) {
+            $this->json(['ok' => false, 'message' => 'Neplatné id.'], 422);
+        }
+
+        return $id;
+    }
+}

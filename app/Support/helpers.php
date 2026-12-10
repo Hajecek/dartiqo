@@ -22,6 +22,12 @@ function career_db(): Database
     return app()->careerDb();
 }
 
+/** Připojení k databázi Dartiqo Social (dartiqo_social). Nikdy nesahá na hlavní DB. */
+function social_db(): Database
+{
+    return app()->socialDb();
+}
+
 /** Načte KEY=VALUE řádky ze souboru. Už nastavenou proměnnou prostředí nepřepíše. */
 function load_env_file(string $path): void
 {

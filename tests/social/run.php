@@ -1,0 +1,437 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Dartiqo Social: feed, viditelnost, příspěvky všech druhů, lajky, komentáře, nahlášení.
+ *   php tests/social/run.php
+ *
+ * Hlavní DB je testovací kopie ze schema.sql (SOCIAL_MAIN_TEST_DB, výchozí dartiqo_social_main_test),
+ * DB Social je SOCIAL_TEST_DB_DATABASE (výchozí dartiqo_social_test). Obě se před během založí znovu.
+ */
+
+$root = dirname(__DIR__, 2);
+require $root . '/bootstrap.php';
+
+use App\Career\Support\CareerMigrator;
+use App\Core\Application;
+use App\Social\SocialNotFound;
+use App\Social\SocialPeople;
+use App\Social\SocialPhotoStorage;
+use App\Social\SocialRepository;
+use App\Social\SocialService;
+
+$mainTest = getenv('SOCIAL_MAIN_TEST_DB') ?: 'dartiqo_social_main_test';
+$socialTest = getenv('SOCIAL_TEST_DB_DATABASE') ?: 'dartiqo_social_test';
+foreach ([$mainTest, $socialTest] as $name) {
+    if (!str_ends_with($name, '_test')) {
+        fwrite(STDERR, "Testovací DB se musí jmenovat *_test (bezpečnostní pojistka).\n");
+        exit(1);
+    }
+}
+
+$failed = 0;
+$passed = 0;
+function check(string $name, bool $condition): void
+{
+    global $failed, $passed;
+    if ($condition) {
+        $passed++;
+        return;
+    }
+    $failed++;
+    fwrite(STDERR, "FAIL: {$name}\n");
+}
+
+/** @param callable(): mixed $fn */
+function throws(callable $fn, string $class = InvalidArgumentException::class): bool
+{
+    try {
+        $fn();
+    } catch (Throwable $e) {
+        return $e instanceof $class;
+    }
+
+    return false;
+}
+
+function uuid(): string
+{
+    $b = random_bytes(16);
+    $b[6] = chr(ord($b[6]) & 0x0f | 0x40);
+    $b[8] = chr(ord($b[8]) & 0x3f | 0x80);
+
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
+}
+
+// Hlavní testovací DB ze schématu (bez CREATE DATABASE / USE dartiqo).
+$cfg = require $root . '/config/database.php';
+$server = new PDO("mysql:host={$cfg['host']};port={$cfg['port']};charset=utf8mb4", $cfg['username'], $cfg['password']);
+$server->exec("DROP DATABASE IF EXISTS `{$mainTest}`");
+$server->exec("CREATE DATABASE `{$mainTest}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+$server->exec("USE `{$mainTest}`");
+$server->exec((string) preg_replace('/^\s*(CREATE DATABASE|USE)\b[^;]*;/mi', '', (string) file_get_contents($root . '/database/schema.sql')));
+putenv('DB_DATABASE=' . $mainTest);
+putenv('SOCIAL_DB_DATABASE=' . $socialTest);
+$app = Application::create();
+$main = db();
+$social = social_db();
+check('main test db', (string) $main->pdo()->query('SELECT DATABASE()')->fetchColumn() === $mainTest);
+check('social test db', (string) $social->pdo()->query('SELECT DATABASE()')->fetchColumn() === $socialTest);
+foreach ($social->fetchAll('SHOW TABLES') as $row) {
+    $social->pdo()->exec('SET FOREIGN_KEY_CHECKS = 0');
+    $social->pdo()->exec('DROP TABLE `' . array_values($row)[0] . '`');
+    $social->pdo()->exec('SET FOREIGN_KEY_CHECKS = 1');
+}
+(new CareerMigrator($social, $socialTest, $mainTest, $root . '/database/social/migrations', 'social_schema_migrations'))->migrate();
+
+$user = static function (string $name, string $visibility = 'public') use ($main): int {
+    return $main->insert('users', [
+        'public_id' => str_pad($name, 24, '0'),
+        'username' => $name,
+        'email' => $name . '@test.invalid',
+        'password_hash' => 'x',
+        'first_name' => ucfirst($name),
+        'last_name' => 'Test',
+        'visibility' => $visibility,
+    ]);
+};
+$anna = $user('anna');
+$ben = $user('ben');
+$cyril = $user('cyril', 'private');
+$dana = $user('dana');
+$main->insert('friendships', ['user_low' => min($anna, $cyril), 'user_high' => max($anna, $cyril), 'requester_id' => $anna, 'status' => 'accepted']);
+
+$photos = new SocialPhotoStorage();
+$svc = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+
+// Text
+check('empty text rejected', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => '  '], null)));
+check('unknown kind rejected', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'quiz', 'body' => 'x'], null)));
+check('too long rejected', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => str_repeat('a', 2001)], null)));
+$textId = uuid();
+$post = $svc->create($anna, $textId, ['kind' => 'text', 'body' => "Dnes 3× 180!\r\n\r\n\r\n\r\nParáda"], null);
+check('text stored', $post['body'] === "Dnes 3× 180!\n\nParáda" && $post['kind'] === 'text' && $post['mine'] === true);
+check('author presented', $post['author']['username'] === 'anna' && !isset($post['author']['id']));
+check('same uuid is idempotent', $svc->create($anna, $textId, ['kind' => 'text', 'body' => 'jiný'], null)['body'] === $post['body']);
+check('uuid of other author refused', throws(fn () => $svc->create($ben, $textId, ['kind' => 'text', 'body' => 'x'], null)));
+
+// Zápas
+$matchPost = $svc->create($ben, uuid(), ['kind' => 'match', 'body' => 'Výhra', 'match' => [
+    'title' => '501 · Ben vs Bot', 'mode' => '501', 'playedAt' => '2026-12-10T18:00:00Z', 'scoreLabel' => '3 : 1',
+    'players' => [['name' => 'Ben', 'score' => 3, 'average' => 61.237, 'winner' => true], ['name' => 'Bot', 'score' => 1, 'average' => 250]],
+    'highestCheckout' => 121, 'oneEighties' => 2,
+]], null);
+check('match stored', $matchPost['match']['players'][0]['average'] === 61.24 && (float) $matchPost['match']['players'][1]['average'] === 180.0);
+$statsPost = $svc->create($ben, uuid(), ['kind' => 'match', 'match' => [
+    'title' => 'Ben vs Ada', 'mode' => '501', 'scoreLabel' => 'Legy 2 : 1', 'detail' => 'Double out', 'duration' => 1800,
+    'players' => [
+        ['name' => 'Ben', 'score' => 2, 'winner' => true, 'first9' => 75.5, 'checkoutHits' => 2, 'checkoutDarts' => 7, 'best' => 999, 'bestLeg' => 18, 'ton40' => 3, 'hack' => 'x'],
+        ['name' => 'Ada', 'score' => 1, 'winner' => false],
+    ],
+    'legs' => [['winner' => 0, 'darts' => 18, 'averages' => [83.5, 60, 99]], ['winner' => 7, 'darts' => 'x', 'averages' => 'no'], 'bad'],
+]], null);
+$stats = $statsPost['match'];
+check('match stats stored', $stats['players'][0]['first9'] === 75.5 && $stats['players'][0]['checkoutDarts'] === 7 && $stats['players'][0]['best'] === 180 && !isset($stats['players'][0]['hack']) && !isset($stats['players'][1]['first9']));
+check('match legs cleaned', count($stats['legs']) === 2 && $stats['legs'][0]['averages'] == [83.5, 60] && $stats['legs'][1]['winner'] === 1 && $stats['legs'][1]['darts'] === null && $stats['legs'][1]['averages'] === []);
+check('match detail and duration', $stats['detail'] === 'Double out' && $stats['duration'] === 1800 && $matchPost['match']['legs'] === null);
+check('match without players refused', throws(fn () => $svc->create($ben, uuid(), ['kind' => 'match', 'match' => ['title' => 'x', 'players' => []]], null)));
+
+// Moment
+$momentId = uuid();
+check('missing moment refused', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'moment', 'momentId' => $momentId], null)));
+$main->insert('moments', [
+    'user_id' => $anna, 'client_id' => $momentId, 'match_client_id' => uuid(), 'kind' => 'oneEighty', 'comment' => '',
+    'match_title' => '501', 'match_started_at' => '2026-12-10 17:00:00', 'player_name' => 'Anna', 'leg' => 1,
+    'visit_in_leg' => 3, 'credited' => 180, 'remaining' => 141, 'darts' => '["T20","T20","T20"]', 'score' => 'Legy 0 : 0',
+    'duration_ms' => 5000, 'occurred_at' => '2026-12-10 17:05:00',
+]);
+check('foreign moment refused', throws(fn () => $svc->create($ben, uuid(), ['kind' => 'moment', 'momentId' => $momentId], null)));
+$momentPostId = uuid();
+$momentPost = $svc->create($anna, $momentPostId, ['kind' => 'moment', 'momentId' => $momentId, 'body' => 'Maximum!'], null);
+check('moment snapshot', $momentPost['moment']['credited'] === 180 && $momentPost['moment']['hasVideo'] === false);
+check('moment video absent', $svc->media($ben, $momentPostId, 'video') === null);
+$main->query('UPDATE moments SET video_path = ? WHERE client_id = ?', ['storage/moments/1/x.mp4', $momentId]);
+check('moment video live', $svc->show($ben, $momentPostId)['moment']['hasVideo'] === true);
+check('moment video path', str_ends_with((string) ($svc->media($ben, $momentPostId, 'video')[0] ?? ''), 'storage/moments/1/x.mp4'));
+
+// Fotka
+check('photo required', throws(fn () => $svc->create($dana, uuid(), ['kind' => 'photo'], null)));
+$tmp = tempnam(sys_get_temp_dir(), 'soc');
+$img = imagecreatetruecolor(3200, 1600);
+imagepng($img, $tmp);
+$photoId = uuid();
+$photoPost = $svc->create($dana, $photoId, ['kind' => 'photo', 'body' => 'Nový terč'], $tmp);
+check('photo scaled', $photoPost['photo'] === ['width' => 1600, 'height' => 800]);
+$photoFile = $svc->media($ben, $photoId, 'photo')[0] ?? '';
+check('photo saved as jpeg', is_file($photoFile) && (getimagesize($photoFile)['mime'] ?? '') === 'image/jpeg');
+file_put_contents($tmp, 'not an image');
+check('broken photo refused', throws(fn () => $svc->create($dana, uuid(), ['kind' => 'photo'], $tmp)));
+@unlink($tmp);
+
+// Soukromý profil: Cyrila vidí jen kamarádka Anna
+$cyrilPostId = uuid();
+$svc->create($cyril, $cyrilPostId, ['kind' => 'text', 'body' => 'Jen pro kamarády'], null);
+$ids = static fn (array $feed): array => array_column($feed['posts'], 'id');
+check('friend sees private author', in_array($cyrilPostId, $ids($svc->feed($anna, 'all', null)), true));
+check('stranger does not see private author', !in_array($cyrilPostId, $ids($svc->feed($ben, 'all', null)), true));
+check('stranger cannot open private post', throws(fn () => $svc->show($ben, $cyrilPostId), SocialNotFound::class));
+check('me alias is own profile', array_column($svc->authorFeed($cyril, 'me', null)['posts'], 'id') === array_column($svc->authorFeed($cyril, str_pad('cyril', 24, '0'), null)['posts'], 'id'));
+check('private author feed hidden', $svc->authorFeed($ben, str_pad('cyril', 24, '0'), null)['private'] === true);
+$svc->repost($anna, $cyrilPostId, true);
+check('friend sees repost of private author', in_array($cyrilPostId, array_column($svc->authorFeed($anna, str_pad('anna', 24, '0'), null, 'reposts')['posts'], 'id'), true));
+check('stranger does not see repost of private author', !in_array($cyrilPostId, array_column($svc->authorFeed($ben, str_pad('anna', 24, '0'), null, 'reposts')['posts'], 'id'), true));
+$svc->repost($anna, $cyrilPostId, false);
+check('author feed', $ids($svc->authorFeed($ben, str_pad('anna', 24, '0'), null)) === [$momentPostId, $textId]);
+$friendsFeed = $ids($svc->feed($anna, 'friends', null));
+check('friends scope', in_array($cyrilPostId, $friendsFeed, true) && in_array($textId, $friendsFeed, true) && !in_array($photoId, $friendsFeed, true));
+check('feed newest first', $ids($svc->feed($ben, 'all', null))[0] === $photoId);
+
+// Stránkování
+for ($i = 0; $i < 25; $i++) {
+    $svc->create($dana, uuid(), ['kind' => 'text', 'body' => "Příspěvek {$i}"], null);
+}
+$page1 = $svc->feed($ben, 'all', null);
+$page2 = $svc->feed($ben, 'all', $page1['nextCursor']);
+check('page size', count($page1['posts']) === SocialService::PAGE && $page1['nextCursor'] !== null);
+check('pages do not overlap', array_intersect($ids($page1), $ids($page2)) === [] && count($page2['posts']) > 0);
+
+// Lajky
+$liked = $svc->like($ben, $textId, true);
+check('like', $liked['likes'] === 1 && $liked['liked'] === true && $liked['reacted'] === false && $liked['emoji'] === '❤️');
+check('like twice counts once', $svc->like($ben, $textId, true)['likes'] === 1);
+$svc->like($dana, $textId, true);
+check('liked flag', $svc->show($ben, $textId)['liked'] === true && $svc->show($anna, $textId)['liked'] === false);
+check('unlike', $svc->like($ben, $textId, false)['likes'] === 1 && $svc->like($ben, $textId, false)['likes'] === 1);
+
+// Foto-reakce
+$selfie = tempnam(sys_get_temp_dir(), 'rx');
+imagejpeg(imagecreatetruecolor(900, 1200), $selfie);
+$reacted = $svc->like($dana, $matchPost['id'], true, $selfie);
+check('photo reaction', $reacted['likes'] === 1 && $reacted['liked'] && $reacted['reacted']);
+$first = $svc->reactionPhoto($ben, $matchPost['id'], str_pad('dana', 24, '0'));
+check('reaction photo square', $first !== null && getimagesize($first)[0] === 480 && getimagesize($first)[1] === 480);
+check('reaction in feed', ($svc->show($ben, $matchPost['id'])['reactions'][0]['author']['username'] ?? '') === 'dana');
+check('my reaction flag', $svc->show($dana, $matchPost['id'])['myReaction'] === true && $svc->show($ben, $matchPost['id'])['myReaction'] === false);
+imagejpeg(imagecreatetruecolor(600, 600), $selfie);
+$svc->like($dana, $matchPost['id'], true, $selfie);
+$second = $svc->reactionPhoto($ben, $matchPost['id'], str_pad('dana', 24, '0'));
+check('new selfie replaces old', $second !== $first && !is_file((string) $first) && is_file((string) $second));
+check('new selfie counts once', $svc->show($ben, $matchPost['id'])['likes'] === 1);
+check('plain like keeps selfie', $svc->like($dana, $matchPost['id'], true)['reacted'] === true);
+$svc->like($anna, $matchPost['id'], true);
+$list = $svc->reactions($ben, $matchPost['id']);
+check('reactions list photo first', count($list) === 2 && $list[0]['hasPhoto'] === true && $list[1]['hasPhoto'] === false);
+file_put_contents($selfie, 'nope');
+check('broken selfie refused', throws(fn () => $svc->like($ben, $matchPost['id'], true, $selfie)) && $svc->show($ben, $matchPost['id'])['liked'] === false);
+check('unlike removes selfie', $svc->like($dana, $matchPost['id'], false)['reacted'] === false && !is_file((string) $second));
+imagejpeg(imagecreatetruecolor(500, 500), $selfie);
+$svc->like($ben, $matchPost['id'], true, $selfie);
+$benPhoto = $svc->reactionPhoto($anna, $matchPost['id'], str_pad('ben', 24, '0'));
+$svc->delete($ben, $matchPost['id']);
+check('deleting post removes selfies', !is_file((string) $benPhoto));
+@unlink($selfie);
+
+// Emoji, reposty, záložky
+$emo = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'Emoji test'], null)['id'];
+check('emoji like', $svc->like($ben, $emo, true, null, '🎯')['emoji'] === '🎯');
+check('emoji change', $svc->like($ben, $emo, true, null, '🔥')['emoji'] === '🔥' && $svc->show($ben, $emo)['likes'] === 1);
+check('plain like keeps emoji', $svc->like($ben, $emo, true)['emoji'] === '🔥');
+check('unknown emoji refused', throws(fn () => $svc->like($ben, $emo, true, null, '💩')));
+$svc->like($dana, $emo, true, null, '🔥');
+$svc->like($anna, $emo, true);
+check('top emojis', $svc->show($anna, $emo)['emojis'] === ['🔥', '❤️'] && $svc->show($ben, $emo)['myEmoji'] === '🔥');
+check('reactions carry emoji', in_array('🔥', array_column($svc->reactions($anna, $emo), 'emoji'), true));
+check('repost', $svc->repost($ben, $emo, true) === ['reposts' => 1, 'reposted' => true] && $svc->repost($ben, $emo, true)['reposts'] === 1);
+check('repost flag', $svc->show($ben, $emo)['reposted'] === true && $svc->show($dana, $emo)['reposted'] === false);
+check('own repost refused', throws(fn () => $svc->repost($anna, $emo, true)));
+check('repost on profile', in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null, 'reposts')['posts'], 'id'), true)
+    && !in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null)['posts'], 'id'), true));
+check('unrepost', $svc->repost($ben, $emo, false)['reposts'] === 0 && !in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null, 'reposts')['posts'], 'id'), true));
+$svc->bookmark($dana, $emo, true);
+check('bookmark list', array_column($svc->bookmarks($dana, null)['posts'], 'id') === [$emo] && $svc->bookmarks($ben, null)['posts'] === []);
+check('bookmark flag', $svc->show($dana, $emo)['bookmarked'] === true);
+$svc->bookmark($dana, $emo, false);
+check('unbookmark', $svc->bookmarks($dana, null)['posts'] === []);
+$svc->delete($anna, $emo);
+
+// Ankety
+$poll = fn (array $p) => ['kind' => 'poll', 'body' => 'Nejlepší double?', 'poll' => $p];
+check('poll needs question', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'poll', 'body' => ' ', 'poll' => ['options' => ['a', 'b']]], null)));
+check('poll needs 2 options', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['D20', '  ']]), null)));
+check('poll max 6 options', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['1', '2', '3', '4', '5', '6', '7']]), null)));
+check('poll duplicate options', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['D20', 'd20']]), null)));
+check('poll bad duration', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['a', 'b'], 'hours' => 5]), null)));
+check('poll option too long', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['a', str_repeat('b', 81)]]), null)));
+$single = uuid();
+$p = $svc->create($anna, $single, $poll(['options' => ['D20', "D16\nnebo", 'Bull'], 'hours' => 24, 'changeable' => false]), null);
+$opts = array_column($p['poll']['options'], 'id');
+check('poll stored', $p['kind'] === 'poll' && array_column($p['poll']['options'], 'label') === ['D20', 'D16 nebo', 'Bull']
+    && $p['poll']['multiple'] === false && $p['poll']['changeable'] === false && $p['poll']['anonymous'] === false
+    && $p['poll']['closed'] === false && $p['poll']['voters'] === 0 && $p['poll']['myVotes'] === []);
+check('single poll refuses two', throws(fn () => $svc->vote($ben, $single, [$opts[0], $opts[1]])));
+check('vote needs option', throws(fn () => $svc->vote($ben, $single, [])));
+check('foreign option refused', throws(fn () => $svc->vote($ben, $single, [999999])));
+$r = $svc->vote($ben, $single, [$opts[0]]);
+check('vote counted', $r['poll']['options'][0]['votes'] === 1 && $r['poll']['voters'] === 1 && $r['poll']['myVotes'] === [$opts[0]]);
+check('same vote again is fine', $svc->vote($ben, $single, [$opts[0]])['poll']['voters'] === 1);
+check('locked vote cannot change', throws(fn () => $svc->vote($ben, $single, [$opts[1]])));
+check('locked vote cannot withdraw', throws(fn () => $svc->vote($ben, $single, [])));
+$svc->vote($dana, $single, [$opts[2]]);
+check('feed carries poll', ($svc->show($dana, $single)['poll']['myVotes'] ?? null) === [$opts[2]] && $svc->show($dana, $single)['poll']['voters'] === 2);
+$voters = $svc->pollVoters($anna, $single);
+check('voters listed', array_column($voters[0]['voters'], 'username') === ['ben'] && array_column($voters[2]['voters'], 'username') === ['dana'] && $voters[1]['voters'] === []);
+$plain = $svc->create($ben, uuid(), ['kind' => 'text', 'body' => 'x'], null)['id'];
+check('text post is no poll', throws(fn () => $svc->vote($ben, $plain, [1])));
+$svc->delete($ben, $plain);
+
+$multi = uuid();
+$m = $svc->create($anna, $multi, $poll(['options' => ['a', 'b', 'c'], 'multiple' => true, 'anonymous' => true, 'hours' => 1]), null);
+$mo = array_column($m['poll']['options'], 'id');
+$r = $svc->vote($ben, $multi, [$mo[0], $mo[2], $mo[2]]);
+check('multiple votes', array_column($r['poll']['options'], 'votes') === [1, 0, 1] && $r['poll']['voters'] === 1);
+$r = $svc->vote($ben, $multi, [$mo[1]]);
+check('change vote', array_column($r['poll']['options'], 'votes') === [0, 1, 0] && $r['poll']['myVotes'] === [$mo[1]]);
+$r = $svc->vote($ben, $multi, []);
+check('withdraw vote', array_column($r['poll']['options'], 'votes') === [0, 0, 0] && $r['poll']['voters'] === 0);
+check('anonymous voters hidden', throws(fn () => $svc->pollVoters($anna, $multi)));
+$social->query('UPDATE social_polls SET closes_at = ? WHERE post_id = (SELECT id FROM social_posts WHERE uuid = ?)', [gmdate('Y-m-d H:i:s', time() - 5), $multi]);
+check('closed poll', $svc->show($ben, $multi)['poll']['closed'] === true && throws(fn () => $svc->vote($ben, $multi, [$mo[0]])));
+check('private author poll hidden', throws(fn () => $svc->vote($ben, $svc->create($cyril, uuid(), $poll(['options' => ['x', 'y']]), null)['id'], [1]), SocialNotFound::class));
+$svc->delete($anna, $multi);
+$svc->delete($anna, $single);
+check('poll rows cascade', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_poll_votes')['n'] === 0 && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_poll_options o JOIN social_posts p ON p.id = o.post_id WHERE p.author_id = ?', [$anna])['n'] === 0);
+
+// Živá aktualizace
+$l1 = $svc->create($ben, uuid(), ['kind' => 'text', 'body' => 'live 1'], null);
+$l2 = $svc->create($ben, uuid(), ['kind' => 'text', 'body' => 'live 2'], null);
+$privateLive = $svc->create($cyril, uuid(), ['kind' => 'text', 'body' => 'live private'], null);
+$live = $svc->live($dana, 'all', null, $l1['cursor'], [$l1['id'], $privateLive['id'], 'garbage']);
+check('live fresh after cursor', array_column($live['fresh'], 'id') === [$l2['id']]);
+check('live refresh only visible', array_column($live['posts'], 'id') === [$l1['id']]);
+$svc->like($dana, $l1['id'], true);
+check('live refresh carries counts', $svc->live($ben, 'all', null, null, [$l1['id']])['posts'][0]['likes'] === 1);
+check('live author scope', array_column($svc->live($dana, 'author', str_pad('ben', 24, '0'), $l1['cursor'], [])['fresh'], 'id') === [$l2['id']]);
+check('live private author scope empty', $svc->live($ben, 'author', str_pad('cyril', 24, '0'), 0, [])['fresh'] === []);
+check('live friends scope', !in_array($l2['id'], array_column($svc->live($anna, 'friends', null, 0, [])['fresh'], 'id'), true));
+check('live bookmarks no fresh', $svc->live($dana, 'bookmarks', null, 0, [])['fresh'] === []);
+$svc->delete($ben, $l2['id']);
+check('live deleted post missing', $svc->live($dana, 'all', null, null, [$l2['id']])['posts'] === []);
+$svc->delete($ben, $l1['id']);
+$svc->delete($cyril, $privateLive['id']);
+
+// Komentáře
+check('empty comment refused', throws(fn () => $svc->comment($ben, $textId, uuid(), ' ')));
+$c1 = uuid();
+$comment = $svc->comment($ben, $textId, $c1, 'Gratulace!');
+check('comment added', $comment['body'] === 'Gratulace!' && $comment['canDelete'] === true);
+$svc->comment($ben, $textId, $c1, 'Gratulace!');
+check('comment idempotent', $svc->show($ben, $textId)['comments'] === 1);
+$c2 = uuid();
+$svc->comment($dana, $textId, $c2, 'Super');
+$list = $svc->comments($anna, $textId);
+check('comments listed oldest first', array_column($list, 'id') === [$c1, $c2] && $list[0]['canDelete'] === true && $list[0]['mine'] === false);
+check('stranger cannot delete comment', throws(fn () => $svc->deleteComment($dana, $c1)));
+$svc->deleteComment($anna, $c1);
+check('post author deletes comment', $svc->show($ben, $textId)['comments'] === 1);
+
+// Nahlášení
+check('own post report refused', throws(fn () => $svc->report($anna, $textId, null, ['reason' => 'spam'])));
+check('bad reason refused', throws(fn () => $svc->report($ben, $textId, null, ['reason' => 'boring'])));
+$svc->report($ben, $textId, null, ['reason' => 'spam']);
+$svc->report($ben, $textId, null, ['reason' => 'spam']);
+$svc->report($dana, $textId, null, ['reason' => 'abuse']);
+check('two reporters keep post visible', $svc->show($ben, $textId)['hidden'] === false);
+$svc->report($cyril, $textId, null, ['reason' => 'inappropriate']);
+check('three reporters hide post', throws(fn () => $svc->show($ben, $textId), SocialNotFound::class));
+check('author still sees hidden post', $svc->show($anna, $textId)['hidden'] === true);
+check('hidden post not in feed', !in_array($textId, $ids($svc->feed($ben, 'all', null)), true));
+$c3 = uuid();
+$svc->comment($ben, $photoId, $c3, 'spam spam');
+foreach ([$anna, $dana, $cyril] as $reporter) {
+    $svc->report($reporter, $photoId, $c3, ['reason' => 'spam']);
+}
+check('reported comment hidden for others', $svc->comments($anna, $photoId) === []);
+check('comment author still sees it', ($svc->comments($ben, $photoId)[0]['hidden'] ?? false) === true);
+
+// Mazání
+check('only author deletes post', throws(fn () => $svc->delete($ben, $photoId)));
+$svc->delete($dana, $photoId);
+check('post deleted', throws(fn () => $svc->show($dana, $photoId), SocialNotFound::class));
+check('photo file deleted', !is_file($photoFile));
+check('comments cascade', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_comments WHERE uuid = ?', [$c3])['n'] === 0);
+$svc->delete($dana, $photoId);
+check('delete twice is fine', true);
+
+// Soukromí: publikum, komentáře, sdílení a výchozí nastavení
+$eva = $user('eva');
+$main->insert('friendships', ['user_low' => min($eva, $ben), 'user_high' => max($eva, $ben), 'requester_id' => $eva, 'status' => 'accepted']);
+$svcP = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$friendsPost = uuid();
+$onlyMe = uuid();
+$open = uuid();
+$svcP->create($eva, $friendsPost, ['kind' => 'text', 'body' => 'Pro kamarády', 'audience' => 'friends', 'comments' => 'friends'], null);
+$svcP->create($eva, $onlyMe, ['kind' => 'text', 'body' => 'Jen pro mě', 'audience' => 'me'], null);
+$openPost = $svcP->create($eva, $open, ['kind' => 'text', 'body' => 'Pro všechny', 'comments' => 'off'], null);
+check('bad audience refused', throws(fn () => $svcP->create($eva, uuid(), ['kind' => 'text', 'body' => 'x', 'audience' => 'world'], null)));
+check('default audience everyone', $openPost['audience'] === 'everyone' && $openPost['commentPolicy'] === 'off' && $openPost['canComment'] === true);
+check('friend sees friends post', in_array($friendsPost, $ids($svcP->feed($ben, 'all', null)), true) && $svcP->show($ben, $friendsPost)['canComment'] === true);
+check('stranger misses friends post', !in_array($friendsPost, $ids($svcP->feed($dana, 'all', null)), true) && throws(fn () => $svcP->show($dana, $friendsPost), SocialNotFound::class));
+check('only me hidden from friend', !in_array($onlyMe, $ids($svcP->feed($ben, 'all', null)), true) && throws(fn () => $svcP->show($ben, $onlyMe), SocialNotFound::class));
+check('author sees all own', count(array_intersect([$friendsPost, $onlyMe, $open], $ids($svcP->authorFeed($eva, 'me', null)))) === 3);
+check('stranger profile shows only public', $ids($svcP->authorFeed($dana, str_pad('eva', 24, '0'), null)) === [$open]);
+check('comments off refused', throws(fn () => $svcP->comment($dana, $open, uuid(), 'ahoj')));
+check('author comments even when off', $svcP->comment($eva, $open, uuid(), 'já můžu')['body'] === 'já můžu');
+check('friends post cannot be reposted', $svcP->show($ben, $friendsPost)['canRepost'] === false && throws(fn () => $svcP->repost($ben, $friendsPost, true)));
+check('public post can be reposted', $svcP->show($dana, $open)['canRepost'] === true);
+check('privacy only by author', throws(fn () => $svcP->privacy($dana, $open, ['audience' => 'me'])));
+$changed = $svcP->privacy($eva, $onlyMe, ['audience' => 'everyone', 'comments' => 'friends']);
+check('privacy changed', $changed['audience'] === 'everyone' && $changed['commentPolicy'] === 'friends' && $svcP->show($dana, $onlyMe)['canComment'] === false);
+check('settings default', $svcP->settings($eva) === ['audience' => 'everyone', 'comments' => 'everyone', 'reposts' => true, 'privateProfile' => false]);
+$saved = $svcP->saveSettings($eva, ['audience' => 'friends', 'reposts' => false]);
+check('settings saved', $saved['audience'] === 'friends' && $saved['comments'] === 'everyone' && $saved['reposts'] === false);
+check('bad settings refused', throws(fn () => $svcP->saveSettings($eva, ['comments' => 'all'])));
+$defaulted = $svcP->create($eva, uuid(), ['kind' => 'text', 'body' => 'Výchozí'], null);
+check('new post uses default audience', $defaulted['audience'] === 'friends');
+check('reposts disabled by author', (new SocialService(new SocialRepository($social), new SocialPeople($main), $photos))->show($dana, $open)['canRepost'] === false
+    && throws(fn () => $svcP->repost($dana, $open, true)));
+check('private profile flag', $svcP->settings($cyril)['privateProfile'] === true);
+
+// Sledování, profil, odpovědi
+$fol = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$annaId = str_pad('anna', 24, '0');
+check('cannot follow self', throws(fn () => $fol->follow($anna, 'me', true)));
+check('follow unknown refused', throws(fn () => $fol->follow($ben, str_pad('nikdo', 24, '0'), true), SocialNotFound::class));
+check('follow', $fol->follow($ben, $annaId, true) === ['isFollowing' => true, 'followers' => 1] && $fol->follow($ben, $annaId, true)['followers'] === 1);
+$fol->follow($dana, $annaId, true);
+$fol->follow($anna, str_pad('dana', 24, '0'), true);
+$profile = $fol->profile($ben, $annaId);
+check('profile counts', $profile['followers'] === 2 && $profile['following'] === 1 && $profile['posts'] >= 1);
+check('profile relation', $profile['isFollowing'] === true && $fol->profile($ben, $annaId)['mine'] === false && $fol->profile($dana, $annaId)['followsMe'] === true);
+check('profile follow flag', $fol->profile($ben, $annaId)['author']['username'] === 'anna' && $fol->profile($anna, 'me')['mine'] === true);
+$followers = $fol->followList($ben, $annaId, true);
+check('followers list', array_column(array_column($followers['users'], 'author'), 'username') === ['dana', 'ben'] && $followers['users'][1]['mine'] === true);
+check('following list', array_column(array_column($fol->followList($ben, $annaId, false)['users'], 'author'), 'username') === ['dana']);
+check('private profile hides lists', $fol->followList($ben, str_pad('cyril', 24, '0'), true)['private'] === true && $fol->profile($ben, str_pad('cyril', 24, '0'))['private'] === true);
+$fol->follow($ben, $annaId, false);
+check('unfollow', $fol->profile($dana, $annaId)['followers'] === 1);
+// Feed Přátelé ukazuje i sledované
+$followedPost = uuid();
+$fol->create($dana, $followedPost, ['kind' => 'text', 'body' => 'Pro sledující'], null);
+check('followed in friends feed', in_array($followedPost, $ids($fol->feed($anna, 'friends', null)), true) && !in_array($followedPost, $ids($fol->feed($ben, 'friends', null)), true));
+// Odpovědi
+$replyId = uuid();
+$fol->comment($ben, $followedPost, $replyId, 'Super!');
+$replies = $fol->replies($anna, str_pad('ben', 24, '0'), null);
+check('replies list', ($replies['replies'][0]['comment']['id'] ?? '') === $replyId && $replies['replies'][0]['post']['id'] === $followedPost);
+$fol->privacy($dana, $followedPost, ['audience' => 'me']);
+check('reply hidden when post hidden', !in_array($replyId, array_column(array_column($fol->replies($anna, str_pad('ben', 24, '0'), null)['replies'], 'comment'), 'id'), true));
+// Bio
+check('bio saved', $fol->saveBio($anna, "  Hraju   šipky  ")['bio'] === 'Hraju šipky' && $fol->profile($ben, $annaId)['bio'] === 'Hraju šipky');
+check('bio too long', throws(fn () => $fol->saveBio($anna, str_repeat('a', 161))));
+
+$photos->delete(null);
+@rmdir(dirname($photoFile));
+
+fwrite(STDOUT, "Social: {$passed} ok, {$failed} chyb\n");
+exit($failed === 0 ? 0 : 1);
