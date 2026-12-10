@@ -141,6 +141,13 @@ $router->get('/api/v1/moments/{id}/thumbnail', [MomentController::class, 'thumbn
 $router->get('/api/v1/social/feed', [SocialController::class, 'feed']);
 $router->get('/api/v1/social/live', [SocialController::class, 'live']);
 $router->get('/api/v1/social/users/{publicId}/posts', [SocialController::class, 'userPosts']);
+$router->get('/api/v1/social/users/{publicId}/profile', [SocialController::class, 'profile']);
+$router->get('/api/v1/social/users/{publicId}/replies', [SocialController::class, 'replies']);
+$router->get('/api/v1/social/users/{publicId}/followers', [SocialController::class, 'followers']);
+$router->get('/api/v1/social/users/{publicId}/following', [SocialController::class, 'following']);
+$router->post('/api/v1/social/users/{publicId}/follow', [SocialController::class, 'follow']);
+$router->post('/api/v1/social/users/{publicId}/unfollow', [SocialController::class, 'unfollow']);
+$router->post('/api/v1/social/profile', [SocialController::class, 'saveProfile']);
 $router->get('/api/v1/social/posts/{id}', [SocialController::class, 'show']);
 $router->post('/api/v1/social/posts/{id}', [SocialController::class, 'store']);
 $router->post('/api/v1/social/posts/{id}/delete', [SocialController::class, 'destroy']);

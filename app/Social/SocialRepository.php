@@ -124,6 +124,109 @@ final class SocialRepository
     }
 
     /** @return array<string, mixed>|null */
+    // MARK: Sledování a profil
+
+    public function setFollow(int $followerId, int $followeeId, bool $on): void
+    {
+        $on
+            ? $this->db->query('INSERT IGNORE INTO social_follows (follower_id, followee_id) VALUES (?, ?)', [$followerId, $followeeId])
+            : $this->db->query('DELETE FROM social_follows WHERE follower_id = ? AND followee_id = ?', [$followerId, $followeeId]);
+    }
+
+    public function follows(int $followerId, int $followeeId): bool
+    {
+        return $this->db->fetch('SELECT 1 AS x FROM social_follows WHERE follower_id = ? AND followee_id = ?', [$followerId, $followeeId]) !== null;
+    }
+
+    /** @return list<int> koho hráč sleduje */
+    public function followingIds(int $userId): array
+    {
+        return array_map('intval', array_column($this->db->fetchAll('SELECT followee_id FROM social_follows WHERE follower_id = ?', [$userId]), 'followee_id'));
+    }
+
+    /** @return array{followers: int, following: int} */
+    public function followCounts(int $userId): array
+    {
+        $row = $this->db->fetch(
+            'SELECT (SELECT COUNT(*) FROM social_follows WHERE followee_id = :a) AS followers,
+                    (SELECT COUNT(*) FROM social_follows WHERE follower_id = :b) AS following',
+            ['a' => $userId, 'b' => $userId]
+        );
+
+        return ['followers' => (int) ($row['followers'] ?? 0), 'following' => (int) ($row['following'] ?? 0)];
+    }
+
+    /**
+     * Sledující (followers) nebo sledovaní (following), od nejnovějšího.
+     *
+     * @return list<int>
+     */
+    public function followList(int $userId, bool $followers, int $limit = 200): array
+    {
+        $sql = $followers
+            ? 'SELECT follower_id AS id FROM social_follows WHERE followee_id = ? ORDER BY created_at DESC LIMIT ' . $limit
+            : 'SELECT followee_id AS id FROM social_follows WHERE follower_id = ? ORDER BY created_at DESC LIMIT ' . $limit;
+
+        return array_map('intval', array_column($this->db->fetchAll($sql, [$userId]), 'id'));
+    }
+
+    /**
+     * Kolik příspěvků autora divák vidí a kolik lajků autor za ně dostal.
+     *
+     * @param list<int> $friends kamarádi diváka
+     * @return array{posts: int, likes: int}
+     */
+    public function authorTotals(int $authorId, int $viewerId, array $friends): array
+    {
+        $isFriend = in_array($authorId, $friends, true);
+        $audience = $authorId === $viewerId ? '1 = 1' : ($isFriend ? "p.audience IN ('everyone', 'friends')" : "p.audience = 'everyone'");
+        $status = $authorId === $viewerId ? '1 = 1' : "p.status = 'visible'";
+        $row = $this->db->fetch(
+            "SELECT COUNT(*) AS posts, COALESCE(SUM(p.like_count), 0) AS likes FROM social_posts p
+             WHERE p.author_id = ? AND {$status} AND {$audience}",
+            [$authorId]
+        );
+
+        return ['posts' => (int) ($row['posts'] ?? 0), 'likes' => (int) ($row['likes'] ?? 0)];
+    }
+
+    public function bio(int $userId): string
+    {
+        return (string) ($this->db->fetch('SELECT bio FROM social_profiles WHERE user_id = ?', [$userId])['bio'] ?? '');
+    }
+
+    public function saveBio(int $userId, string $bio): void
+    {
+        $this->db->query(
+            'INSERT INTO social_profiles (user_id, bio) VALUES (?, ?) ON DUPLICATE KEY UPDATE bio = VALUES(bio)',
+            [$userId, $bio]
+        );
+    }
+
+    /**
+     * Komentáře hráče (záložka Odpovědi), od nejnovějšího.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function commentsByAuthor(int $authorId, int $viewerId, ?int $before, int $limit): array
+    {
+        $where = ['c.author_id = ?', '(c.status = \'visible\' OR c.author_id = ?)'];
+        $params = [$authorId, $viewerId];
+        if ($before !== null) {
+            $where[] = 'c.id < ?';
+            $params[] = $before;
+        }
+
+        return $this->db->fetchAll(
+            'SELECT c.*, p.uuid AS post_uuid FROM social_comments c
+             JOIN social_posts p ON p.id = c.post_id
+             WHERE ' . implode(' AND ', $where) . '
+             ORDER BY c.id DESC
+             LIMIT ' . max(1, min(50, $limit)),
+            $params
+        );
+    }
+
     public function setPrivacy(int $postId, string $audience, string $comments): void
     {
         $this->db->query('UPDATE social_posts SET audience = ?, comment_policy = ? WHERE id = ?', [$audience, $comments, $postId]);
@@ -187,7 +290,7 @@ final class SocialRepository
      * @param list<string>|null $uuids jen tyhle příspěvky (obnova načtených)
      * @return list<array<string, mixed>>
      */
-    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false, ?int $after = null, ?array $uuids = null, array $friends = []): array
+    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false, ?int $after = null, ?array $uuids = null, array $friends = [], ?int $repostedBy = null): array
     {
         $where = ['(p.status = \'visible\' OR p.author_id = ?)'];
         // První tři ? patří do LEFT JOINů, další do WHERE.
@@ -214,6 +317,11 @@ final class SocialRepository
             if ($withReposts) {
                 array_push($params, ...$onlyAuthors);
             }
+        }
+        if ($repostedBy !== null) {
+            // Záložka Reposty na profilu: co hráč sdílel.
+            $where[] = 'p.id IN (SELECT post_id FROM social_reposts WHERE user_id = ?)';
+            $params[] = $repostedBy;
         }
         if ($exceptAuthors !== []) {
             $where[] = 'p.author_id NOT IN (' . implode(',', array_fill(0, count($exceptAuthors), '?')) . ')';

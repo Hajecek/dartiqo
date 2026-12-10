@@ -33,7 +33,7 @@ final class SocialController extends ApiController
     {
         $user = $this->requireUser($request);
         $scope = $request->input('scope');
-        $scope = in_array($scope, ['all', 'friends', 'author', 'bookmarks'], true) ? $scope : 'all';
+        $scope = in_array($scope, ['all', 'friends', 'author', 'reposts', 'bookmarks'], true) ? $scope : 'all';
         $after = $request->input('after');
         $ids = array_filter(explode(',', $request->input('ids')));
         $this->run(fn () => ['ok' => true] + $this->service()->live(
@@ -49,7 +49,57 @@ final class SocialController extends ApiController
     public function userPosts(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
-        $this->run(fn () => ['ok' => true] + $this->service()->authorFeed((int) $user['id'], (string) ($params['publicId'] ?? ''), $this->cursor($request)));
+        $tab = $request->input('tab') === 'reposts' ? 'reposts' : 'posts';
+        $this->run(fn () => ['ok' => true] + $this->service()->authorFeed((int) $user['id'], (string) ($params['publicId'] ?? ''), $this->cursor($request), $tab));
+    }
+
+    /** GET /social/users/{publicId}/profile: hlavička profilu (počty, sledování, bio). */
+    public function profile(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'profile' => $this->service()->profile((int) $user['id'], (string) ($params['publicId'] ?? ''))]);
+    }
+
+    /** POST /social/users/{publicId}/follow */
+    public function follow(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->follow((int) $user['id'], (string) ($params['publicId'] ?? ''), true));
+    }
+
+    /** POST /social/users/{publicId}/unfollow */
+    public function unfollow(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->follow((int) $user['id'], (string) ($params['publicId'] ?? ''), false));
+    }
+
+    /** GET /social/users/{publicId}/followers */
+    public function followers(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->followList((int) $user['id'], (string) ($params['publicId'] ?? ''), true));
+    }
+
+    /** GET /social/users/{publicId}/following */
+    public function following(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->followList((int) $user['id'], (string) ($params['publicId'] ?? ''), false));
+    }
+
+    /** GET /social/users/{publicId}/replies?before= : komentáře hráče s příspěvky. */
+    public function replies(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->replies((int) $user['id'], (string) ($params['publicId'] ?? ''), $this->cursor($request)));
+    }
+
+    /** POST /social/profile  {"bio": "…"} */
+    public function saveProfile(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->saveBio((int) $user['id'], $request->all()['bio'] ?? ''));
     }
 
     /** GET /social/posts/{id} */

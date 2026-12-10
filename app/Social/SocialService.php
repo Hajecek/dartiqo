@@ -33,7 +33,7 @@ final class SocialService
      */
     public function feed(int $viewerId, string $scope, ?int $before): array
     {
-        $only = $scope === 'friends' ? [...$this->people->friendIds($viewerId), $viewerId] : null;
+        $only = $scope === 'friends' ? $this->circle($viewerId) : null;
 
         return $this->page($viewerId, $this->repo->feed($viewerId, $only, $this->people->hiddenAuthors($viewerId), $before, self::PAGE, friends: $this->people->friendIds($viewerId)));
     }
@@ -45,7 +45,7 @@ final class SocialService
      * Živá aktualizace feedu: čerstvý stav načtených příspěvků a nové příspěvky od kurzoru.
      * Příspěvek, který v `posts` chybí, už divák vidět nemá (smazaný, skrytý, soukromý autor).
      *
-     * @param 'all'|'friends'|'author'|'bookmarks' $scope
+     * @param 'all'|'friends'|'author'|'reposts'|'bookmarks' $scope
      * @param list<string> $uuids
      * @return array{posts: list<array<string, mixed>>, fresh: list<array<string, mixed>>}
      */
@@ -56,16 +56,20 @@ final class SocialService
         if ($after !== null && $scope !== 'bookmarks') {
             $only = null;
             $withReposts = false;
+            $repostedBy = null;
             if ($scope === 'friends') {
-                $only = [...$this->people->friendIds($viewerId), $viewerId];
-            } elseif ($scope === 'author') {
+                $only = $this->circle($viewerId);
+            } elseif ($scope === 'author' || $scope === 'reposts') {
                 $author = $authorPublicId === 'me' ? $this->people->userById($viewerId) : $this->people->userByPublicId((string) $authorPublicId);
                 $authorId = (int) ($author['id'] ?? 0);
                 $visible = $author !== null && $author['status'] === 'active' && $this->people->canSee($viewerId, $authorId);
-                $only = $visible ? [$authorId] : [];
-                $withReposts = true;
+                if ($scope === 'reposts') {
+                    $repostedBy = $visible ? $authorId : -1;
+                } else {
+                    $only = $visible ? [$authorId] : [];
+                }
             }
-            $fresh = $this->page($viewerId, $this->repo->feed($viewerId, $only, $hidden, null, self::PAGE, $withReposts, after: $after, friends: $this->people->friendIds($viewerId)))['posts'];
+            $fresh = $this->page($viewerId, $this->repo->feed($viewerId, $only, $hidden, null, self::PAGE, $withReposts, after: $after, friends: $this->people->friendIds($viewerId), repostedBy: $repostedBy))['posts'];
         }
         $uuids = array_slice(array_values(array_unique(array_filter(
             array_map(static fn (mixed $u): string => strtolower(trim((string) $u)), $uuids),
@@ -110,7 +114,7 @@ final class SocialService
     }
 
     /** @return array{posts: list<array<string, mixed>>, nextCursor: ?int, author: array<string, mixed>} */
-    public function authorFeed(int $viewerId, string $publicId, ?int $before): array
+    public function authorFeed(int $viewerId, string $publicId, ?int $before, string $tab = 'posts'): array
     {
         // „me“ = můj profil, i když aplikace svoje publicId ještě nezná.
         $author = $publicId === 'me' ? $this->people->userById($viewerId) : $this->people->userByPublicId($publicId);
@@ -118,10 +122,14 @@ final class SocialService
             throw new SocialNotFound('Hráč neexistuje.');
         }
         $authorId = (int) $author['id'];
-        $rows = $this->people->canSee($viewerId, $authorId)
-            // Sdílené příspěvky autorů, které divák vidět nesmí (soukromý profil), se nezobrazí.
-            ? $this->repo->feed($viewerId, [$authorId], $this->people->hiddenAuthors($viewerId), $before, self::PAGE, withReposts: true, friends: $this->people->friendIds($viewerId))
-            : [];
+        $hidden = $this->people->hiddenAuthors($viewerId);
+        $friends = $this->people->friendIds($viewerId);
+        $rows = match (true) {
+            !$this->people->canSee($viewerId, $authorId) => [],
+            // Reposty: příspěvky, které hráč sdílel. Autory, které divák vidět nesmí, vynechá.
+            $tab === 'reposts' => $this->repo->feed($viewerId, null, $hidden, $before, self::PAGE, friends: $friends, repostedBy: $authorId),
+            default => $this->repo->feed($viewerId, [$authorId], $hidden, $before, self::PAGE, friends: $friends),
+        };
 
         return $this->page($viewerId, $rows) + [
             'author' => $this->people->users([$authorId])[$authorId] ?? [],
@@ -457,6 +465,144 @@ final class SocialService
         }
 
         return array_values($out);
+    }
+
+    /** Kamarádi, sledovaní a já: feed „Přátelé“. @return list<int> */
+    private function circle(int $viewerId): array
+    {
+        return array_values(array_unique([...$this->people->friendIds($viewerId), ...$this->repo->followingIds($viewerId), $viewerId]));
+    }
+
+    /** @return array<string, mixed> hráč podle publicId, „me“ = já */
+    private function activeUser(int $viewerId, string $publicId): array
+    {
+        $user = $publicId === 'me' ? $this->people->userById($viewerId) : $this->people->userByPublicId($publicId);
+        if ($user === null || $user['status'] !== 'active') {
+            throw new SocialNotFound('Hráč neexistuje.');
+        }
+
+        return $user;
+    }
+
+    /**
+     * Hlavička profilu: hráč, bio, počty a vztah ke mně.
+     *
+     * @return array<string, mixed>
+     */
+    public function profile(int $viewerId, string $publicId): array
+    {
+        $user = $this->activeUser($viewerId, $publicId);
+        $userId = (int) $user['id'];
+        $mine = $userId === $viewerId;
+        $friends = $this->people->friendIds($viewerId);
+        $canSee = $this->people->canSee($viewerId, $userId);
+        $totals = $canSee ? $this->repo->authorTotals($userId, $viewerId, $friends) : ['posts' => 0, 'likes' => 0];
+
+        return [
+            'author' => $this->people->users([$userId])[$userId] ?? self::missingAuthor(),
+            'bio' => $this->repo->bio($userId),
+            'mine' => $mine,
+            'private' => !$canSee,
+            'privateProfile' => ($user['visibility'] ?? 'public') === 'private',
+            'friend' => !$mine && in_array($userId, $friends, true),
+            'isFollowing' => !$mine && $this->repo->follows($viewerId, $userId),
+            'followsMe' => !$mine && $this->repo->follows($userId, $viewerId),
+            'posts' => $totals['posts'],
+            'likes' => $totals['likes'],
+        ] + $this->repo->followCounts($userId);
+    }
+
+    /** @return array{isFollowing: bool, followers: int} */
+    public function follow(int $viewerId, string $publicId, bool $on): array
+    {
+        $user = $this->activeUser($viewerId, $publicId);
+        $userId = (int) $user['id'];
+        if ($userId === $viewerId) {
+            throw new InvalidArgumentException('Sám sebe sledovat nejde.');
+        }
+        $this->repo->setFollow($viewerId, $userId, $on);
+
+        return ['isFollowing' => $on, 'followers' => $this->repo->followCounts($userId)['followers']];
+    }
+
+    /**
+     * Kdo hráče sleduje, nebo koho sleduje. U soukromého profilu jen pro kamarády.
+     *
+     * @return array{users: list<array<string, mixed>>, private: bool}
+     */
+    public function followList(int $viewerId, string $publicId, bool $followers): array
+    {
+        $user = $this->activeUser($viewerId, $publicId);
+        $userId = (int) $user['id'];
+        if (!$this->people->canSee($viewerId, $userId)) {
+            return ['users' => [], 'private' => true];
+        }
+        $hidden = array_flip($this->people->hiddenAuthors($viewerId));
+        $ids = array_values(array_filter($this->repo->followList($userId, $followers), static fn (int $id): bool => !isset($hidden[$id])));
+        $people = $this->people->users($ids);
+        $mineFollowing = array_flip($this->repo->followingIds($viewerId));
+        $users = [];
+        foreach ($ids as $id) {
+            if (isset($people[$id])) {
+                $users[] = ['author' => $people[$id], 'mine' => $id === $viewerId, 'following' => isset($mineFollowing[$id])];
+            }
+        }
+
+        return ['users' => $users, 'private' => false];
+    }
+
+    /**
+     * Záložka Odpovědi: komentáře hráče i s příspěvkem, ke kterému patří.
+     * Komentáře u příspěvků, které divák nevidí, vynechá.
+     *
+     * @return array{replies: list<array<string, mixed>>, nextCursor: ?int, private: bool}
+     */
+    public function replies(int $viewerId, string $publicId, ?int $before): array
+    {
+        $user = $this->activeUser($viewerId, $publicId);
+        $userId = (int) $user['id'];
+        if (!$this->people->canSee($viewerId, $userId)) {
+            return ['replies' => [], 'nextCursor' => null, 'private' => true];
+        }
+        $rows = $this->repo->commentsByAuthor($userId, $viewerId, $before, self::PAGE);
+        $uuids = array_values(array_unique(array_map(static fn (array $r): string => (string) $r['post_uuid'], $rows)));
+        $postRows = $uuids === [] ? [] : $this->repo->feed($viewerId, null, $this->people->hiddenAuthors($viewerId), null, self::LIVE_MAX, uuids: $uuids, friends: $this->people->friendIds($viewerId));
+        $byUuid = [];
+        foreach ($postRows as $row) {
+            $byUuid[(string) $row['uuid']] = $row;
+        }
+        $presented = [];
+        foreach ($this->page($viewerId, array_values($byUuid))['posts'] as $post) {
+            $presented[$post['id']] = $post;
+        }
+        $authors = $this->people->users([$userId]);
+        $replies = [];
+        foreach ($rows as $r) {
+            $uuid = (string) $r['post_uuid'];
+            if (isset($presented[$uuid])) {
+                $replies[] = [
+                    'cursor' => (int) $r['id'],
+                    'comment' => $this->presentComment($viewerId, $byUuid[$uuid], $r, $authors),
+                    'post' => $presented[$uuid],
+                ];
+            }
+        }
+        $last = end($rows);
+
+        return [
+            'replies' => $replies,
+            'nextCursor' => count($rows) >= self::PAGE && $last !== false ? (int) $last['id'] : null,
+            'private' => false,
+        ];
+    }
+
+    /** @return array{bio: string} */
+    public function saveBio(int $viewerId, mixed $bio): array
+    {
+        $text = SocialPayload::bio($bio);
+        $this->repo->saveBio($viewerId, $text);
+
+        return ['bio' => $text];
     }
 
     /** @param array<string, mixed> $post */

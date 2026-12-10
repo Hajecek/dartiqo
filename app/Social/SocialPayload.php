@@ -91,6 +91,18 @@ final class SocialPayload
         ];
     }
 
+    public const MAX_BIO = 160;
+
+    public static function bio(mixed $value): string
+    {
+        $text = trim(preg_replace('/\s+/u', ' ', is_string($value) ? $value : '') ?? '');
+        if (mb_strlen($text) > self::MAX_BIO) {
+            throw new InvalidArgumentException('Bio může mít nejvýš ' . self::MAX_BIO . ' znaků.');
+        }
+
+        return $text;
+    }
+
     public static function audience(mixed $value): string
     {
         $value = is_string($value) ? $value : '';

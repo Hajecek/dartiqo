@@ -179,8 +179,8 @@ check('stranger cannot open private post', throws(fn () => $svc->show($ben, $cyr
 check('me alias is own profile', array_column($svc->authorFeed($cyril, 'me', null)['posts'], 'id') === array_column($svc->authorFeed($cyril, str_pad('cyril', 24, '0'), null)['posts'], 'id'));
 check('private author feed hidden', $svc->authorFeed($ben, str_pad('cyril', 24, '0'), null)['private'] === true);
 $svc->repost($anna, $cyrilPostId, true);
-check('friend sees repost of private author', in_array($cyrilPostId, array_column($svc->authorFeed($anna, str_pad('anna', 24, '0'), null)['posts'], 'id'), true));
-check('stranger does not see repost of private author', !in_array($cyrilPostId, array_column($svc->authorFeed($ben, str_pad('anna', 24, '0'), null)['posts'], 'id'), true));
+check('friend sees repost of private author', in_array($cyrilPostId, array_column($svc->authorFeed($anna, str_pad('anna', 24, '0'), null, 'reposts')['posts'], 'id'), true));
+check('stranger does not see repost of private author', !in_array($cyrilPostId, array_column($svc->authorFeed($ben, str_pad('anna', 24, '0'), null, 'reposts')['posts'], 'id'), true));
 $svc->repost($anna, $cyrilPostId, false);
 check('author feed', $ids($svc->authorFeed($ben, str_pad('anna', 24, '0'), null)) === [$momentPostId, $textId]);
 $friendsFeed = $ids($svc->feed($anna, 'friends', null));
@@ -245,8 +245,9 @@ check('reactions carry emoji', in_array('🔥', array_column($svc->reactions($an
 check('repost', $svc->repost($ben, $emo, true) === ['reposts' => 1, 'reposted' => true] && $svc->repost($ben, $emo, true)['reposts'] === 1);
 check('repost flag', $svc->show($ben, $emo)['reposted'] === true && $svc->show($dana, $emo)['reposted'] === false);
 check('own repost refused', throws(fn () => $svc->repost($anna, $emo, true)));
-check('repost on profile', in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null)['posts'], 'id'), true));
-check('unrepost', $svc->repost($ben, $emo, false)['reposts'] === 0 && !in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null)['posts'], 'id'), true));
+check('repost on profile', in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null, 'reposts')['posts'], 'id'), true)
+    && !in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null)['posts'], 'id'), true));
+check('unrepost', $svc->repost($ben, $emo, false)['reposts'] === 0 && !in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null, 'reposts')['posts'], 'id'), true));
 $svc->bookmark($dana, $emo, true);
 check('bookmark list', array_column($svc->bookmarks($dana, null)['posts'], 'id') === [$emo] && $svc->bookmarks($ben, null)['posts'] === []);
 check('bookmark flag', $svc->show($dana, $emo)['bookmarked'] === true);
@@ -395,6 +396,39 @@ check('new post uses default audience', $defaulted['audience'] === 'friends');
 check('reposts disabled by author', (new SocialService(new SocialRepository($social), new SocialPeople($main), $photos))->show($dana, $open)['canRepost'] === false
     && throws(fn () => $svcP->repost($dana, $open, true)));
 check('private profile flag', $svcP->settings($cyril)['privateProfile'] === true);
+
+// Sledování, profil, odpovědi
+$fol = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$annaId = str_pad('anna', 24, '0');
+check('cannot follow self', throws(fn () => $fol->follow($anna, 'me', true)));
+check('follow unknown refused', throws(fn () => $fol->follow($ben, str_pad('nikdo', 24, '0'), true), SocialNotFound::class));
+check('follow', $fol->follow($ben, $annaId, true) === ['isFollowing' => true, 'followers' => 1] && $fol->follow($ben, $annaId, true)['followers'] === 1);
+$fol->follow($dana, $annaId, true);
+$fol->follow($anna, str_pad('dana', 24, '0'), true);
+$profile = $fol->profile($ben, $annaId);
+check('profile counts', $profile['followers'] === 2 && $profile['following'] === 1 && $profile['posts'] >= 1);
+check('profile relation', $profile['isFollowing'] === true && $fol->profile($ben, $annaId)['mine'] === false && $fol->profile($dana, $annaId)['followsMe'] === true);
+check('profile follow flag', $fol->profile($ben, $annaId)['author']['username'] === 'anna' && $fol->profile($anna, 'me')['mine'] === true);
+$followers = $fol->followList($ben, $annaId, true);
+check('followers list', array_column(array_column($followers['users'], 'author'), 'username') === ['dana', 'ben'] && $followers['users'][1]['mine'] === true);
+check('following list', array_column(array_column($fol->followList($ben, $annaId, false)['users'], 'author'), 'username') === ['dana']);
+check('private profile hides lists', $fol->followList($ben, str_pad('cyril', 24, '0'), true)['private'] === true && $fol->profile($ben, str_pad('cyril', 24, '0'))['private'] === true);
+$fol->follow($ben, $annaId, false);
+check('unfollow', $fol->profile($dana, $annaId)['followers'] === 1);
+// Feed Přátelé ukazuje i sledované
+$followedPost = uuid();
+$fol->create($dana, $followedPost, ['kind' => 'text', 'body' => 'Pro sledující'], null);
+check('followed in friends feed', in_array($followedPost, $ids($fol->feed($anna, 'friends', null)), true) && !in_array($followedPost, $ids($fol->feed($ben, 'friends', null)), true));
+// Odpovědi
+$replyId = uuid();
+$fol->comment($ben, $followedPost, $replyId, 'Super!');
+$replies = $fol->replies($anna, str_pad('ben', 24, '0'), null);
+check('replies list', ($replies['replies'][0]['comment']['id'] ?? '') === $replyId && $replies['replies'][0]['post']['id'] === $followedPost);
+$fol->privacy($dana, $followedPost, ['audience' => 'me']);
+check('reply hidden when post hidden', !in_array($replyId, array_column(array_column($fol->replies($anna, str_pad('ben', 24, '0'), null)['replies'], 'comment'), 'id'), true));
+// Bio
+check('bio saved', $fol->saveBio($anna, "  Hraju   šipky  ")['bio'] === 'Hraju šipky' && $fol->profile($ben, $annaId)['bio'] === 'Hraju šipky');
+check('bio too long', throws(fn () => $fol->saveBio($anna, str_repeat('a', 161))));
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));
