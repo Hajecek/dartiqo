@@ -10,6 +10,8 @@ use InvalidArgumentException;
 final class SocialPayload
 {
     public const KINDS = ['text', 'moment', 'photo', 'match', 'poll'];
+    /// Nejvíc legů v průběhu sdíleného zápasu.
+    public const MATCH_LEGS = 60;
     /** Jak dlouho jde v anketě hlasovat (hodiny). */
     public const POLL_HOURS = [1, 6, 24, 72, 168];
     public const POLL_MIN_OPTIONS = 2;
@@ -168,12 +170,42 @@ final class SocialPayload
             if ($name === '') {
                 throw new InvalidArgumentException('Hráč zápasu nemá jméno.');
             }
-            $clean[] = [
+            $clean[] = array_filter([
                 'name' => $name,
                 'score' => self::int($player['score'] ?? 0, 0, 999),
                 'average' => self::number($player['average'] ?? null, 0, 180),
                 'winner' => (bool) ($player['winner'] ?? false),
-            ];
+                // Statistiky hráče jsou volitelné (starší aplikace je neposílá).
+                'first9' => self::number($player['first9'] ?? null, 0, 180),
+                'checkoutHits' => self::optionalInt($player['checkoutHits'] ?? null, 0, 9999),
+                'checkoutDarts' => self::optionalInt($player['checkoutDarts'] ?? null, 0, 9999),
+                'best' => self::optionalInt($player['best'] ?? null, 0, 180),
+                'highestCheckout' => self::optionalInt($player['highestCheckout'] ?? null, 0, 170),
+                'oneEighties' => self::optionalInt($player['oneEighties'] ?? null, 0, 999),
+                'ton40' => self::optionalInt($player['ton40'] ?? null, 0, 999),
+                'ton' => self::optionalInt($player['ton'] ?? null, 0, 999),
+                'darts' => self::optionalInt($player['darts'] ?? null, 0, 99999),
+                'bestLeg' => self::optionalInt($player['bestLeg'] ?? null, 0, 9999),
+            ], static fn ($value) => $value !== null);
+        }
+        $legs = null;
+        if (is_array($raw['legs'] ?? null)) {
+            $legs = [];
+            foreach (array_slice(array_values($raw['legs']), 0, self::MATCH_LEGS) as $leg) {
+                if (!is_array($leg)) {
+                    continue;
+                }
+                $winner = self::optionalInt($leg['winner'] ?? null, 0, count($clean) - 1);
+                $averages = [];
+                foreach (array_slice(array_values(is_array($leg['averages'] ?? null) ? $leg['averages'] : []), 0, count($clean)) as $average) {
+                    $averages[] = self::number($average, 0, 180);
+                }
+                $legs[] = [
+                    'winner' => $winner,
+                    'darts' => self::optionalInt($leg['darts'] ?? null, 0, 9999),
+                    'averages' => $averages,
+                ];
+            }
         }
         $playedAt = (string) ($raw['playedAt'] ?? '');
         $time = strtotime($playedAt);
@@ -187,6 +219,9 @@ final class SocialPayload
             'players' => $clean,
             'highestCheckout' => self::int($raw['highestCheckout'] ?? 0, 0, 170) ?: null,
             'oneEighties' => self::int($raw['oneEighties'] ?? 0, 0, 999),
+            'detail' => self::text($raw['detail'] ?? '', 40, 'Pravidla') ?: null,
+            'duration' => self::optionalInt($raw['duration'] ?? null, 0, 86400),
+            'legs' => $legs,
         ];
     }
 
@@ -209,6 +244,11 @@ final class SocialPayload
     private static function int(mixed $value, int $min, int $max): int
     {
         return is_numeric($value) ? max($min, min($max, (int) $value)) : $min;
+    }
+
+    private static function optionalInt(mixed $value, int $min, int $max): ?int
+    {
+        return is_numeric($value) ? max($min, min($max, (int) $value)) : null;
     }
 
     private static function number(mixed $value, float $min, float $max): ?float

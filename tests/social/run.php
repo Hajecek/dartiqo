@@ -123,6 +123,18 @@ $matchPost = $svc->create($ben, uuid(), ['kind' => 'match', 'body' => 'Výhra', 
     'highestCheckout' => 121, 'oneEighties' => 2,
 ]], null);
 check('match stored', $matchPost['match']['players'][0]['average'] === 61.24 && (float) $matchPost['match']['players'][1]['average'] === 180.0);
+$statsPost = $svc->create($ben, uuid(), ['kind' => 'match', 'match' => [
+    'title' => 'Ben vs Ada', 'mode' => '501', 'scoreLabel' => 'Legy 2 : 1', 'detail' => 'Double out', 'duration' => 1800,
+    'players' => [
+        ['name' => 'Ben', 'score' => 2, 'winner' => true, 'first9' => 75.5, 'checkoutHits' => 2, 'checkoutDarts' => 7, 'best' => 999, 'bestLeg' => 18, 'ton40' => 3, 'hack' => 'x'],
+        ['name' => 'Ada', 'score' => 1, 'winner' => false],
+    ],
+    'legs' => [['winner' => 0, 'darts' => 18, 'averages' => [83.5, 60, 99]], ['winner' => 7, 'darts' => 'x', 'averages' => 'no'], 'bad'],
+]], null);
+$stats = $statsPost['match'];
+check('match stats stored', $stats['players'][0]['first9'] === 75.5 && $stats['players'][0]['checkoutDarts'] === 7 && $stats['players'][0]['best'] === 180 && !isset($stats['players'][0]['hack']) && !isset($stats['players'][1]['first9']));
+check('match legs cleaned', count($stats['legs']) === 2 && $stats['legs'][0]['averages'] == [83.5, 60] && $stats['legs'][1]['winner'] === 1 && $stats['legs'][1]['darts'] === null && $stats['legs'][1]['averages'] === []);
+check('match detail and duration', $stats['detail'] === 'Double out' && $stats['duration'] === 1800 && $matchPost['match']['legs'] === null);
 check('match without players refused', throws(fn () => $svc->create($ben, uuid(), ['kind' => 'match', 'match' => ['title' => 'x', 'players' => []]], null)));
 
 // Moment
