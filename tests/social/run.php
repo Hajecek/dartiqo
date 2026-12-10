@@ -289,6 +289,24 @@ $svc->delete($anna, $multi);
 $svc->delete($anna, $single);
 check('poll rows cascade', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_poll_votes')['n'] === 0 && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_poll_options o JOIN social_posts p ON p.id = o.post_id WHERE p.author_id = ?', [$anna])['n'] === 0);
 
+// Živá aktualizace
+$l1 = $svc->create($ben, uuid(), ['kind' => 'text', 'body' => 'live 1'], null);
+$l2 = $svc->create($ben, uuid(), ['kind' => 'text', 'body' => 'live 2'], null);
+$privateLive = $svc->create($cyril, uuid(), ['kind' => 'text', 'body' => 'live private'], null);
+$live = $svc->live($dana, 'all', null, $l1['cursor'], [$l1['id'], $privateLive['id'], 'garbage']);
+check('live fresh after cursor', array_column($live['fresh'], 'id') === [$l2['id']]);
+check('live refresh only visible', array_column($live['posts'], 'id') === [$l1['id']]);
+$svc->like($dana, $l1['id'], true);
+check('live refresh carries counts', $svc->live($ben, 'all', null, null, [$l1['id']])['posts'][0]['likes'] === 1);
+check('live author scope', array_column($svc->live($dana, 'author', str_pad('ben', 24, '0'), $l1['cursor'], [])['fresh'], 'id') === [$l2['id']]);
+check('live private author scope empty', $svc->live($ben, 'author', str_pad('cyril', 24, '0'), 0, [])['fresh'] === []);
+check('live friends scope', !in_array($l2['id'], array_column($svc->live($anna, 'friends', null, 0, [])['fresh'], 'id'), true));
+check('live bookmarks no fresh', $svc->live($dana, 'bookmarks', null, 0, [])['fresh'] === []);
+$svc->delete($ben, $l2['id']);
+check('live deleted post missing', $svc->live($dana, 'all', null, null, [$l2['id']])['posts'] === []);
+$svc->delete($ben, $l1['id']);
+$svc->delete($cyril, $privateLive['id']);
+
 // Komentáře
 check('empty comment refused', throws(fn () => $svc->comment($ben, $textId, uuid(), ' ')));
 $c1 = uuid();

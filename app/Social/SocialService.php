@@ -38,6 +38,44 @@ final class SocialService
         return $this->page($viewerId, $this->repo->feed($viewerId, $only, $this->people->hiddenAuthors($viewerId), $before, self::PAGE));
     }
 
+    /** Kolik načtených příspěvků jde obnovit jedním dotazem. */
+    public const LIVE_MAX = 50;
+
+    /**
+     * Živá aktualizace feedu: čerstvý stav načtených příspěvků a nové příspěvky od kurzoru.
+     * Příspěvek, který v `posts` chybí, už divák vidět nemá (smazaný, skrytý, soukromý autor).
+     *
+     * @param 'all'|'friends'|'author'|'bookmarks' $scope
+     * @param list<string> $uuids
+     * @return array{posts: list<array<string, mixed>>, fresh: list<array<string, mixed>>}
+     */
+    public function live(int $viewerId, string $scope, ?string $authorPublicId, ?int $after, array $uuids): array
+    {
+        $hidden = $this->people->hiddenAuthors($viewerId);
+        $fresh = [];
+        if ($after !== null && $scope !== 'bookmarks') {
+            $only = null;
+            $withReposts = false;
+            if ($scope === 'friends') {
+                $only = [...$this->people->friendIds($viewerId), $viewerId];
+            } elseif ($scope === 'author') {
+                $author = $authorPublicId === 'me' ? $this->people->userById($viewerId) : $this->people->userByPublicId((string) $authorPublicId);
+                $authorId = (int) ($author['id'] ?? 0);
+                $visible = $author !== null && $author['status'] === 'active' && $this->people->canSee($viewerId, $authorId);
+                $only = $visible ? [$authorId] : [];
+                $withReposts = true;
+            }
+            $fresh = $this->page($viewerId, $this->repo->feed($viewerId, $only, $hidden, null, self::PAGE, $withReposts, after: $after))['posts'];
+        }
+        $uuids = array_slice(array_values(array_unique(array_filter(
+            array_map(static fn (mixed $u): string => strtolower(trim((string) $u)), $uuids),
+            static fn (string $u): bool => SocialPayload::isUuid($u)
+        ))), 0, self::LIVE_MAX);
+        $rows = $uuids === [] ? [] : $this->repo->feed($viewerId, null, $hidden, null, self::LIVE_MAX, uuids: $uuids);
+
+        return ['posts' => $this->page($viewerId, $rows)['posts'], 'fresh' => $fresh];
+    }
+
     /**
      * Moje uložené příspěvky (záložky), od nejnovějšího příspěvku.
      *

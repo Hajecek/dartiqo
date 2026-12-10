@@ -139,6 +139,7 @@ $router->get('/api/v1/moments/{id}/thumbnail', [MomentController::class, 'thumbn
 
 // Dartiqo Social (vlastní DB dartiqo_social)
 $router->get('/api/v1/social/feed', [SocialController::class, 'feed']);
+$router->get('/api/v1/social/live', [SocialController::class, 'live']);
 $router->get('/api/v1/social/users/{publicId}/posts', [SocialController::class, 'userPosts']);
 $router->get('/api/v1/social/posts/{id}', [SocialController::class, 'show']);
 $router->post('/api/v1/social/posts/{id}', [SocialController::class, 'store']);

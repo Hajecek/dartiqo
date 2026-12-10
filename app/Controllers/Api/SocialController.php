@@ -25,6 +25,26 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true] + $this->service()->feed((int) $user['id'], $scope, $this->cursor($request)));
     }
 
+    /**
+     * GET /social/live?scope=all|friends|author|bookmarks&author=<publicId>&after=<cursor>&ids=<uuid,uuid>
+     * Aplikace se ptá každých pár sekund, dokud je feed na obrazovce.
+     */
+    public function live(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $scope = $request->input('scope');
+        $scope = in_array($scope, ['all', 'friends', 'author', 'bookmarks'], true) ? $scope : 'all';
+        $after = $request->input('after');
+        $ids = array_filter(explode(',', $request->input('ids')));
+        $this->run(fn () => ['ok' => true] + $this->service()->live(
+            (int) $user['id'],
+            $scope,
+            $request->input('author') ?: null,
+            ctype_digit($after) ? (int) $after : null,
+            $ids
+        ));
+    }
+
     /** GET /social/users/{publicId}/posts */
     public function userPosts(Request $request, array $params = []): void
     {

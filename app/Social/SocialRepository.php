@@ -142,9 +142,11 @@ final class SocialRepository
      *
      * @param list<int>|null $onlyAuthors jen tihle autoři (null = všichni)
      * @param list<int> $exceptAuthors tyhle autory vynechat
+     * @param ?int $after jen novější než tenhle kurzor (živá aktualizace)
+     * @param list<string>|null $uuids jen tyhle příspěvky (obnova načtených)
      * @return list<array<string, mixed>>
      */
-    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false): array
+    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false, ?int $after = null, ?array $uuids = null): array
     {
         $where = ['(p.status = \'visible\' OR p.author_id = ?)'];
         // První tři ? patří do LEFT JOINů, další do WHERE.
@@ -173,6 +175,17 @@ final class SocialRepository
         if ($before !== null) {
             $where[] = 'p.id < ?';
             $params[] = $before;
+        }
+        if ($after !== null) {
+            $where[] = 'p.id > ?';
+            $params[] = $after;
+        }
+        if ($uuids !== null) {
+            if ($uuids === []) {
+                return [];
+            }
+            $where[] = 'p.uuid IN (' . implode(',', array_fill(0, count($uuids), '?')) . ')';
+            array_push($params, ...$uuids);
         }
 
         return $this->db->fetchAll(
