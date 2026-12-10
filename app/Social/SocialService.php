@@ -71,7 +71,8 @@ final class SocialService
     /** @return array{posts: list<array<string, mixed>>, nextCursor: ?int, author: array<string, mixed>} */
     public function authorFeed(int $viewerId, string $publicId, ?int $before): array
     {
-        $author = $this->people->userByPublicId($publicId);
+        // „me“ = můj profil, i když aplikace svoje publicId ještě nezná.
+        $author = $publicId === 'me' ? $this->people->userById($viewerId) : $this->people->userByPublicId($publicId);
         if ($author === null || $author['status'] !== 'active') {
             throw new SocialNotFound('Hráč neexistuje.');
         }

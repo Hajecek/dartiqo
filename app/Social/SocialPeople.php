@@ -68,6 +68,16 @@ final class SocialPeople
     }
 
     /** @return array<string, mixed>|null */
+    public function userById(int $id): ?array
+    {
+        return $this->main->fetch(
+            'SELECT id, public_id, username, first_name, last_name, avatar_path, profile_revision, visibility, status
+             FROM users WHERE id = :id',
+            ['id' => $id]
+        );
+    }
+
+    /** @return array<string, mixed>|null */
     public function userByPublicId(string $publicId): ?array
     {
         return $this->main->fetch(

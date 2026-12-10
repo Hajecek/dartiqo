@@ -164,6 +164,7 @@ $ids = static fn (array $feed): array => array_column($feed['posts'], 'id');
 check('friend sees private author', in_array($cyrilPostId, $ids($svc->feed($anna, 'all', null)), true));
 check('stranger does not see private author', !in_array($cyrilPostId, $ids($svc->feed($ben, 'all', null)), true));
 check('stranger cannot open private post', throws(fn () => $svc->show($ben, $cyrilPostId), SocialNotFound::class));
+check('me alias is own profile', array_column($svc->authorFeed($cyril, 'me', null)['posts'], 'id') === array_column($svc->authorFeed($cyril, str_pad('cyril', 24, '0'), null)['posts'], 'id'));
 check('private author feed hidden', $svc->authorFeed($ben, str_pad('cyril', 24, '0'), null)['private'] === true);
 $svc->repost($anna, $cyrilPostId, true);
 check('friend sees repost of private author', in_array($cyrilPostId, array_column($svc->authorFeed($anna, str_pad('anna', 24, '0'), null)['posts'], 'id'), true));
