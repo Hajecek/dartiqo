@@ -165,6 +165,10 @@ check('friend sees private author', in_array($cyrilPostId, $ids($svc->feed($anna
 check('stranger does not see private author', !in_array($cyrilPostId, $ids($svc->feed($ben, 'all', null)), true));
 check('stranger cannot open private post', throws(fn () => $svc->show($ben, $cyrilPostId), SocialNotFound::class));
 check('private author feed hidden', $svc->authorFeed($ben, str_pad('cyril', 24, '0'), null)['private'] === true);
+$svc->repost($anna, $cyrilPostId, true);
+check('friend sees repost of private author', in_array($cyrilPostId, array_column($svc->authorFeed($anna, str_pad('anna', 24, '0'), null)['posts'], 'id'), true));
+check('stranger does not see repost of private author', !in_array($cyrilPostId, array_column($svc->authorFeed($ben, str_pad('anna', 24, '0'), null)['posts'], 'id'), true));
+$svc->repost($anna, $cyrilPostId, false);
 check('author feed', $ids($svc->authorFeed($ben, str_pad('anna', 24, '0'), null)) === [$momentPostId, $textId]);
 $friendsFeed = $ids($svc->feed($anna, 'friends', null));
 check('friends scope', in_array($cyrilPostId, $friendsFeed, true) && in_array($textId, $friendsFeed, true) && !in_array($photoId, $friendsFeed, true));

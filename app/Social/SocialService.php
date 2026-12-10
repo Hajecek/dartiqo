@@ -77,7 +77,8 @@ final class SocialService
         }
         $authorId = (int) $author['id'];
         $rows = $this->people->canSee($viewerId, $authorId)
-            ? $this->repo->feed($viewerId, [$authorId], [], $before, self::PAGE, withReposts: true)
+            // Sdílené příspěvky autorů, které divák vidět nesmí (soukromý profil), se nezobrazí.
+            ? $this->repo->feed($viewerId, [$authorId], $this->people->hiddenAuthors($viewerId), $before, self::PAGE, withReposts: true)
             : [];
 
         return $this->page($viewerId, $rows) + [
