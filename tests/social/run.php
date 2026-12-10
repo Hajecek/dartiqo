@@ -180,11 +180,39 @@ check('page size', count($page1['posts']) === SocialService::PAGE && $page1['nex
 check('pages do not overlap', array_intersect($ids($page1), $ids($page2)) === [] && count($page2['posts']) > 0);
 
 // Lajky
-check('like', $svc->like($ben, $textId, true) === ['likes' => 1, 'liked' => true]);
+check('like', $svc->like($ben, $textId, true) === ['likes' => 1, 'liked' => true, 'reacted' => false]);
 check('like twice counts once', $svc->like($ben, $textId, true)['likes'] === 1);
 $svc->like($dana, $textId, true);
 check('liked flag', $svc->show($ben, $textId)['liked'] === true && $svc->show($anna, $textId)['liked'] === false);
 check('unlike', $svc->like($ben, $textId, false)['likes'] === 1 && $svc->like($ben, $textId, false)['likes'] === 1);
+
+// Foto-reakce
+$selfie = tempnam(sys_get_temp_dir(), 'rx');
+imagejpeg(imagecreatetruecolor(900, 1200), $selfie);
+$reacted = $svc->like($dana, $matchPost['id'], true, $selfie);
+check('photo reaction', $reacted === ['likes' => 1, 'liked' => true, 'reacted' => true]);
+$first = $svc->reactionPhoto($ben, $matchPost['id'], str_pad('dana', 24, '0'));
+check('reaction photo square', $first !== null && getimagesize($first)[0] === 480 && getimagesize($first)[1] === 480);
+check('reaction in feed', ($svc->show($ben, $matchPost['id'])['reactions'][0]['author']['username'] ?? '') === 'dana');
+check('my reaction flag', $svc->show($dana, $matchPost['id'])['myReaction'] === true && $svc->show($ben, $matchPost['id'])['myReaction'] === false);
+imagejpeg(imagecreatetruecolor(600, 600), $selfie);
+$svc->like($dana, $matchPost['id'], true, $selfie);
+$second = $svc->reactionPhoto($ben, $matchPost['id'], str_pad('dana', 24, '0'));
+check('new selfie replaces old', $second !== $first && !is_file((string) $first) && is_file((string) $second));
+check('new selfie counts once', $svc->show($ben, $matchPost['id'])['likes'] === 1);
+check('plain like keeps selfie', $svc->like($dana, $matchPost['id'], true)['reacted'] === true);
+$svc->like($anna, $matchPost['id'], true);
+$list = $svc->reactions($ben, $matchPost['id']);
+check('reactions list photo first', count($list) === 2 && $list[0]['hasPhoto'] === true && $list[1]['hasPhoto'] === false);
+file_put_contents($selfie, 'nope');
+check('broken selfie refused', throws(fn () => $svc->like($ben, $matchPost['id'], true, $selfie)) && $svc->show($ben, $matchPost['id'])['liked'] === false);
+check('unlike removes selfie', $svc->like($dana, $matchPost['id'], false)['reacted'] === false && !is_file((string) $second));
+imagejpeg(imagecreatetruecolor(500, 500), $selfie);
+$svc->like($ben, $matchPost['id'], true, $selfie);
+$benPhoto = $svc->reactionPhoto($anna, $matchPost['id'], str_pad('ben', 24, '0'));
+$svc->delete($ben, $matchPost['id']);
+check('deleting post removes selfies', !is_file((string) $benPhoto));
+@unlink($selfie);
 
 // Komentáře
 check('empty comment refused', throws(fn () => $svc->comment($ben, $textId, uuid(), ' ')));

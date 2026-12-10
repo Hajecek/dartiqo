@@ -52,6 +52,38 @@ final class SocialPhotoStorage
         return ['path' => $relative, 'width' => imagesx($image), 'height' => imagesy($image)];
     }
 
+    /**
+     * Selfie k lajku: čtverec 480 px ze středu fotky. Jméno nese náhodnou část,
+     * takže nová reakce má novou adresu a aplikace nevezme starou z mezipaměti.
+     */
+    public function storeReaction(int $userId, string $postUuid, string $tmpFile): string
+    {
+        $size = (int) @filesize($tmpFile);
+        if ($size <= 0 || $size > self::MAX_BYTES) {
+            throw new InvalidArgumentException('Fotka může mít nejvýše 12 MB.');
+        }
+        $image = @imagecreatefromstring((string) file_get_contents($tmpFile));
+        if ($image === false) {
+            throw new InvalidArgumentException('Soubor není platná fotka.');
+        }
+        $image = $this->upright($image, $tmpFile);
+        $side = min(imagesx($image), imagesy($image));
+        $square = imagecreatetruecolor(480, 480);
+        imagecopyresampled($square, $image, 0, 0, intdiv(imagesx($image) - $side, 2), intdiv(imagesy($image) - $side, 2), 480, 480, $side, $side);
+
+        $relative = self::DIR . '/reactions/' . $postUuid . '/' . $userId . '-' . bin2hex(random_bytes(4)) . '.jpg';
+        $target = $this->absolute($relative);
+        $dir = dirname($target);
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new RuntimeException('Nelze vytvořit složku pro reakce.');
+        }
+        if (!imagejpeg($square, $target, 82)) {
+            throw new RuntimeException('Fotku se nepodařilo uložit.');
+        }
+
+        return $relative;
+    }
+
     public function absolute(string $relative): string
     {
         return dirname(__DIR__, 2) . '/' . $relative;
@@ -61,6 +93,10 @@ final class SocialPhotoStorage
     {
         if ($relative !== null && $relative !== '' && str_starts_with($relative, self::DIR . '/')) {
             @unlink($this->absolute($relative));
+            $dir = dirname($this->absolute($relative));
+            if (str_contains($relative, '/reactions/')) {
+                @rmdir($dir);
+            }
         }
     }
 

@@ -71,7 +71,7 @@ final class SocialRepository
         }
 
         return $this->db->fetchAll(
-            'SELECT p.*, (l.user_id IS NOT NULL) AS liked
+            'SELECT p.*, (l.user_id IS NOT NULL) AS liked, (l.photo_path IS NOT NULL) AS my_reaction
              FROM social_posts p
              LEFT JOIN social_likes l ON l.post_id = p.id AND l.user_id = ?
              WHERE ' . implode(' AND ', $where) . '
@@ -81,37 +81,96 @@ final class SocialRepository
         );
     }
 
-    public function liked(int $postId, int $userId): bool
-    {
-        return $this->db->fetch(
-            'SELECT 1 AS x FROM social_likes WHERE post_id = :p AND user_id = :u',
-            ['p' => $postId, 'u' => $userId]
-        ) !== null;
-    }
-
     public function deletePost(int $postId): void
     {
         $this->db->query('DELETE FROM social_posts WHERE id = :id', ['id' => $postId]);
     }
 
-    /** Lajk nebo jeho zrušení. Vrátí nový počet lajků. */
-    public function setLike(int $postId, int $userId, bool $like): int
+    /**
+     * Lajk (případně s fotkou) nebo jeho zrušení.
+     * Vrátí nový počet lajků a cestu k fotce, kterou nová reakce nahradila nebo zrušení odstranilo.
+     *
+     * @return array{likes: int, replaced: ?string}
+     */
+    public function setLike(int $postId, int $userId, bool $like, ?string $photoPath = null): array
     {
-        return (int) $this->db->transaction(function () use ($postId, $userId, $like): int {
-            $changed = $like
-                ? $this->db->query('INSERT IGNORE INTO social_likes (post_id, user_id) VALUES (?, ?)', [$postId, $userId])->rowCount()
-                : $this->db->query('DELETE FROM social_likes WHERE post_id = ? AND user_id = ?', [$postId, $userId])->rowCount();
-            if ($changed > 0) {
-                $this->db->query(
-                    $like
-                        ? 'UPDATE social_posts SET like_count = like_count + 1 WHERE id = ?'
-                        : 'UPDATE social_posts SET like_count = GREATEST(like_count, 1) - 1 WHERE id = ?',
-                    [$postId]
-                );
+        return $this->db->transaction(function () use ($postId, $userId, $like, $photoPath): array {
+            $old = $this->db->fetch('SELECT photo_path FROM social_likes WHERE post_id = ? AND user_id = ? FOR UPDATE', [$postId, $userId]);
+            $replaced = null;
+            if ($like) {
+                if ($old === null) {
+                    $this->db->query('INSERT INTO social_likes (post_id, user_id, photo_path) VALUES (?, ?, ?)', [$postId, $userId, $photoPath]);
+                    $this->db->query('UPDATE social_posts SET like_count = like_count + 1 WHERE id = ?', [$postId]);
+                } elseif ($photoPath !== null) {
+                    // Nová fotka nahradí starou. Klasický lajk fotku nemaže.
+                    $this->db->query('UPDATE social_likes SET photo_path = ? WHERE post_id = ? AND user_id = ?', [$photoPath, $postId, $userId]);
+                    $replaced = $old['photo_path'];
+                }
+            } elseif ($old !== null) {
+                $this->db->query('DELETE FROM social_likes WHERE post_id = ? AND user_id = ?', [$postId, $userId]);
+                $this->db->query('UPDATE social_posts SET like_count = GREATEST(like_count, 1) - 1 WHERE id = ?', [$postId]);
+                $replaced = $old['photo_path'];
             }
 
-            return (int) $this->db->fetch('SELECT like_count FROM social_posts WHERE id = ?', [$postId])['like_count'];
+            return [
+                'likes' => (int) $this->db->fetch('SELECT like_count FROM social_posts WHERE id = ?', [$postId])['like_count'],
+                'replaced' => $replaced,
+            ];
         });
+    }
+
+    /** @return array<string, mixed>|null */
+    public function like(int $postId, int $userId): ?array
+    {
+        return $this->db->fetch('SELECT * FROM social_likes WHERE post_id = ? AND user_id = ?', [$postId, $userId]);
+    }
+
+    /**
+     * Lajky příspěvku od nejnovějšího; s fotkou první.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function likes(int $postId, int $limit = 500): array
+    {
+        return $this->db->fetchAll(
+            'SELECT user_id, photo_path, updated_at FROM social_likes WHERE post_id = ?
+             ORDER BY (photo_path IS NULL), updated_at DESC LIMIT ' . max(1, min(500, $limit)),
+            [$postId]
+        );
+    }
+
+    /**
+     * Posledních pár foto-reakcí pro každý příspěvek stránky.
+     *
+     * @param list<int> $postIds
+     * @return array<int, list<array{user_id: int, photo_path: string}>>
+     */
+    public function photoReactions(array $postIds, int $perPost = 5): array
+    {
+        if ($postIds === []) {
+            return [];
+        }
+        $rows = $this->db->fetchAll(
+            'SELECT post_id, user_id, photo_path FROM social_likes
+             WHERE photo_path IS NOT NULL AND post_id IN (' . implode(',', array_fill(0, count($postIds), '?')) . ')
+             ORDER BY updated_at DESC',
+            $postIds
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $id = (int) $row['post_id'];
+            if (count($out[$id] ?? []) < $perPost) {
+                $out[$id][] = ['user_id' => (int) $row['user_id'], 'photo_path' => (string) $row['photo_path']];
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return list<string> cesty k fotkám reakcí příspěvku (před smazáním příspěvku) */
+    public function reactionPhotos(int $postId): array
+    {
+        return array_column($this->db->fetchAll('SELECT photo_path FROM social_likes WHERE post_id = ? AND photo_path IS NOT NULL', [$postId]), 'photo_path');
     }
 
     /** @return list<array<string, mixed>> od nejstaršího */

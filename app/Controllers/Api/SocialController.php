@@ -62,10 +62,35 @@ final class SocialController extends ApiController
         });
     }
 
+    /** POST /social/posts/{id}/like: klasický lajk, nebo multipart s polem photo (selfie reakce). */
     public function like(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
-        $this->run(fn () => ['ok' => true] + $this->service()->like((int) $user['id'], $this->uuid($params), true));
+        $photo = $_FILES['photo'] ?? null;
+        $tmp = is_array($photo) && ($photo['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK ? (string) $photo['tmp_name'] : null;
+        $this->run(fn () => ['ok' => true] + $this->service()->like((int) $user['id'], $this->uuid($params), true, $tmp));
+    }
+
+    /** GET /social/posts/{id}/reactions: kdo dal lajk, foto-reakce první. */
+    public function reactions(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'reactions' => $this->service()->reactions((int) $user['id'], $this->uuid($params))]);
+    }
+
+    /** GET /social/posts/{id}/reactions/{publicId}/photo */
+    public function reactionPhoto(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        try {
+            $file = $this->service()->reactionPhoto((int) $user['id'], $this->uuid($params), (string) ($params['publicId'] ?? ''));
+        } catch (SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        }
+        if ($file === null || !is_file($file)) {
+            $this->json(['ok' => false, 'message' => 'Reakce tu není.'], 404);
+        }
+        FileResponse::send($request, $file, 'image/jpeg');
     }
 
     public function unlike(Request $request, array $params = []): void

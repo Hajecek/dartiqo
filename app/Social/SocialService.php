@@ -127,16 +127,75 @@ final class SocialService
         if ((int) $post['author_id'] !== $viewerId) {
             throw new InvalidArgumentException('Smazat můžeš jen svůj příspěvek.');
         }
+        $reactionPhotos = $this->repo->reactionPhotos((int) $post['id']);
         $this->repo->deletePost((int) $post['id']);
         $this->photos->delete($post['photo_path']);
+        foreach ($reactionPhotos as $path) {
+            $this->photos->delete($path);
+        }
     }
 
-    /** @return array{likes: int, liked: bool} */
-    public function like(int $viewerId, string $uuid, bool $like): array
+    /**
+     * Lajk, nebo s fotkou foto-reakce (selfie). Nová fotka nahradí předchozí.
+     *
+     * @return array{likes: int, liked: bool, reacted: bool}
+     */
+    public function like(int $viewerId, string $uuid, bool $like, ?string $photoTmp = null): array
     {
         $post = $this->visiblePost($viewerId, $uuid);
+        $postId = (int) $post['id'];
+        $photo = $like && $photoTmp !== null ? $this->photos->storeReaction($viewerId, $uuid, $photoTmp) : null;
+        try {
+            $result = $this->repo->setLike($postId, $viewerId, $like, $photo);
+        } catch (\Throwable $e) {
+            $this->photos->delete($photo);
+            throw $e;
+        }
+        $this->photos->delete($result['replaced']);
+        $row = $this->repo->like($postId, $viewerId);
 
-        return ['likes' => $this->repo->setLike((int) $post['id'], $viewerId, $like), 'liked' => $like];
+        return ['likes' => $result['likes'], 'liked' => $row !== null, 'reacted' => ($row['photo_path'] ?? null) !== null];
+    }
+
+    /**
+     * Kdo dal lajk; foto-reakce první.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function reactions(int $viewerId, string $uuid): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $rows = $this->repo->likes((int) $post['id']);
+        $authors = $this->people->users(array_map(static fn (array $r): int => (int) $r['user_id'], $rows));
+        $out = [];
+        foreach ($rows as $r) {
+            $userId = (int) $r['user_id'];
+            if (!isset($authors[$userId])) {
+                continue;
+            }
+            $out[] = [
+                'author' => $authors[$userId],
+                'hasPhoto' => $r['photo_path'] !== null,
+                'photoKey' => $r['photo_path'] === null ? null : basename((string) $r['photo_path'], '.jpg'),
+                'mine' => $userId === $viewerId,
+                'at' => self::iso((string) $r['updated_at']),
+            ];
+        }
+
+        return $out;
+    }
+
+    /** Selfie hráče u příspěvku (absolutní cesta), nebo null. */
+    public function reactionPhoto(int $viewerId, string $uuid, string $publicId): ?string
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $user = $this->people->userByPublicId($publicId);
+        if ($user === null) {
+            return null;
+        }
+        $row = $this->repo->like((int) $post['id'], (int) $user['id']);
+
+        return ($row['photo_path'] ?? null) === null ? null : $this->photos->absolute((string) $row['photo_path']);
     }
 
     /** @return list<array<string, mixed>> */
@@ -243,7 +302,9 @@ final class SocialService
     /** @param array<string, mixed> $row @return array<string, mixed> */
     private function single(int $viewerId, array $row): array
     {
-        $row['liked'] = $this->repo->liked((int) $row['id'], $viewerId);
+        $like = $this->repo->like((int) $row['id'], $viewerId);
+        $row['liked'] = $like !== null;
+        $row['my_reaction'] = ($like['photo_path'] ?? null) !== null;
 
         return $this->page($viewerId, [$row])['posts'][0];
     }
@@ -254,7 +315,14 @@ final class SocialService
      */
     private function page(int $viewerId, array $rows): array
     {
-        $authors = $this->people->users(array_map(static fn (array $r): int => (int) $r['author_id'], $rows));
+        $reactions = $this->repo->photoReactions(array_map(static fn (array $r): int => (int) $r['id'], $rows));
+        $userIds = array_map(static fn (array $r): int => (int) $r['author_id'], $rows);
+        foreach ($reactions as $list) {
+            foreach ($list as $reaction) {
+                $userIds[] = $reaction['user_id'];
+            }
+        }
+        $authors = $this->people->users($userIds);
         $pairs = [];
         foreach ($rows as $r) {
             if ($r['moment_client_id'] !== null) {
@@ -262,7 +330,7 @@ final class SocialService
             }
         }
         $media = $this->people->momentMedia($pairs);
-        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media), $rows);
+        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $reactions[(int) $r['id']] ?? []), $rows);
         $last = end($rows);
 
         return [
@@ -277,9 +345,10 @@ final class SocialService
      * @param array<string, mixed> $r
      * @param array<int, array<string, mixed>> $authors
      * @param array<string, array{video: bool, thumbnail: bool}> $media
+     * @param list<array{user_id: int, photo_path: string}> $reactions
      * @return array<string, mixed>
      */
-    private function presentPost(int $viewerId, array $r, array $authors, array $media): array
+    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $reactions = []): array
     {
         $authorId = (int) $r['author_id'];
         $moment = null;
@@ -302,6 +371,11 @@ final class SocialService
             'likes' => (int) $r['like_count'],
             'comments' => (int) $r['comment_count'],
             'liked' => (bool) ($r['liked'] ?? false),
+            'myReaction' => (bool) ($r['my_reaction'] ?? false),
+            // Posledních pár selfie reakcí. photoKey se mění s každou novou fotkou.
+            'reactions' => array_values(array_filter(array_map(static fn (array $x): ?array => isset($authors[$x['user_id']])
+                ? ['author' => $authors[$x['user_id']], 'photoKey' => basename($x['photo_path'], '.jpg')]
+                : null, $reactions))),
             'moment' => $moment,
             'match' => $r['match_snapshot'] === null ? null : json_decode((string) $r['match_snapshot'], true),
             'photo' => $r['photo_path'] === null ? null : ['width' => (int) $r['photo_width'], 'height' => (int) $r['photo_height']],

@@ -145,6 +145,8 @@ $router->post('/api/v1/social/posts/{id}', [SocialController::class, 'store']);
 $router->post('/api/v1/social/posts/{id}/delete', [SocialController::class, 'destroy']);
 $router->post('/api/v1/social/posts/{id}/like', [SocialController::class, 'like']);
 $router->post('/api/v1/social/posts/{id}/unlike', [SocialController::class, 'unlike']);
+$router->get('/api/v1/social/posts/{id}/reactions', [SocialController::class, 'reactions']);
+$router->get('/api/v1/social/posts/{id}/reactions/{publicId}/photo', [SocialController::class, 'reactionPhoto']);
 $router->get('/api/v1/social/posts/{id}/comments', [SocialController::class, 'comments']);
 $router->post('/api/v1/social/posts/{id}/comments', [SocialController::class, 'addComment']);
 $router->post('/api/v1/social/posts/{id}/report', [SocialController::class, 'report']);
