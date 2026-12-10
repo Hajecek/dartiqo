@@ -180,7 +180,8 @@ check('page size', count($page1['posts']) === SocialService::PAGE && $page1['nex
 check('pages do not overlap', array_intersect($ids($page1), $ids($page2)) === [] && count($page2['posts']) > 0);
 
 // Lajky
-check('like', $svc->like($ben, $textId, true) === ['likes' => 1, 'liked' => true, 'reacted' => false]);
+$liked = $svc->like($ben, $textId, true);
+check('like', $liked['likes'] === 1 && $liked['liked'] === true && $liked['reacted'] === false && $liked['emoji'] === '❤️');
 check('like twice counts once', $svc->like($ben, $textId, true)['likes'] === 1);
 $svc->like($dana, $textId, true);
 check('liked flag', $svc->show($ben, $textId)['liked'] === true && $svc->show($anna, $textId)['liked'] === false);
@@ -190,7 +191,7 @@ check('unlike', $svc->like($ben, $textId, false)['likes'] === 1 && $svc->like($b
 $selfie = tempnam(sys_get_temp_dir(), 'rx');
 imagejpeg(imagecreatetruecolor(900, 1200), $selfie);
 $reacted = $svc->like($dana, $matchPost['id'], true, $selfie);
-check('photo reaction', $reacted === ['likes' => 1, 'liked' => true, 'reacted' => true]);
+check('photo reaction', $reacted['likes'] === 1 && $reacted['liked'] && $reacted['reacted']);
 $first = $svc->reactionPhoto($ben, $matchPost['id'], str_pad('dana', 24, '0'));
 check('reaction photo square', $first !== null && getimagesize($first)[0] === 480 && getimagesize($first)[1] === 480);
 check('reaction in feed', ($svc->show($ben, $matchPost['id'])['reactions'][0]['author']['username'] ?? '') === 'dana');
@@ -213,6 +214,28 @@ $benPhoto = $svc->reactionPhoto($anna, $matchPost['id'], str_pad('ben', 24, '0')
 $svc->delete($ben, $matchPost['id']);
 check('deleting post removes selfies', !is_file((string) $benPhoto));
 @unlink($selfie);
+
+// Emoji, reposty, záložky
+$emo = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'Emoji test'], null)['id'];
+check('emoji like', $svc->like($ben, $emo, true, null, '🎯')['emoji'] === '🎯');
+check('emoji change', $svc->like($ben, $emo, true, null, '🔥')['emoji'] === '🔥' && $svc->show($ben, $emo)['likes'] === 1);
+check('plain like keeps emoji', $svc->like($ben, $emo, true)['emoji'] === '🔥');
+check('unknown emoji refused', throws(fn () => $svc->like($ben, $emo, true, null, '💩')));
+$svc->like($dana, $emo, true, null, '🔥');
+$svc->like($anna, $emo, true);
+check('top emojis', $svc->show($anna, $emo)['emojis'] === ['🔥', '❤️'] && $svc->show($ben, $emo)['myEmoji'] === '🔥');
+check('reactions carry emoji', in_array('🔥', array_column($svc->reactions($anna, $emo), 'emoji'), true));
+check('repost', $svc->repost($ben, $emo, true) === ['reposts' => 1, 'reposted' => true] && $svc->repost($ben, $emo, true)['reposts'] === 1);
+check('repost flag', $svc->show($ben, $emo)['reposted'] === true && $svc->show($dana, $emo)['reposted'] === false);
+check('own repost refused', throws(fn () => $svc->repost($anna, $emo, true)));
+check('repost on profile', in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null)['posts'], 'id'), true));
+check('unrepost', $svc->repost($ben, $emo, false)['reposts'] === 0 && !in_array($emo, array_column($svc->authorFeed($dana, str_pad('ben', 24, '0'), null)['posts'], 'id'), true));
+$svc->bookmark($dana, $emo, true);
+check('bookmark list', array_column($svc->bookmarks($dana, null)['posts'], 'id') === [$emo] && $svc->bookmarks($ben, null)['posts'] === []);
+check('bookmark flag', $svc->show($dana, $emo)['bookmarked'] === true);
+$svc->bookmark($dana, $emo, false);
+check('unbookmark', $svc->bookmarks($dana, null)['posts'] === []);
+$svc->delete($anna, $emo);
 
 // Komentáře
 check('empty comment refused', throws(fn () => $svc->comment($ben, $textId, uuid(), ' ')));

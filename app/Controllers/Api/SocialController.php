@@ -68,7 +68,39 @@ final class SocialController extends ApiController
         $user = $this->requireUser($request);
         $photo = $_FILES['photo'] ?? null;
         $tmp = is_array($photo) && ($photo['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK ? (string) $photo['tmp_name'] : null;
-        $this->run(fn () => ['ok' => true] + $this->service()->like((int) $user['id'], $this->uuid($params), true, $tmp));
+        $emoji = trim($request->input('emoji'));
+        $this->run(fn () => ['ok' => true] + $this->service()->like((int) $user['id'], $this->uuid($params), true, $tmp, $emoji === '' ? null : $emoji));
+    }
+
+    public function repost(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->repost((int) $user['id'], $this->uuid($params), true));
+    }
+
+    public function unrepost(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->repost((int) $user['id'], $this->uuid($params), false));
+    }
+
+    public function bookmark(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->bookmark((int) $user['id'], $this->uuid($params), true));
+    }
+
+    public function unbookmark(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->bookmark((int) $user['id'], $this->uuid($params), false));
+    }
+
+    /** GET /social/bookmarks?before= : moje uložené příspěvky. */
+    public function bookmarks(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->bookmarks((int) $user['id'], $this->cursor($request)));
     }
 
     /** GET /social/posts/{id}/reactions: kdo dal lajk, foto-reakce první. */

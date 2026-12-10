@@ -17,6 +17,9 @@ final class SocialService
     /** Nejvýše tolik příspěvků za hodinu od jednoho hráče. */
     public const POSTS_PER_HOUR = 30;
 
+    /** Emoji, které jde dát místo lajku. ❤️ je klasický lajk. */
+    public const EMOJIS = ['❤️', '🎯', '🔥', '💪', '🏆', '😮'];
+
     public function __construct(
         private readonly SocialRepository $repo,
         private readonly SocialPeople $people,
@@ -35,6 +38,36 @@ final class SocialService
         return $this->page($viewerId, $this->repo->feed($viewerId, $only, $this->people->hiddenAuthors($viewerId), $before, self::PAGE));
     }
 
+    /**
+     * Moje uložené příspěvky (záložky), od nejnovějšího příspěvku.
+     *
+     * @return array{posts: list<array<string, mixed>>, nextCursor: ?int}
+     */
+    public function bookmarks(int $viewerId, ?int $before): array
+    {
+        return $this->page($viewerId, $this->repo->feed($viewerId, null, $this->people->hiddenAuthors($viewerId), $before, self::PAGE, bookmarksOnly: true));
+    }
+
+    /** @return array{reposts: int, reposted: bool} */
+    public function repost(int $viewerId, string $uuid, bool $on): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        if ($on && (int) $post['author_id'] === $viewerId) {
+            throw new InvalidArgumentException('Vlastní příspěvek sdílet nejde.');
+        }
+
+        return ['reposts' => $this->repo->setRepost((int) $post['id'], $viewerId, $on), 'reposted' => $on];
+    }
+
+    /** @return array{bookmarked: bool} */
+    public function bookmark(int $viewerId, string $uuid, bool $on): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $this->repo->setBookmark((int) $post['id'], $viewerId, $on);
+
+        return ['bookmarked' => $on];
+    }
+
     /** @return array{posts: list<array<string, mixed>>, nextCursor: ?int, author: array<string, mixed>} */
     public function authorFeed(int $viewerId, string $publicId, ?int $before): array
     {
@@ -44,7 +77,7 @@ final class SocialService
         }
         $authorId = (int) $author['id'];
         $rows = $this->people->canSee($viewerId, $authorId)
-            ? $this->repo->feed($viewerId, [$authorId], [], $before, self::PAGE)
+            ? $this->repo->feed($viewerId, [$authorId], [], $before, self::PAGE, withReposts: true)
             : [];
 
         return $this->page($viewerId, $rows) + [
@@ -138,15 +171,18 @@ final class SocialService
     /**
      * Lajk, nebo s fotkou foto-reakce (selfie). Nová fotka nahradí předchozí.
      *
-     * @return array{likes: int, liked: bool, reacted: bool}
+     * @return array{likes: int, liked: bool, reacted: bool, emoji: ?string, emojis: list<string>}
      */
-    public function like(int $viewerId, string $uuid, bool $like, ?string $photoTmp = null): array
+    public function like(int $viewerId, string $uuid, bool $like, ?string $photoTmp = null, ?string $emoji = null): array
     {
+        if ($emoji !== null && !in_array($emoji, self::EMOJIS, true)) {
+            throw new InvalidArgumentException('Tohle emoji v nabídce není.');
+        }
         $post = $this->visiblePost($viewerId, $uuid);
         $postId = (int) $post['id'];
         $photo = $like && $photoTmp !== null ? $this->photos->storeReaction($viewerId, $uuid, $photoTmp) : null;
         try {
-            $result = $this->repo->setLike($postId, $viewerId, $like, $photo);
+            $result = $this->repo->setLike($postId, $viewerId, $like, $photo, $emoji);
         } catch (\Throwable $e) {
             $this->photos->delete($photo);
             throw $e;
@@ -154,7 +190,13 @@ final class SocialService
         $this->photos->delete($result['replaced']);
         $row = $this->repo->like($postId, $viewerId);
 
-        return ['likes' => $result['likes'], 'liked' => $row !== null, 'reacted' => ($row['photo_path'] ?? null) !== null];
+        return [
+            'likes' => $result['likes'],
+            'liked' => $row !== null,
+            'reacted' => ($row['photo_path'] ?? null) !== null,
+            'emoji' => $row['emoji'] ?? null,
+            'emojis' => $this->repo->topEmojis([$postId])[$postId] ?? [],
+        ];
     }
 
     /**
@@ -176,6 +218,7 @@ final class SocialService
             $out[] = [
                 'author' => $authors[$userId],
                 'hasPhoto' => $r['photo_path'] !== null,
+                'emoji' => (string) $r['emoji'],
                 'photoKey' => $r['photo_path'] === null ? null : basename((string) $r['photo_path'], '.jpg'),
                 'mine' => $userId === $viewerId,
                 'at' => self::iso((string) $r['updated_at']),
@@ -305,6 +348,8 @@ final class SocialService
         $like = $this->repo->like((int) $row['id'], $viewerId);
         $row['liked'] = $like !== null;
         $row['my_reaction'] = ($like['photo_path'] ?? null) !== null;
+        $row['my_emoji'] = $like['emoji'] ?? null;
+        $row = $this->repo->flags((int) $row['id'], $viewerId) + $row;
 
         return $this->page($viewerId, [$row])['posts'][0];
     }
@@ -315,7 +360,9 @@ final class SocialService
      */
     private function page(int $viewerId, array $rows): array
     {
-        $reactions = $this->repo->photoReactions(array_map(static fn (array $r): int => (int) $r['id'], $rows));
+        $ids = array_map(static fn (array $r): int => (int) $r['id'], $rows);
+        $reactions = $this->repo->photoReactions($ids);
+        $emojis = $this->repo->topEmojis($ids);
         $userIds = array_map(static fn (array $r): int => (int) $r['author_id'], $rows);
         foreach ($reactions as $list) {
             foreach ($list as $reaction) {
@@ -330,7 +377,7 @@ final class SocialService
             }
         }
         $media = $this->people->momentMedia($pairs);
-        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $reactions[(int) $r['id']] ?? []), $rows);
+        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? []), $rows);
         $last = end($rows);
 
         return [
@@ -348,7 +395,7 @@ final class SocialService
      * @param list<array{user_id: int, photo_path: string}> $reactions
      * @return array<string, mixed>
      */
-    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $reactions = []): array
+    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $reactions = [], array $emojis = []): array
     {
         $authorId = (int) $r['author_id'];
         $moment = null;
@@ -372,6 +419,11 @@ final class SocialService
             'comments' => (int) $r['comment_count'],
             'liked' => (bool) ($r['liked'] ?? false),
             'myReaction' => (bool) ($r['my_reaction'] ?? false),
+            'myEmoji' => ($r['liked'] ?? false) ? ($r['my_emoji'] ?? '❤️') : null,
+            'emojis' => $emojis,
+            'reposts' => (int) ($r['repost_count'] ?? 0),
+            'reposted' => (bool) ($r['reposted'] ?? false),
+            'bookmarked' => (bool) ($r['bookmarked'] ?? false),
             // Posledních pár selfie reakcí. photoKey se mění s každou novou fotkou.
             'reactions' => array_values(array_filter(array_map(static fn (array $x): ?array => isset($authors[$x['user_id']])
                 ? ['author' => $authors[$x['user_id']], 'photoKey' => basename($x['photo_path'], '.jpg')]
