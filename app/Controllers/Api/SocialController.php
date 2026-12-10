@@ -96,6 +96,21 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true] + $this->service()->bookmark((int) $user['id'], $this->uuid($params), false));
     }
 
+    /** POST /social/posts/{id}/vote: {options: [id, …]}, prázdný seznam hlas stáhne. */
+    public function vote(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $options = $request->all()['options'] ?? null;
+        $this->run(fn () => ['ok' => true] + $this->service()->vote((int) $user['id'], $this->uuid($params), $options));
+    }
+
+    /** GET /social/posts/{id}/poll/voters: kdo hlasoval (jen u neanonymní ankety). */
+    public function pollVoters(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'options' => $this->service()->pollVoters((int) $user['id'], $this->uuid($params))]);
+    }
+
     /** GET /social/bookmarks?before= : moje uložené příspěvky. */
     public function bookmarks(Request $request, array $params = []): void
     {

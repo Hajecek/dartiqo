@@ -138,7 +138,7 @@ final class SocialService
         }
 
         try {
-            $this->repo->createPost($row);
+            $this->repo->createPost($row, $data['poll']);
         } catch (\Throwable $e) {
             $this->photos->delete($row['photo_path'] ?? null);
             throw $e;
@@ -329,6 +329,89 @@ final class SocialService
         return [(new \App\Services\MomentStorage())->absolute((string) $moment[$column]), $what === 'video' ? 'video/mp4' : 'image/jpeg'];
     }
 
+    /**
+     * Hlas v anketě. U ankety s jednou odpovědí právě jedna, jinak aspoň jedna.
+     * Prázdný seznam hlas stáhne (jen když jde hlas měnit).
+     *
+     * @param mixed $optionIds id odpovědí z karty
+     * @return array{poll: array<string, mixed>}
+     */
+    public function vote(int $viewerId, string $uuid, mixed $optionIds): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $postId = (int) $post['id'];
+        $data = $this->repo->polls([$postId], $viewerId)[$postId] ?? null;
+        if ($data === null) {
+            throw new InvalidArgumentException('Tenhle příspěvek není anketa.');
+        }
+        if (strtotime($data['poll']['closes_at'] . ' UTC') <= time()) {
+            throw new InvalidArgumentException('Hlasování už skončilo.');
+        }
+        if (!is_array($optionIds)) {
+            throw new InvalidArgumentException('Vyber odpověď.');
+        }
+        $valid = array_map(static fn (array $o): int => (int) $o['id'], $data['options']);
+        $chosen = [];
+        foreach ($optionIds as $id) {
+            if (!is_numeric($id) || !in_array((int) $id, $valid, true)) {
+                throw new InvalidArgumentException('Taková odpověď v anketě není.');
+            }
+            $chosen[(int) $id] = (int) $id;
+        }
+        $chosen = array_values($chosen);
+        $multiple = (bool) $data['poll']['multiple'];
+        if (!$multiple && count($chosen) > 1) {
+            throw new InvalidArgumentException('V téhle anketě jde vybrat jen jedna odpověď.');
+        }
+        $mine = $data['mine'];
+        sort($mine);
+        $sorted = $chosen;
+        sort($sorted);
+        if ($mine !== [] && $mine !== $sorted && !(bool) $data['poll']['changeable']) {
+            throw new InvalidArgumentException('V téhle anketě hlas změnit nejde.');
+        }
+        if ($chosen === [] && $mine === []) {
+            throw new InvalidArgumentException('Vyber odpověď.');
+        }
+        if ($mine !== $sorted) {
+            $this->repo->vote($postId, $viewerId, $chosen);
+        }
+
+        return ['poll' => $this->presentPoll($this->repo->polls([$postId], $viewerId)[$postId])];
+    }
+
+    /**
+     * Kdo hlasoval pro kterou odpověď. U anonymní ankety to neví nikdo, ani autor.
+     *
+     * @return list<array{optionId: int, voters: list<array<string, mixed>>}>
+     */
+    public function pollVoters(int $viewerId, string $uuid): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        $postId = (int) $post['id'];
+        $data = $this->repo->polls([$postId], $viewerId)[$postId] ?? null;
+        if ($data === null) {
+            throw new InvalidArgumentException('Tenhle příspěvek není anketa.');
+        }
+        if ((bool) $data['poll']['anonymous']) {
+            throw new InvalidArgumentException('Anketa je anonymní.');
+        }
+        $votes = $this->repo->pollVoters($postId);
+        $hidden = array_flip($this->people->hiddenAuthors($viewerId));
+        $people = $this->people->users(array_column($votes, 'user_id'));
+        $out = [];
+        foreach ($data['options'] as $option) {
+            $out[(int) $option['id']] = ['optionId' => (int) $option['id'], 'voters' => []];
+        }
+        foreach ($votes as $vote) {
+            if (isset($out[$vote['option_id']], $people[$vote['user_id']]) && !isset($hidden[$vote['user_id']])) {
+                $out[$vote['option_id']]['voters'][] = $people[$vote['user_id']];
+            }
+        }
+
+        return array_values($out);
+    }
+
     /** @return array<string, mixed> */
     private function visiblePost(int $viewerId, string $uuid): array
     {
@@ -379,7 +462,10 @@ final class SocialService
             }
         }
         $media = $this->people->momentMedia($pairs);
-        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? []), $rows);
+        $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'poll'));
+        $polls = $this->repo->polls(array_values($pollIds), $viewerId);
+        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [])
+            + ['poll' => isset($polls[(int) $r['id']]) ? $this->presentPoll($polls[(int) $r['id']]) : null], $rows);
         $last = end($rows);
 
         return [
@@ -433,6 +519,28 @@ final class SocialService
             'moment' => $moment,
             'match' => $r['match_snapshot'] === null ? null : json_decode((string) $r['match_snapshot'], true),
             'photo' => $r['photo_path'] === null ? null : ['width' => (int) $r['photo_width'], 'height' => (int) $r['photo_height']],
+        ];
+    }
+
+    /**
+     * Anketa v podobě SocialPoll ve Swiftu.
+     *
+     * @param array{poll: array<string, mixed>, options: list<array<string, mixed>>, mine: list<int>} $data
+     * @return array<string, mixed>
+     */
+    private function presentPoll(array $data): array
+    {
+        $closesAt = (string) $data['poll']['closes_at'];
+
+        return [
+            'options' => array_map(static fn (array $o): array => ['id' => (int) $o['id'], 'label' => (string) $o['label'], 'votes' => (int) $o['vote_count']], $data['options']),
+            'voters' => (int) $data['poll']['voter_count'],
+            'myVotes' => $data['mine'],
+            'multiple' => (bool) $data['poll']['multiple'],
+            'anonymous' => (bool) $data['poll']['anonymous'],
+            'changeable' => (bool) $data['poll']['changeable'],
+            'closesAt' => self::iso($closesAt),
+            'closed' => strtotime($closesAt . ' UTC') <= time(),
         ];
     }
 

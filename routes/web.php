@@ -149,6 +149,8 @@ $router->post('/api/v1/social/posts/{id}/repost', [SocialController::class, 'rep
 $router->post('/api/v1/social/posts/{id}/unrepost', [SocialController::class, 'unrepost']);
 $router->post('/api/v1/social/posts/{id}/bookmark', [SocialController::class, 'bookmark']);
 $router->post('/api/v1/social/posts/{id}/unbookmark', [SocialController::class, 'unbookmark']);
+$router->post('/api/v1/social/posts/{id}/vote', [SocialController::class, 'vote']);
+$router->get('/api/v1/social/posts/{id}/poll/voters', [SocialController::class, 'pollVoters']);
 $router->get('/api/v1/social/bookmarks', [SocialController::class, 'bookmarks']);
 $router->get('/api/v1/social/posts/{id}/reactions', [SocialController::class, 'reactions']);
 $router->get('/api/v1/social/posts/{id}/reactions/{publicId}/photo', [SocialController::class, 'reactionPhoto']);

@@ -107,7 +107,7 @@ $svc = new SocialService(new SocialRepository($social), new SocialPeople($main),
 
 // Text
 check('empty text rejected', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => '  '], null)));
-check('unknown kind rejected', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'poll', 'body' => 'x'], null)));
+check('unknown kind rejected', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'quiz', 'body' => 'x'], null)));
 check('too long rejected', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => str_repeat('a', 2001)], null)));
 $textId = uuid();
 $post = $svc->create($anna, $textId, ['kind' => 'text', 'body' => "Dnes 3× 180!\r\n\r\n\r\n\r\nParáda"], null);
@@ -241,6 +241,53 @@ check('bookmark flag', $svc->show($dana, $emo)['bookmarked'] === true);
 $svc->bookmark($dana, $emo, false);
 check('unbookmark', $svc->bookmarks($dana, null)['posts'] === []);
 $svc->delete($anna, $emo);
+
+// Ankety
+$poll = fn (array $p) => ['kind' => 'poll', 'body' => 'Nejlepší double?', 'poll' => $p];
+check('poll needs question', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'poll', 'body' => ' ', 'poll' => ['options' => ['a', 'b']]], null)));
+check('poll needs 2 options', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['D20', '  ']]), null)));
+check('poll max 6 options', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['1', '2', '3', '4', '5', '6', '7']]), null)));
+check('poll duplicate options', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['D20', 'd20']]), null)));
+check('poll bad duration', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['a', 'b'], 'hours' => 5]), null)));
+check('poll option too long', throws(fn () => $svc->create($anna, uuid(), $poll(['options' => ['a', str_repeat('b', 81)]]), null)));
+$single = uuid();
+$p = $svc->create($anna, $single, $poll(['options' => ['D20', "D16\nnebo", 'Bull'], 'hours' => 24, 'changeable' => false]), null);
+$opts = array_column($p['poll']['options'], 'id');
+check('poll stored', $p['kind'] === 'poll' && array_column($p['poll']['options'], 'label') === ['D20', 'D16 nebo', 'Bull']
+    && $p['poll']['multiple'] === false && $p['poll']['changeable'] === false && $p['poll']['anonymous'] === false
+    && $p['poll']['closed'] === false && $p['poll']['voters'] === 0 && $p['poll']['myVotes'] === []);
+check('single poll refuses two', throws(fn () => $svc->vote($ben, $single, [$opts[0], $opts[1]])));
+check('vote needs option', throws(fn () => $svc->vote($ben, $single, [])));
+check('foreign option refused', throws(fn () => $svc->vote($ben, $single, [999999])));
+$r = $svc->vote($ben, $single, [$opts[0]]);
+check('vote counted', $r['poll']['options'][0]['votes'] === 1 && $r['poll']['voters'] === 1 && $r['poll']['myVotes'] === [$opts[0]]);
+check('same vote again is fine', $svc->vote($ben, $single, [$opts[0]])['poll']['voters'] === 1);
+check('locked vote cannot change', throws(fn () => $svc->vote($ben, $single, [$opts[1]])));
+check('locked vote cannot withdraw', throws(fn () => $svc->vote($ben, $single, [])));
+$svc->vote($dana, $single, [$opts[2]]);
+check('feed carries poll', ($svc->show($dana, $single)['poll']['myVotes'] ?? null) === [$opts[2]] && $svc->show($dana, $single)['poll']['voters'] === 2);
+$voters = $svc->pollVoters($anna, $single);
+check('voters listed', array_column($voters[0]['voters'], 'username') === ['ben'] && array_column($voters[2]['voters'], 'username') === ['dana'] && $voters[1]['voters'] === []);
+$plain = $svc->create($ben, uuid(), ['kind' => 'text', 'body' => 'x'], null)['id'];
+check('text post is no poll', throws(fn () => $svc->vote($ben, $plain, [1])));
+$svc->delete($ben, $plain);
+
+$multi = uuid();
+$m = $svc->create($anna, $multi, $poll(['options' => ['a', 'b', 'c'], 'multiple' => true, 'anonymous' => true, 'hours' => 1]), null);
+$mo = array_column($m['poll']['options'], 'id');
+$r = $svc->vote($ben, $multi, [$mo[0], $mo[2], $mo[2]]);
+check('multiple votes', array_column($r['poll']['options'], 'votes') === [1, 0, 1] && $r['poll']['voters'] === 1);
+$r = $svc->vote($ben, $multi, [$mo[1]]);
+check('change vote', array_column($r['poll']['options'], 'votes') === [0, 1, 0] && $r['poll']['myVotes'] === [$mo[1]]);
+$r = $svc->vote($ben, $multi, []);
+check('withdraw vote', array_column($r['poll']['options'], 'votes') === [0, 0, 0] && $r['poll']['voters'] === 0);
+check('anonymous voters hidden', throws(fn () => $svc->pollVoters($anna, $multi)));
+$social->query('UPDATE social_polls SET closes_at = ? WHERE post_id = (SELECT id FROM social_posts WHERE uuid = ?)', [gmdate('Y-m-d H:i:s', time() - 5), $multi]);
+check('closed poll', $svc->show($ben, $multi)['poll']['closed'] === true && throws(fn () => $svc->vote($ben, $multi, [$mo[0]])));
+check('private author poll hidden', throws(fn () => $svc->vote($ben, $svc->create($cyril, uuid(), $poll(['options' => ['x', 'y']]), null)['id'], [1]), SocialNotFound::class));
+$svc->delete($anna, $multi);
+$svc->delete($anna, $single);
+check('poll rows cascade', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_poll_votes')['n'] === 0 && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_poll_options o JOIN social_posts p ON p.id = o.post_id WHERE p.author_id = ?', [$anna])['n'] === 0);
 
 // Komentáře
 check('empty comment refused', throws(fn () => $svc->comment($ben, $textId, uuid(), ' ')));

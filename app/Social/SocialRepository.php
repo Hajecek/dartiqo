@@ -16,10 +16,105 @@ final class SocialRepository
     {
     }
 
-    /** @param array<string, mixed> $data */
-    public function createPost(array $data): int
+    /**
+     * @param array<string, mixed> $data
+     * @param array{options: list<string>, hours: int, multiple: bool, anonymous: bool, changeable: bool}|null $poll
+     */
+    public function createPost(array $data, ?array $poll = null): int
     {
-        return $this->db->insert('social_posts', $data);
+        if ($poll === null) {
+            return $this->db->insert('social_posts', $data);
+        }
+
+        return (int) $this->db->transaction(function () use ($data, $poll): int {
+            $postId = $this->db->insert('social_posts', $data);
+            $this->db->insert('social_polls', [
+                'post_id' => $postId,
+                'multiple' => (int) $poll['multiple'],
+                'anonymous' => (int) $poll['anonymous'],
+                'changeable' => (int) $poll['changeable'],
+                'closes_at' => gmdate('Y-m-d H:i:s', time() + $poll['hours'] * 3600),
+            ]);
+            foreach ($poll['options'] as $position => $label) {
+                $this->db->insert('social_poll_options', ['post_id' => $postId, 'position' => $position, 'label' => $label]);
+            }
+
+            return $postId;
+        });
+    }
+
+    /**
+     * Ankety k příspěvkům i s mými hlasy.
+     *
+     * @param list<int> $postIds
+     * @return array<int, array{poll: array<string, mixed>, options: list<array<string, mixed>>, mine: list<int>}>
+     */
+    public function polls(array $postIds, int $viewerId): array
+    {
+        if ($postIds === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($postIds), '?'));
+        $out = [];
+        foreach ($this->db->fetchAll("SELECT * FROM social_polls WHERE post_id IN ({$in})", $postIds) as $row) {
+            $out[(int) $row['post_id']] = ['poll' => $row, 'options' => [], 'mine' => []];
+        }
+        if ($out === []) {
+            return [];
+        }
+        foreach ($this->db->fetchAll("SELECT * FROM social_poll_options WHERE post_id IN ({$in}) ORDER BY post_id, position", $postIds) as $row) {
+            $out[(int) $row['post_id']]['options'][] = $row;
+        }
+        foreach ($this->db->fetchAll("SELECT post_id, option_id FROM social_poll_votes WHERE user_id = ? AND post_id IN ({$in})", [$viewerId, ...$postIds]) as $row) {
+            $out[(int) $row['post_id']]['mine'][] = (int) $row['option_id'];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Nahradí moje hlasy v anketě. Prázdný seznam hlas stáhne.
+     * Zamyká řádek ankety, ať se počty při souběžném hlasování nerozjedou.
+     *
+     * @param list<int> $optionIds
+     */
+    public function vote(int $postId, int $userId, array $optionIds): void
+    {
+        $this->db->transaction(function () use ($postId, $userId, $optionIds): void {
+            $this->db->fetch('SELECT post_id FROM social_polls WHERE post_id = ? FOR UPDATE', [$postId]);
+            $before = array_map('intval', array_column(
+                $this->db->fetchAll('SELECT option_id FROM social_poll_votes WHERE post_id = ? AND user_id = ?', [$postId, $userId]),
+                'option_id'
+            ));
+            $removed = array_values(array_diff($before, $optionIds));
+            $added = array_values(array_diff($optionIds, $before));
+            foreach ($removed as $optionId) {
+                $this->db->query('DELETE FROM social_poll_votes WHERE option_id = ? AND user_id = ?', [$optionId, $userId]);
+                $this->db->query('UPDATE social_poll_options SET vote_count = GREATEST(vote_count, 1) - 1 WHERE id = ?', [$optionId]);
+            }
+            foreach ($added as $optionId) {
+                $this->db->query('INSERT INTO social_poll_votes (option_id, post_id, user_id) VALUES (?, ?, ?)', [$optionId, $postId, $userId]);
+                $this->db->query('UPDATE social_poll_options SET vote_count = vote_count + 1 WHERE id = ?', [$optionId]);
+            }
+            $delta = ($optionIds !== [] ? 1 : 0) - ($before !== [] ? 1 : 0);
+            if ($delta !== 0) {
+                $this->db->query(
+                    $delta > 0
+                        ? 'UPDATE social_polls SET voter_count = voter_count + 1 WHERE post_id = ?'
+                        : 'UPDATE social_polls SET voter_count = GREATEST(voter_count, 1) - 1 WHERE post_id = ?',
+                    [$postId]
+                );
+            }
+        });
+    }
+
+    /** @return list<array{option_id: int, user_id: int}> od nejnovějšího hlasu */
+    public function pollVoters(int $postId, int $limit = 500): array
+    {
+        return array_map(static fn (array $r): array => ['option_id' => (int) $r['option_id'], 'user_id' => (int) $r['user_id']], $this->db->fetchAll(
+            'SELECT option_id, user_id FROM social_poll_votes WHERE post_id = ? ORDER BY created_at DESC LIMIT ' . $limit,
+            [$postId]
+        ));
     }
 
     /** @return array<string, mixed>|null */

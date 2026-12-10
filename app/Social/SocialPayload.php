@@ -9,7 +9,12 @@ use InvalidArgumentException;
 /** Kontrola toho, co aplikace posílá do Dartiqo Social. */
 final class SocialPayload
 {
-    public const KINDS = ['text', 'moment', 'photo', 'match'];
+    public const KINDS = ['text', 'moment', 'photo', 'match', 'poll'];
+    /** Jak dlouho jde v anketě hlasovat (hodiny). */
+    public const POLL_HOURS = [1, 6, 24, 72, 168];
+    public const POLL_MIN_OPTIONS = 2;
+    public const POLL_MAX_OPTIONS = 6;
+    public const POLL_OPTION_LENGTH = 80;
     public const REPORT_REASONS = ['spam', 'abuse', 'inappropriate', 'other'];
     public const MAX_BODY = 2000;
     public const MAX_COMMENT = 1000;
@@ -23,7 +28,7 @@ final class SocialPayload
      * Příspěvek bez fotky a bez údajů Momentu (ty doplní server).
      *
      * @param array<string, mixed> $input
-     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>}
+     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>}
      */
     public static function post(array $input): array
     {
@@ -34,6 +39,9 @@ final class SocialPayload
         $body = self::text($input['body'] ?? '', self::MAX_BODY, 'Text příspěvku');
         if ($kind === 'text' && $body === '') {
             throw new InvalidArgumentException('Napiš text příspěvku.');
+        }
+        if ($kind === 'poll' && $body === '') {
+            throw new InvalidArgumentException('Napiš otázku ankety.');
         }
 
         $momentId = null;
@@ -56,7 +64,62 @@ final class SocialPayload
             $match = self::match($raw);
         }
 
-        return ['kind' => $kind, 'body' => $body, 'moment_id' => $momentId, 'match' => $match];
+        $poll = null;
+        if ($kind === 'poll') {
+            $raw = $input['poll'] ?? null;
+            if (is_string($raw)) {
+                $raw = json_decode($raw, true);
+            }
+            if (!is_array($raw)) {
+                throw new InvalidArgumentException('Chybí odpovědi ankety.');
+            }
+            $poll = self::poll($raw);
+        }
+
+        return ['kind' => $kind, 'body' => $body, 'moment_id' => $momentId, 'match' => $match, 'poll' => $poll];
+    }
+
+    /**
+     * Pravidla ankety: 2–6 různých odpovědí, délka hlasování z nabídky a přepínače.
+     *
+     * @param array<string, mixed> $raw
+     * @return array{options: list<string>, hours: int, multiple: bool, anonymous: bool, changeable: bool}
+     */
+    public static function poll(array $raw): array
+    {
+        $options = [];
+        $seen = [];
+        foreach (is_array($raw['options'] ?? null) ? $raw['options'] : [] as $value) {
+            $label = self::text($value, self::POLL_OPTION_LENGTH, 'Odpověď');
+            if ($label === '') {
+                continue;
+            }
+            $key = mb_strtolower($label);
+            if (isset($seen[$key])) {
+                throw new InvalidArgumentException('Dvě odpovědi jsou stejné.');
+            }
+            $seen[$key] = true;
+            // Odpověď je vždy na jeden řádek.
+            $options[] = (string) preg_replace('/\s+/u', ' ', $label);
+        }
+        if (count($options) < self::POLL_MIN_OPTIONS) {
+            throw new InvalidArgumentException('Anketa potřebuje aspoň 2 odpovědi.');
+        }
+        if (count($options) > self::POLL_MAX_OPTIONS) {
+            throw new InvalidArgumentException('Anketa může mít nejvýše 6 odpovědí.');
+        }
+        $hours = (int) ($raw['hours'] ?? 24);
+        if (!in_array($hours, self::POLL_HOURS, true)) {
+            throw new InvalidArgumentException('Neplatná délka hlasování.');
+        }
+
+        return [
+            'options' => $options,
+            'hours' => $hours,
+            'multiple' => filter_var($raw['multiple'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'anonymous' => filter_var($raw['anonymous'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'changeable' => filter_var($raw['changeable'] ?? true, FILTER_VALIDATE_BOOLEAN),
+        ];
     }
 
     public static function comment(mixed $body): string
