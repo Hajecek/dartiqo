@@ -3,3 +3,4 @@ uploads/avatars/*
 storage/firebase/*.json
 storage/cache/
 .env
+storage/moments/
