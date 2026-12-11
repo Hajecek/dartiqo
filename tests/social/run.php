@@ -31,6 +31,7 @@ use App\Social\SocialPhotoStorage;
 use App\Social\SocialMediaStorage;
 use App\Social\Stories\StoryLayers;
 use App\Social\Stories\StoryRepository;
+use App\Social\Stories\StoryService;
 use App\Social\Types\CreateContext;
 use App\Social\SocialQuotaExceeded;
 use App\Social\SocialRepository;
@@ -1840,6 +1841,37 @@ check('layers record bounds', throws(fn () => StoryLayers::validate([$layer('rec
 check('layers record ok', StoryLayers::validate([$layer('record', ['key' => 'match-average', 'title' => 'Průměr', 'value' => '87.5'], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))[0]['data']['source'] === 'record');
 check('layers career without lookup rejected', throws(fn () => StoryLayers::validate([$layer('achievement', ['source' => 'career', 'key' => 'first-win', 'title' => 'X', 'careerId' => str_repeat('a', 24)], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))));
 check('layers duplicate id', throws(fn () => StoryLayers::validate([$text, $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+
+// Vytvoření Story
+$stories = new StoryService($storyRepo, new SocialRepository($social), new SocialPeople($main), $photos);
+$sLayers = json_encode([$text]);
+$gid = uuid();
+$g = $stories->create($anna, $gid, ['background' => 'gradient', 'gradient' => 'ocean', 'layers' => $sLayers], null, null);
+check('story gradient created', $g['id'] === $gid && $g['background']['kind'] === 'gradient' && $g['mine'] === true && $g['viewCount'] === 0);
+check('story expires in 24h', abs(strtotime($g['expiresAt']) - strtotime($g['createdAt']) - 86400) <= 1);
+check('same story uuid is idempotent', $stories->create($anna, $gid, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['background']['gradient'] === 'ocean');
+check('story uuid of other author refused', throws(fn () => $stories->create($ben, $gid, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)));
+check('story bad gradient', throws(fn () => $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'pink', 'layers' => '[]'], null, null)));
+check('story audience me refused', throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]', 'audience' => 'me'], null, null)));
+$svc->saveSettings($dana, ['audience' => 'me']);
+check('story default audience me becomes friends', $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['audience'] === 'friends');
+$svc->saveSettings($dana, ['audience' => 'everyone']);
+$tmpS = tempnam(sys_get_temp_dir(), 'sto');
+imagejpeg(imagecreatetruecolor(1080, 1920), $tmpS);
+$p = $stories->create($dana, uuid(), ['background' => 'photo', 'layers' => '[]'], $tmpS, null);
+check('story photo scaled', $p['background']['kind'] === 'photo' && $p['background']['height'] === 1600);
+check('story photo needs file', throws(fn () => $stories->create($dana, uuid(), ['background' => 'photo', 'layers' => '[]'], null, null)));
+check('story video too long', throws(fn () => $stories->create($dana, uuid(), ['background' => 'video', 'durationMs' => 15001, 'layers' => '[]'], $tmpS, $tmpS)));
+$failId = uuid();
+imagejpeg(imagecreatetruecolor(100, 100), $tmpS);
+check('failed story refused', throws(fn () => $stories->create($dana, $failId, ['background' => 'photo', 'layers' => '[{"type":"gif"}]'], $tmpS, null)));
+check('failed story leaves no files', glob($photos->absolute(SocialPhotoStorage::DIR . '/' . $dana) . '/' . $failId . '*') === []);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() + 86400), $gid]);
+for ($i = $storyRepo->activeCount($ben, gmdate('Y-m-d H:i:s')); $i < 30; $i++) {
+    $stories->create($ben, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null);
+}
+check('story max 30 active', throws(fn () => $stories->create($ben, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null), SocialQuotaExceeded::class));
+@unlink($tmpS);
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));
