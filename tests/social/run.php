@@ -15,6 +15,14 @@ require $root . '/bootstrap.php';
 
 use App\Career\Support\CareerMigrator;
 use App\Core\Application;
+use App\Core\Database;
+use App\Repositories\MatchRepository;
+use App\Services\MatchPayload;
+use App\Services\MatchStats;
+use App\Social\ChallengeRecorder;
+use App\Social\MatchAudit;
+use App\Social\SocialChallenges;
+use App\Social\SocialMatchReader;
 use App\Social\SocialCareerAchievements;
 use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
@@ -1231,6 +1239,324 @@ $oldCh->setClientKinds(['post']);
 $oldChallenge = $oldCh->show($host, $editId);
 check('old client sees challenge as placeholder', $oldChallenge['kind'] === 'text' && $oldChallenge['body'] === "Tenhle příspěvek potřebuje novější Dartiqo.\n\nNový název"
     && !array_key_exists('challenge', $oldChallenge));
+
+// Výsledky výzev ze zápasů
+$dartOf = static function (string $label): array {
+    return match (true) {
+        $label === 'MISS' => ['s' => 0, 'm' => 1],
+        $label === 'BULL' => ['s' => 25, 'm' => 2],
+        $label === '25' => ['s' => 25, 'm' => 1],
+        default => ['s' => (int) substr($label, 1), 'm' => ['S' => 1, 'D' => 2, 'T' => 3][$label[0]]],
+    };
+};
+/**
+ * X01 zápas pro MatchPayload: $turns = [[hráč, 'T20 T20 T20', leg?], ...]. Skóre, zbytek, bust a zavření (double out)
+ * dopočítá. $o: start, kinds (výchozí owner + guest), legs, at (konec zápasu), handicap (hráče 0).
+ */
+$x01 = static function (array $turns, array $o = []) use ($dartOf): array {
+    $start = $o['start'] ?? 501;
+    $kinds = $o['kinds'] ?? ['owner', 'guest'];
+    $left = [];
+    $visits = [];
+    $winner = null;
+    foreach ($turns as $turn) {
+        [$p, $labels] = $turn;
+        $leg = $turn[2] ?? 1;
+        $before = $left[$leg][$p] ?? $start;
+        $darts = array_map($dartOf, explode(' ', $labels));
+        $score = array_sum(array_map(static fn (array $d): int => $d['s'] * $d['m'], $darts));
+        $after = $before - $score;
+        $bust = $after < 0 || $after === 1 || ($after === 0 && end($darts)['m'] !== 2);
+        if ($bust) {
+            $score = 0;
+            $after = $before;
+        }
+        $left[$leg][$p] = $after;
+        $visits[] = ['player' => $p, 'leg' => $leg, 'darts' => $darts, 'score' => $score, 'remaining' => $after, 'bust' => $bust, 'checkout' => $after === 0];
+        if ($after === 0) {
+            $winner = $p;
+        }
+    }
+    $players = [];
+    foreach ($kinds as $i => $kind) {
+        $players[] = ['id' => uuid(), 'kind' => $kind, 'name' => 'Hráč ' . $i]
+            + ($kind === 'bot' ? ['bot' => ['level' => 5]] : [])
+            + ($i === 0 && isset($o['handicap']) ? ['handicap' => $o['handicap']] : []);
+    }
+    $at = $o['at'] ?? time() - 3600;
+
+    return [
+        'status' => 'finished',
+        'config' => ['mode' => 'x01', 'startingScore' => $start, 'outRule' => 'double', 'legsToWin' => $o['legs'] ?? 1],
+        'players' => $players,
+        'visits' => $visits,
+        'winner' => $winner,
+        'startedAt' => gmdate('c', $at - 900),
+        'finishedAt' => gmdate('c', $at),
+    ];
+};
+$filler = [1, 'S1 S1 S1'];
+$lostWith = static fn (array $ownerVisits, array $o = []) => $x01(array_merge(...array_map(
+    static fn (string $v, int $i): array => [[0, $v], [1, ['T20 S20 S20', 'T20 S20 S20', 'T20 S20 S20', 'T20 S20 S20', 'T17 S10 D20'][$i] ?? 'S1 S1 S1']],
+    $ownerVisits,
+    array_keys($ownerVisits)
+)), $o);
+// Průměr 55,2 (276 bodů / 15 šipek) a 61,4 (307 / 15); soupeř zavře 501 na 15 šipek.
+$avg552 = static fn (array $o = []) => $lostWith(['S20 S20 S20', 'S20 S20 S20', 'S20 S20 S20', 'S20 S20 S20', 'S12 S12 S12'], $o);
+$avg614 = static fn (array $o = []) => $lostWith(['S20 S20 S20', 'S20 S20 S20', 'S20 S20 S20', 'S20 S20 S20', 'T17 S10 S6'], $o);
+// Vítězné legy vlastníka: 12 šipek (140, 140, 140, 81) a 15 šipek (100 ×4, 101).
+$win12 = static fn (int $leg = 1): array => [[0, 'T20 T20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T15 S12 D12', $leg]];
+$win15 = static fn (int $leg = 1): array => [[0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T17 S10 D20', $leg]];
+// Dvě 180 a zavření 141 (9 šipek).
+$two180 = static fn (int $leg = 1): array => [[0, 'T20 T20 T20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T20 T20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T19 D12', $leg]];
+// Jedna 180 (180, 100, 140, 81 = 12 šipek).
+$one180 = static fn (int $leg = 1): array => [[0, 'T20 T20 T20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T15 S12 D12', $leg]];
+
+$matchRepo = new MatchRepository($main);
+$upload = static function (int $userId, array $input, ?string $clientId = null) use ($matchRepo): string {
+    $clientId ??= uuid();
+    $match = MatchPayload::parse($input);
+    $matchRepo->save($userId, $clientId, $match, MatchStats::analyze($match));
+
+    return $clientId;
+};
+$reader = new SocialMatchReader($main);
+$audit = new MatchAudit();
+$recorder = new ChallengeRecorder($reader, $audit, new SocialChallenges($social));
+$chPostId = static fn (string $uuid): int => (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$uuid])['id'];
+/** Výzva s termínem posunutým o $from/$to sekund od teď a hráči zapojenými před $joined sekundami. */
+$challengeAt = static function (array $c, int $from, int $to, array $joiners, int $joined) use ($chs, $host, $chInput, $chPostId, $social): array {
+    $uuid = $chs->create($host, uuid(), $chInput($c), null)['id'];
+    $postId = $chPostId($uuid);
+    foreach ($joiners as $u) {
+        $chs->joinChallenge($u, $uuid);
+    }
+    $social->query('UPDATE social_challenges SET starts_at = ?, ends_at = ? WHERE post_id = ?', [gmdate('Y-m-d H:i:s', time() + $from), gmdate('Y-m-d H:i:s', time() + $to), $postId]);
+    $social->query('UPDATE social_challenge_entries SET joined_at = ? WHERE post_id = ?', [gmdate('Y-m-d H:i:s', time() - $joined), $postId]);
+
+    return [$uuid, $postId];
+};
+$entry = static fn (int $postId, int $u): ?array => $social->fetch('SELECT * FROM social_challenge_entries WHERE post_id = ? AND user_id = ?', [$postId, $u]);
+$counted = static fn (int $postId, int $u): int => (int) $social->fetch('SELECT COUNT(*) AS n FROM social_challenge_matches WHERE post_id = ? AND user_id = ?', [$postId, $u])['n'];
+$day = 86400;
+
+// audit rejects forged visits
+$auditUser = $fresh();
+$lostId = $upload($auditUser, $avg552());
+$lostLog = $reader->finished($auditUser, $lostId)['log'];
+$wonId = $upload($auditUser, $x01($win12()));
+$wonLog = $reader->finished($auditUser, $wonId)['log'];
+check('reader finished shape', $reader->finished($auditUser, $lostId)['kind'] === 'local' && is_string($reader->finished($auditUser, $lostId)['finishedAt']) && is_array($lostLog['visits']));
+check('reader unknown match', $reader->finished($auditUser, uuid()) === null && $reader->finished($fresh(), $lostId) === null);
+$ownerVisits = static fn (array $log): array => array_keys(array_filter($log['visits'], static fn (array $v): bool => $v['player'] === 0));
+check('audit valid lost match', $audit->trusted($lostLog, 0) === true);
+check('audit valid won match', $audit->trusted($wonLog, 0) === true);
+$forged = $lostLog;
+$forged['visits'][$ownerVisits($lostLog)[0]]['darts'] = ['S20', 'S20', 'S19'];
+check('audit rejects darts sum', $audit->trusted($forged, 0) === false);
+$forged = $lostLog;
+$forged['visits'][$ownerVisits($lostLog)[0]]['darts'] = ['S20', 'S20', 'S10', 'S10'];
+check('audit rejects four darts', $audit->trusted($forged, 0) === false);
+$lastOwner = $ownerVisits($lostLog)[4];
+$forged = $lostLog;
+$forged['visits'][$lastOwner] = ['score' => 179, 'after' => $lostLog['visits'][$lastOwner]['before'] - 179, 'enteredAsTotal' => true] + $forged['visits'][$lastOwner];
+check('audit rejects score 179', $audit->trusted($forged, 0) === false);
+$forged['visits'][$lastOwner] = ['score' => 180, 'after' => $lostLog['visits'][$lastOwner]['before'] - 180] + $forged['visits'][$lastOwner];
+check('audit accepts entered total 180', $audit->trusted($forged, 0) === true);
+$forged = $lostLog;
+$second = $ownerVisits($lostLog)[1];
+$forged['visits'][$second]['before'] += 20;
+$forged['visits'][$second]['after'] += 20;
+check('audit rejects broken chain', $audit->trusted($forged, 0) === false);
+$forged = $lostLog;
+$forged['visits'][$second]['after'] -= 20;
+check('audit rejects after mismatch', $audit->trusted($forged, 0) === false);
+$forged = $lostLog;
+foreach ($ownerVisits($lostLog) as $i) {
+    $forged['visits'][$i]['before'] -= 20;
+    $forged['visits'][$i]['after'] -= 20;
+}
+check('audit rejects wrong leg start', $audit->trusted($forged, 0) === false);
+$closeIdx = $ownerVisits($wonLog)[3];
+$forged = $wonLog;
+$forged['visits'][$closeIdx]['darts'] = ['T15', 'S12', 'S12', 'S12'];
+check('audit rejects four dart close', $audit->trusted($forged, 0) === false);
+$singleId = $upload($auditUser, $x01([[0, 'T20 T20 S20'], [1, 'S1 S1 S1'], [0, 'T20 T20 S20'], [1, 'S1 S1 S1'], [0, 'T20 T20 S20'], [1, 'S1 S1 S1'], [0, 'T17 S10 D10']]));
+$singleLog = $reader->finished($auditUser, $singleId)['log'];
+check('audit valid D10 close', $audit->trusted($singleLog, 0) === true);
+$forged = $singleLog;
+$forged['visits'][array_key_last($forged['visits'])]['darts'] = ['T17', 'S10', 'S20'];
+check('audit rejects single close at double out', $audit->trusted($forged, 0) === false);
+$forged = $singleLog;
+$forged['visits'][array_key_last($forged['visits'])]['bust'] = true;
+check('audit rejects bust with score', $audit->trusted($forged, 0) === false);
+$forged = $lostLog;
+$forged['players'][0]['result'] = 'won';
+check('audit rejects win without own close', $audit->trusted($forged, 0) === false);
+$bustId = $upload($auditUser, $x01([[0, 'T20 T20 T20'], [1, 'S1 S1 S1'], [0, 'T20 T20 T20'], [1, 'S1 S1 S1'], [0, 'T20 T20 T20'], [1, 'S1 S1 S1'], [0, 'T20 T19 D12']]));
+check('audit valid with bust', $audit->trusted($reader->finished($auditUser, $bustId)['log'], 0) === true);
+$cricket = $reader->finished($auditUser, $upload($auditUser, ['status' => 'finished', 'config' => ['mode' => 'cricket'], 'players' => [['id' => uuid(), 'kind' => 'owner'], ['id' => uuid(), 'kind' => 'guest']],
+    'visits' => [['player' => 0, 'leg' => 1, 'darts' => [['s' => 20, 'm' => 3]], 'score' => 0]], 'winner' => 0, 'finishedAt' => gmdate('c', time() - 60)]))['log'];
+check('audit non-x01 trusted', $audit->trusted($cricket, 0) === true);
+
+// challenge records average
+$pa = $fresh();
+[$avgId, $avgPost] = $challengeAt(['discipline' => 'average'], -3 * $day, 4 * $day, [$pa], 2 * $day);
+$m1 = $upload($pa, $avg552(['at' => time() - $day]));
+$recorder->recordMatch($pa, $m1);
+check('challenge records first average', (float) $entry($avgPost, $pa)['value'] === 55.2);
+$t2 = time() - 12 * 3600;
+$m2 = $upload($pa, $avg614(['at' => $t2]));
+$recorder->recordMatch($pa, $m2);
+$e = $entry($avgPost, $pa);
+check('challenge records average', (float) $e['value'] === 61.4 && $e['best_match_uuid'] === $m2
+    && $e['reached_at'] === gmdate('Y-m-d H:i:s', $t2) && $counted($avgPost, $pa) === 2);
+$m3 = $upload($pa, $avg552(['at' => time() - 6 * 3600]));
+$recorder->recordMatch($pa, $m3);
+$e = $entry($avgPost, $pa);
+check('challenge worse average keeps best', (float) $e['value'] === 61.4 && $e['best_match_uuid'] === $m2 && $e['reached_at'] === gmdate('Y-m-d H:i:s', $t2));
+check('challenge present shows my value', $chs->show($pa, $avgId)['challenge']['me']['value'] === 61.4);
+$viaHelper = $upload($pa, $avg552(['at' => time() - 3 * 3600]));
+record_challenge_match($pa, $viaHelper);
+check('record_challenge_match helper wiring', $counted($avgPost, $pa) === 4);
+
+// challenge records sums
+$ps = $fresh();
+[$sumId, $sumPost] = $challengeAt(['discipline' => 'oneEighties', 'goal' => 5], -3 * $day, 4 * $day, [$ps], 2 * $day);
+$s1 = $upload($ps, $x01($two180(), ['at' => time() - $day]));
+$recorder->recordMatch($ps, $s1);
+check('challenge sums first', (float) $entry($sumPost, $ps)['value'] === 2.0 && $entry($sumPost, $ps)['completed_at'] === null);
+$s2 = $upload($ps, $x01(array_merge($two180(1), [[0, 'T20 T20 T20', 2], [1, 'S1 S1 S1', 2], [0, 'T20 S20 S20', 2], [1, 'S1 S1 S1', 2], [0, 'T20 T20 S20', 2], [1, 'S1 S1 S1', 2], [0, 'T15 S12 D12', 2]]), ['legs' => 2, 'at' => $ts2 = time() - 3600]));
+check('challenge three 180 fixture', ($reader->finished($ps, $s2)['log']['players'][0]['stats']['scores180'] ?? 0) === 3);
+$recorder->recordMatch($ps, $s2);
+$e = $entry($sumPost, $ps);
+$sumShown = $chs->show($ps, $sumId)['challenge'];
+check('challenge records sums', (float) $e['value'] === 5.0 && $e['completed_at'] === gmdate('Y-m-d H:i:s', $ts2)
+    && $sumShown['completed'] === 1 && $sumShown['me']['completedAt'] !== null);
+$s3 = $upload($ps, $x01($one180(), ['at' => time() - 1800]));
+$recorder->recordMatch($ps, $s3);
+check('challenge completed counted once', (float) $entry($sumPost, $ps)['value'] === 6.0 && $chs->show($ps, $sumId)['challenge']['completed'] === 1
+    && $entry($sumPost, $ps)['completed_at'] === gmdate('Y-m-d H:i:s', $ts2));
+$zero = $upload($ps, $avg552(['at' => time() - 600]));
+$recorder->recordMatch($ps, $zero);
+check('challenge sum ignores match without 180', $counted($sumPost, $ps) === 3 && (float) $entry($sumPost, $ps)['value'] === 6.0);
+
+// challenge records legDarts min
+$pl = $fresh();
+[$ldId, $ldPost] = $challengeAt(['discipline' => 'legDarts'], -3 * $day, 4 * $day, [$pl], 2 * $day);
+$recorder->recordMatch($pl, $upload($pl, $x01($win12(), ['at' => time() - $day])));
+$recorder->recordMatch($pl, $upload($pl, $x01($win15(), ['at' => time() - 3600])));
+check('challenge records legDarts min', (float) $entry($ldPost, $pl)['value'] === 12.0 && $counted($ldPost, $pl) === 2);
+$recorder->recordMatch($pl, $upload($pl, $avg552(['at' => time() - 1800])));
+check('challenge legDarts ignores lost leg', $counted($ldPost, $pl) === 2);
+
+// challenge wins
+$pw = $fresh();
+[$winId, $winPost] = $challengeAt(['discipline' => 'wins', 'goal' => 3], -3 * $day, 4 * $day, [$pw], 2 * $day);
+$recorder->recordMatch($pw, $upload($pw, $x01($win12(), ['kinds' => ['owner', 'bot'], 'at' => time() - $day])));
+check('challenge win against bot ignored', $entry($winPost, $pw)['value'] === null && $counted($winPost, $pw) === 0);
+$recorder->recordMatch($pw, $upload($pw, $x01($win12(), ['kinds' => ['owner', 'ghost'], 'at' => time() - $day])));
+check('challenge win against ghost ignored', $counted($winPost, $pw) === 0);
+$recorder->recordMatch($pw, $upload($pw, $avg552(['at' => time() - $day])));
+check('challenge lost match no win', $counted($winPost, $pw) === 0);
+$recorder->recordMatch($pw, $upload($pw, $x01($win12(), ['at' => time() - 3600])));
+check('challenge wins against guest', (float) $entry($winPost, $pw)['value'] === 1.0 && $counted($winPost, $pw) === 1);
+$recorder->recordMatch($pw, $upload($pw, $x01($win15(), ['kinds' => ['owner', 'friend', 'guest'], 'at' => time() - 1800])));
+check('challenge wins sum', (float) $entry($winPost, $pw)['value'] === 2.0);
+$forgedWin = $upload($pw, $x01($win12(), ['at' => time() - 1200]));
+$fw = $reader->finished($pw, $forgedWin)['log'];
+$fw['visits'][array_key_last($fw['visits'])]['darts'] = ['T15', 'S12', 'S12'];
+$main->query('UPDATE matches SET log = ? WHERE user_id = ? AND client_id = ?', [json_encode($fw), $pw, $forgedWin]);
+$recorder->recordMatch($pw, $forgedWin);
+check('challenge forged win ignored', (float) $entry($winPost, $pw)['value'] === 2.0);
+
+// challenge window and dedupe
+$pd = $fresh();
+[$wId, $wPost] = $challengeAt(['discipline' => 'average'], -3 * $day, 4 * $day, [$pd], 2 * $day);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - (int) (2.5 * $day)])));
+check('challenge match before join ignored', $counted($wPost, $pd) === 0 && $entry($wPost, $pd)['value'] === null);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - $day, 'start' => 301])));
+check('challenge 301 ignored for average', $counted($wPost, $pd) === 0);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - $day, 'handicap' => ['outRule' => 'straight']])));
+check('challenge handicap ignored', $counted($wPost, $pd) === 0);
+$dup = $upload($pd, $avg552(['at' => time() - $day]));
+$recorder->recordMatch($pd, $dup);
+$recorder->recordMatch($pd, $dup);
+$upload($pd, $avg552(['at' => time() - $day]), $dup);
+$recorder->recordMatch($pd, $dup);
+check('challenge same match counted once', $counted($wPost, $pd) === 1 && (float) $entry($wPost, $pd)['value'] === 55.2);
+[$w2Id, $w2Post] = $challengeAt(['discipline' => 'average'], -1 * $day, 6 * $day, [$pd], 5 * $day);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - 2 * $day])));
+check('challenge match before startsAt ignored', $counted($w2Post, $pd) === 0);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - 3600])));
+check('challenge match inside window counted', $counted($w2Post, $pd) === 1);
+[$w3Id, $w3Post] = $challengeAt(['discipline' => 'average'], -3 * $day, -3600, [$pd], 2 * $day);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - 1800])));
+check('challenge match after endsAt ignored', $counted($w3Post, $pd) === 0);
+$notJoined = $fresh();
+$recorder->recordMatch($notJoined, $upload($notJoined, $avg614(['at' => time() - 3600])));
+check('challenge not joined ignored', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_challenge_matches WHERE user_id = ?', [$notJoined])['n'] === 0);
+$forgedAvg = $upload($pd, $avg614(['at' => time() - 600]));
+$fa = $reader->finished($pd, $forgedAvg)['log'];
+$fa['visits'][0]['darts'] = ['T20', 'T20', 'S20'];
+$main->query('UPDATE matches SET log = ? WHERE user_id = ? AND client_id = ?', [json_encode($fa), $pd, $forgedAvg]);
+$w2Before = $counted($w2Post, $pd);
+$recorder->recordMatch($pd, $forgedAvg);
+check('challenge forged local match ignored', $counted($w2Post, $pd) === $w2Before);
+
+// online match counts without audit
+$main->query("UPDATE matches SET kind = 'online' WHERE user_id = ? AND client_id = ?", [$pd, $forgedAvg]);
+$recorder->recordMatch($pd, $forgedAvg);
+check('online match counts without audit', $counted($w2Post, $pd) === $w2Before + 1);
+$main->query("UPDATE matches SET status = 'abandoned' WHERE user_id = ? AND client_id = ?", [$pd, $dup]);
+check('reader ignores unfinished', $reader->finished($pd, $dup) === null);
+
+// leaderboard ties and order
+[$la, $lb, $lc, $ld, $le] = [$fresh(), $fresh(), $fresh(), $fresh(), $fresh()];
+[$lbId, $lbPost] = $challengeAt(['discipline' => 'average'], -3 * $day, 4 * $day, [$la, $lb, $lc, $ld, $le], 2 * $day);
+$recorder->recordMatch($la, $upload($la, $avg614(['at' => time() - 10 * 3600])));
+$recorder->recordMatch($lb, $upload($lb, $avg614(['at' => time() - 20 * 3600])));
+$recorder->recordMatch($lc, $upload($lc, $avg552(['at' => time() - 3600])));
+$recorder->recordMatch($le, $upload($le, $avg552(['at' => time() - 7200])));
+$board = $chs->challengeLeaderboard($la, $lbId);
+$names = array_map(static fn (array $l): string => $l['author']['username'], $board['entries']);
+$byId = array_column($main->fetchAll('SELECT id, username FROM users'), 'username', 'id');
+check('leaderboard ties and order', $names === [$byId[$lb], $byId[$la], $byId[$le], $byId[$lc], $byId[$ld]]
+    && array_column($board['entries'], 'rank') === [1, 2, 3, 4, null]
+    && array_column($board['entries'], 'value') === [61.4, 61.4, 55.2, 55.2, null]);
+check('leaderboard me', $board['me'] === ['rank' => 2, 'value' => 61.4, 'completedAt' => null]);
+check('leaderboard me not joined', $chs->challengeLeaderboard($host, $lbId)['me'] === null);
+check('leaderboard entry shape', array_keys($board['entries'][0]) === ['rank', 'author', 'value', 'completedAt'] && isset($board['entries'][0]['author']['publicId']));
+$lbShown = $chs->show($ld, $lbId)['challenge'];
+check('leaderboard present top max 3', count($lbShown['top']) === 3 && array_column($lbShown['top'], 'rank') === [1, 2, 3] && $lbShown['me']['rank'] === null);
+[$ldId2, $ldPost2] = $challengeAt(['discipline' => 'legDarts'], -3 * $day, 4 * $day, [$la, $lb], 2 * $day);
+$recorder->recordMatch($la, $upload($la, $x01($win15(), ['at' => time() - 3600])));
+$recorder->recordMatch($lb, $upload($lb, $x01($win12(), ['at' => time() - 1800])));
+check('leaderboard legDarts ascending', array_column($chs->challengeLeaderboard($la, $ldId2)['entries'], 'value') === [12.0, 15.0]
+    && $chs->challengeLeaderboard($la, $ldId2)['entries'][0]['author']['username'] === $byId[$lb]);
+[$goalId, $goalPost] = $challengeAt(['discipline' => 'oneEighties', 'goal' => 2], -3 * $day, 4 * $day, [$la, $lb, $lc], 2 * $day);
+$recorder->recordMatch($la, $upload($la, $x01($two180(), ['at' => $tg = time() - 20 * 3600])));
+$recorder->recordMatch($lb, $upload($lb, $x01($two180(), ['at' => time() - 10 * 3600])));
+$recorder->recordMatch($lb, $upload($lb, $x01($one180(), ['at' => time() - 5 * 3600])));
+$recorder->recordMatch($lc, $upload($lc, $x01($one180(), ['at' => time() - 30 * 3600])));
+$goalBoard = $chs->challengeLeaderboard($lc, $goalId);
+check('leaderboard goal completed first by completedAt', array_map(static fn (array $l): string => $l['author']['username'], $goalBoard['entries']) === [$byId[$la], $byId[$lb], $byId[$lc]]
+    && array_column($goalBoard['entries'], 'value') === [2.0, 3.0, 1.0] && $goalBoard['entries'][0]['completedAt'] === gmdate('Y-m-d\TH:i:s\Z', $tg)
+    && $goalBoard['entries'][2]['completedAt'] === null);
+check('leaderboard goal me rank', $chs->show($lb, $goalId)['challenge']['me']['rank'] === 2 && $goalBoard['me']['rank'] === 3);
+$hiddenBoard = $chs->create($host, uuid(), $chInput() + ['audience' => 'me'], null)['id'];
+check('leaderboard hidden post not found', throws(fn () => $chs->challengeLeaderboard($ben, $hiddenBoard), SocialNotFound::class));
+check('leaderboard non-challenge', $message(fn () => $chs->challengeLeaderboard($host, $chs->create($host, uuid(), ['kind' => 'text', 'body' => 'x'], null)['id'])) === 'Tohle není výzva.');
+
+// recorder failure keeps match upload
+$previousLog = ini_set('error_log', '/dev/null');
+$broken = new Database(['database' => 'dartiqo_missing_test'] + $cfg);
+$failId = $upload($pd, $avg614(['at' => time() - 300]));
+check('recorder failure keeps match upload', !throws(fn () => (new ChallengeRecorder($reader, $audit, new SocialChallenges($broken)))->recordMatch($pd, $failId), Throwable::class)
+    && !throws(fn () => (new ChallengeRecorder($reader, $audit, new SocialChallenges($main)))->recordMatch($pd, $failId), Throwable::class)
+    && !throws(fn () => (new ChallengeRecorder(new SocialMatchReader($broken), $audit, new SocialChallenges($social)))->recordMatch($pd, $failId), Throwable::class)
+    && $reader->finished($pd, $failId) !== null);
+ini_set('error_log', $previousLog === false ? '' : $previousLog);
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));

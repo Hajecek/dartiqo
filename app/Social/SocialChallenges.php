@@ -75,20 +75,23 @@ final class SocialChallenges
 
     /**
      * Žebříček výzvy: podle hodnoty (u legDarts vzestupně, jinak sestupně), při shodě dřívější reached_at.
+     * U cíle jsou nejdřív splnění podle completed_at, potom podle hodnoty.
      * Hráči bez hodnoty jsou na konci a mají pořadí null. Shodná hodnota i čas mají stejné pořadí.
      *
      * @return list<array{rank: ?int, user_id: int, value: ?float, reached_at: ?string, completed_at: ?string}>
      */
     public function leaderboard(int $postId, int $limit): array
     {
-        $challenge = $this->db->fetch('SELECT discipline FROM social_challenges WHERE post_id = ?', [$postId]);
+        $challenge = $this->db->fetch('SELECT discipline, format FROM social_challenges WHERE post_id = ?', [$postId]);
         if ($challenge === null) {
             return [];
         }
         $direction = $challenge['discipline'] === 'legDarts' ? 'ASC' : 'DESC';
+        $goal = $challenge['format'] === 'goal';
+        $completed = $goal ? 'completed_at IS NULL, completed_at ASC, ' : '';
         $rows = $this->db->fetchAll(
             "SELECT user_id, value, reached_at, completed_at FROM social_challenge_entries WHERE post_id = ?
-             ORDER BY value IS NULL, value {$direction}, reached_at IS NULL, reached_at ASC, user_id ASC LIMIT " . max(0, $limit),
+             ORDER BY value IS NULL, {$completed}value {$direction}, reached_at IS NULL, reached_at ASC, user_id ASC LIMIT " . max(0, $limit),
             [$postId]
         );
         $out = [];
@@ -100,7 +103,7 @@ final class SocialChallenges
             if ($row['value'] === null) {
                 $rank = null;
             } else {
-                $key = $row['value'] . '|' . ($row['reached_at'] ?? '');
+                $key = ($goal ? ($row['completed_at'] ?? '') . '|' : '') . $row['value'] . '|' . ($row['reached_at'] ?? '');
                 if ($key !== $previous) {
                     $rank = $position;
                     $previous = $key;
@@ -119,7 +122,27 @@ final class SocialChallenges
     }
 
     /**
-     * Pořadí jednoho hráče s hodnotou: 1 + počet hráčů, kteří jsou přede mnou.
+     * Můj řádek žebříčku (i mimo zobrazený výřez), nebo null, když se hráč nezapojil.
+     *
+     * @return array{rank: ?int, value: ?float, completed_at: ?string}|null
+     */
+    public function standing(int $postId, int $userId): ?array
+    {
+        $challenge = $this->db->fetch('SELECT * FROM social_challenges WHERE post_id = ?', [$postId]);
+        $entry = $this->db->fetch('SELECT * FROM social_challenge_entries WHERE post_id = ? AND user_id = ?', [$postId, $userId]);
+        if ($challenge === null || $entry === null) {
+            return null;
+        }
+
+        return [
+            'rank' => $entry['value'] === null ? null : $this->rank($challenge, $entry),
+            'value' => $entry['value'] === null ? null : (float) $entry['value'],
+            'completed_at' => $entry['completed_at'],
+        ];
+    }
+
+    /**
+     * Pořadí jednoho hráče s hodnotou: 1 + počet hráčů, kteří jsou přede mnou (stejně jako leaderboard()).
      *
      * @param array<string, mixed> $challenge
      * @param array<string, mixed> $entry
@@ -128,13 +151,112 @@ final class SocialChallenges
     {
         $cmp = $challenge['discipline'] === 'legDarts' ? '<' : '>';
         $never = '9999-12-31 23:59:59';
+        $better = "(value {$cmp} ? OR (value = ? AND COALESCE(reached_at, ?) < ?))";
+        $params = [$entry['value'], $entry['value'], $never, $entry['reached_at'] ?? $never];
+        if ($challenge['format'] === 'goal') {
+            // Kdo splnil dřív, je výš; při stejném (nebo žádném) splnění rozhoduje hodnota.
+            $done = $entry['completed_at'] ?? $never;
+            $better = "(COALESCE(completed_at, ?) < ? OR (COALESCE(completed_at, ?) = ? AND {$better}))";
+            $params = [$never, $done, $never, $done, ...$params];
+        }
         $row = $this->db->fetch(
-            "SELECT COUNT(*) AS ahead FROM social_challenge_entries WHERE post_id = ? AND value IS NOT NULL
-             AND (value {$cmp} ? OR (value = ? AND COALESCE(reached_at, ?) < ?))",
-            [$entry['post_id'], $entry['value'], $entry['value'], $never, $entry['reached_at'] ?? $never]
+            "SELECT COUNT(*) AS ahead FROM social_challenge_entries WHERE post_id = ? AND value IS NOT NULL AND {$better}",
+            [$entry['post_id'], ...$params]
         );
 
         return 1 + (int) ($row['ahead'] ?? 0);
+    }
+
+    /**
+     * Běžící výzvy, kterých se hráč účastní a kam patří zápas dohraný v $finishedAt
+     * (v termínu výzvy a po zapojení hráče).
+     *
+     * @return list<array<string, mixed>> řádky social_challenges
+     */
+    public function activeFor(int $userId, string $finishedAt): array
+    {
+        return $this->db->fetchAll(
+            'SELECT c.* FROM social_challenge_entries e
+             JOIN social_challenges c ON c.post_id = e.post_id
+             WHERE e.user_id = ? AND e.joined_at < ? AND c.starts_at <= ? AND c.ends_at >= ? AND c.ends_at > UTC_TIMESTAMP()',
+            [$userId, $finishedAt, $finishedAt, $finishedAt]
+        );
+    }
+
+    /**
+     * Zapíše hodnotu zápasu do výzvy (jeden zápas jednou) a přepočítá hráčovu hodnotu, čas jejího dosažení,
+     * nejlepší zápas a splnění cíle. Vše v jedné transakci pod zámkem řádku zapojení.
+     *
+     * @param array<string, mixed> $challenge řádek social_challenges
+     */
+    public function record(array $challenge, int $userId, string $matchUuid, float $value, string $finishedAt): void
+    {
+        $postId = (int) $challenge['post_id'];
+        $this->db->transaction(function () use ($challenge, $postId, $userId, $matchUuid, $value, $finishedAt): void {
+            $entry = $this->db->fetch('SELECT * FROM social_challenge_entries WHERE post_id = ? AND user_id = ? FOR UPDATE', [$postId, $userId]);
+            if ($entry === null) {
+                return;
+            }
+            $inserted = $this->db->query(
+                'INSERT IGNORE INTO social_challenge_matches (post_id, user_id, match_uuid, value, finished_at) VALUES (?, ?, ?, ?, ?)',
+                [$postId, $userId, $matchUuid, $value, $finishedAt]
+            )->rowCount();
+            if ($inserted === 0) {
+                return;
+            }
+            $matches = $this->db->fetchAll(
+                'SELECT match_uuid, value, finished_at FROM social_challenge_matches WHERE post_id = ? AND user_id = ? ORDER BY finished_at ASC, match_uuid ASC',
+                [$postId, $userId]
+            );
+            $goal = $challenge['format'] === 'goal' && $challenge['goal_value'] !== null ? (float) $challenge['goal_value'] : null;
+            $result = self::standingFrom((string) $challenge['discipline'], $goal, $matches);
+            $this->db->query(
+                'UPDATE social_challenge_entries SET value = ?, reached_at = ?, best_match_uuid = ?, completed_at = ? WHERE post_id = ? AND user_id = ?',
+                [$result['value'], $result['reached_at'], $result['best'], $result['completed_at'], $postId, $userId]
+            );
+            if ($entry['completed_at'] === null && $result['completed_at'] !== null) {
+                $this->db->query('UPDATE social_challenges SET completed_count = completed_count + 1 WHERE post_id = ?', [$postId]);
+            }
+        });
+    }
+
+    /**
+     * Hodnota hráče ze všech jeho započítaných zápasů (seřazených podle konce zápasu).
+     * reached_at je konec zápasu, kterým hráč aktuální hodnoty poprvé dosáhl, completed_at konec zápasu,
+     * kterým poprvé splnil cíl. Nejlepší zápas je u součtů ten s nejvyšším příspěvkem.
+     *
+     * @param list<array<string, mixed>> $matches match_uuid, value, finished_at
+     * @return array{value: float, reached_at: string, best: string, completed_at: ?string}
+     */
+    private static function standingFrom(string $discipline, ?float $goal, array $matches): array
+    {
+        $sum = in_array($discipline, ChallengeRecorder::SUMS, true);
+        $lower = $discipline === 'legDarts';
+        $value = null;
+        $reached = '';
+        $best = '';
+        $bestValue = null;
+        $completed = null;
+        foreach ($matches as $m) {
+            $v = (float) $m['value'];
+            if ($sum) {
+                $value = ($value ?? 0.0) + $v;
+                $reached = (string) $m['finished_at'];
+                if ($bestValue === null || $v > $bestValue) {
+                    $bestValue = $v;
+                    $best = (string) $m['match_uuid'];
+                }
+            } elseif ($value === null || ($lower ? $v < $value : $v > $value)) {
+                $value = $v;
+                $reached = (string) $m['finished_at'];
+                $best = (string) $m['match_uuid'];
+            }
+            if ($completed === null && $goal !== null && ($lower ? $value <= $goal : $value >= $goal)) {
+                $completed = (string) $m['finished_at'];
+            }
+        }
+
+        return ['value' => round((float) $value, 2), 'reached_at' => $reached, 'best' => $best, 'completed_at' => $completed];
     }
 
     /**

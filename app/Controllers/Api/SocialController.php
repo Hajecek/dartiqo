@@ -273,6 +273,13 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true] + $this->service()->leaveChallenge((int) $user['id'], $this->uuid($params)));
     }
 
+    /** GET /social/posts/{id}/challenge/leaderboard: žebříček výzvy a můj řádek. */
+    public function challengeLeaderboard(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->challengeLeaderboard((int) $user['id'], $this->uuid($params)));
+    }
+
     /** GET /social/posts/{id}/poll/voters: kdo hlasoval (jen u neanonymní ankety). */
     public function pollVoters(Request $request, array $params = []): void
     {

@@ -11,9 +11,11 @@ use App\Services\OnlinePresence;
 use App\Services\OnlineX01;
 use App\Services\PushService;
 use App\Services\RankedLeagues;
+use Closure;
 use InvalidArgumentException;
 use PDOException;
 use RuntimeException;
+use Throwable;
 
 /**
  * Online zápas je řádek v matches. Hostitel v něm drží lobby a živý stav.
@@ -28,8 +30,42 @@ final class OnlineMatchRepository
     /** Stejný tvar jako u přihlášení, ať chybějící kód netrvá kratší dobu než špatné heslo. */
     private const DUMMY_HASH = '$2y$10$cfTFYdLxJUiEHUjxUx5X5OQflWLcI1W39ADvTg6Be.EqDGD.Xl5z2';
 
-    public function __construct(private readonly Database $db)
+    /** @var list<array{0: int, 1: string}> hráči (userId, client_id), kterým v běžící transakci dohrál zápas */
+    private array $finishedMirrors = [];
+
+    /** @var Closure(int, string): void co se stane s dohraným zápasem hráče po commitu (výchozí: výzvy v Social) */
+    private readonly Closure $matchFinished;
+
+    /** @param (Closure(int, string): void)|null $matchFinished pro testy; výchozí record_challenge_match() */
+    public function __construct(private readonly Database $db, ?Closure $matchFinished = null)
     {
+        $this->matchFinished = $matchFinished ?? static fn (int $userId, string $clientId) => record_challenge_match($userId, $clientId);
+    }
+
+    /**
+     * Transakce hlavní DB. Dohrané zápasy (řádky finished z upsertMirror) se předají dál až po commitu,
+     * takže chyba v Social nemůže online zápas vrátit zpátky ani rozbít.
+     */
+    private function transaction(callable $callback): mixed
+    {
+        $this->finishedMirrors = [];
+        try {
+            $result = $this->db->transaction($callback);
+        } catch (Throwable $e) {
+            $this->finishedMirrors = [];
+            throw $e;
+        }
+        $finished = $this->finishedMirrors;
+        $this->finishedMirrors = [];
+        foreach ($finished as [$userId, $clientId]) {
+            try {
+                ($this->matchFinished)($userId, $clientId);
+            } catch (Throwable $e) {
+                error_log('OnlineMatchRepository: dohraný zápas ' . $clientId . ': ' . $e->getMessage());
+            }
+        }
+
+        return $result;
     }
 
     /** @param array<string, mixed> $match @return array<string, mixed> */
@@ -56,7 +92,7 @@ final class OnlineMatchRepository
         $rules = $lobby['rules'];
         $hash = self::hash((string) ($lobby['password'] ?? ''));
 
-        return $this->db->transaction(function (Database $db) use ($user, $rules, $hash, $lobby): array {
+        return $this->transaction(function (Database $db) use ($user, $rules, $hash, $lobby): array {
             $userId = (int) $user['id'];
             $this->lockUser($db, $userId);
             $this->releaseRows($db, $userId, $this->lockInOrder($db, $this->openIds($db, $userId)));
@@ -124,7 +160,7 @@ final class OnlineMatchRepository
     {
         $error = null;
         $notice = null;
-        $view = $this->db->transaction(function (Database $db) use ($user, $code, $password, $inviteId, &$error, &$notice): array {
+        $view = $this->transaction(function (Database $db) use ($user, $code, $password, $inviteId, &$error, &$notice): array {
             $userId = (int) $user['id'];
             $this->lockUser($db, $userId);
             $this->assertNotLocked($db, $userId, $code);
@@ -199,7 +235,7 @@ final class OnlineMatchRepository
     {
         $error = null;
         $notice = null;
-        $view = $this->db->transaction(function (Database $db) use ($user, $publicId, &$error, &$notice): array {
+        $view = $this->transaction(function (Database $db) use ($user, $publicId, &$error, &$notice): array {
             $userId = (int) $user['id'];
             $this->lockUser($db, $userId);
             $peek = $db->fetch(
@@ -263,7 +299,7 @@ final class OnlineMatchRepository
     {
         $hash = $lobby['password'] === null ? null : self::hash($lobby['password']);
         $error = null;
-        $view = $this->db->transaction(function (Database $db) use ($user, $publicId, $lobby, $hash, &$error): array {
+        $view = $this->transaction(function (Database $db) use ($user, $publicId, $lobby, $hash, &$error): array {
             $userId = (int) $user['id'];
             $this->lockUser($db, $userId);
             $match = $this->settle($db, $this->requireMatch($db, $publicId));
@@ -512,7 +548,7 @@ final class OnlineMatchRepository
     public function current(int $userId): ?array
     {
         $notice = null;
-        $view = $this->db->transaction(function (Database $db) use ($userId, &$notice): ?array {
+        $view = $this->transaction(function (Database $db) use ($userId, &$notice): ?array {
             $this->lockUser($db, $userId);
             $row = $db->fetch(
                 'SELECT id
@@ -545,7 +581,7 @@ final class OnlineMatchRepository
     public function show(int $userId, string $publicId): array
     {
         $notice = null;
-        $view = $this->db->transaction(function (Database $db) use ($userId, $publicId, &$notice): array {
+        $view = $this->transaction(function (Database $db) use ($userId, $publicId, &$notice): array {
             $this->lockUser($db, $userId);
             $match = $this->requireMatch($db, $publicId);
             $this->requireMember($this->players($db, (int) $match['id']), $userId);
@@ -563,7 +599,7 @@ final class OnlineMatchRepository
     /** @return array<string, mixed> */
     public function ready(int $userId, string $publicId, bool $ready): array
     {
-        return $this->db->transaction(function (Database $db) use ($userId, $publicId, $ready): array {
+        return $this->transaction(function (Database $db) use ($userId, $publicId, $ready): array {
             $this->lockUser($db, $userId);
             $match = $this->settle($db, $this->requireMatch($db, $publicId));
             $member = $this->requireMember($this->players($db, (int) $match['id']), $userId);
@@ -599,7 +635,7 @@ final class OnlineMatchRepository
     {
         $error = null;
         $notice = null;
-        $view = $this->db->transaction(function (Database $db) use ($user, $publicId, &$error, &$notice): array {
+        $view = $this->transaction(function (Database $db) use ($user, $publicId, &$error, &$notice): array {
             $userId = (int) $user['id'];
             $this->lockUser($db, $userId);
             $match = $this->settle($db, $this->requireMatch($db, $publicId));
@@ -668,7 +704,7 @@ final class OnlineMatchRepository
     {
         $error = null;
         $notice = null;
-        $view = $this->db->transaction(function (Database $db) use ($user, $publicId, $dart, &$error, &$notice): array {
+        $view = $this->transaction(function (Database $db) use ($user, $publicId, $dart, &$error, &$notice): array {
             $userId = (int) $user['id'];
             $this->lockUser($db, $userId);
             $match = $this->settle($db, $this->requireMatch($db, $publicId));
@@ -748,7 +784,7 @@ final class OnlineMatchRepository
     public function abandon(array $user, string $publicId): array
     {
         $notice = null;
-        $view = $this->db->transaction(function (Database $db) use ($user, $publicId, &$notice): array {
+        $view = $this->transaction(function (Database $db) use ($user, $publicId, &$notice): array {
             $userId = (int) $user['id'];
             $this->lockUser($db, $userId);
             $match = $this->requireMatch($db, $publicId);
@@ -816,7 +852,7 @@ final class OnlineMatchRepository
         }
         $this->assertFriends($userId, $friendId);
         $notice = null;
-        $view = $this->db->transaction(function (Database $db) use ($user, $userId, $publicId, $friendId, &$notice): array {
+        $view = $this->transaction(function (Database $db) use ($user, $userId, $publicId, $friendId, &$notice): array {
             $this->lockUser($db, $userId);
             $match = $this->settle($db, $this->requireMatch($db, $publicId));
             $this->requireMember($this->players($db, (int) $match['id']), $userId);
@@ -1428,6 +1464,9 @@ final class OnlineMatchRepository
             'updated_at' => $now,
             'log' => self::json($log),
         ];
+        if ($status === 'finished') {
+            $this->finishedMirrors[] = [$userId, (string) $match['public_id']];
+        }
         if ($rowId !== null) {
             $db->update('matches', $columns, 'id = :id', ['id' => $rowId]);
 

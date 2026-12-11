@@ -102,6 +102,9 @@ final class SocialService
     /** Kolik načtených příspěvků jde obnovit jedním dotazem. */
     public const LIVE_MAX = 50;
 
+    /** Nejvíc řádků žebříčku výzvy. */
+    public const CHALLENGE_LEADERBOARD_LIMIT = 200;
+
     /**
      * Živá aktualizace feedu: čerstvý stav načtených příspěvků a nové příspěvky od kurzoru.
      * Příspěvek, který v `posts` chybí, už divák vidět nemá (smazaný, skrytý, soukromý autor).
@@ -637,6 +640,33 @@ final class SocialService
         $this->repo->challenges()->leave((int) $post['id'], $viewerId);
 
         return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /**
+     * Žebříček výzvy (nejvýš 200 řádků) a můj řádek. Jen pro toho, kdo příspěvek vidí.
+     * Hráče, které mám skryté, nevidím, ale jejich pořadí zůstane.
+     *
+     * @return array{entries: list<array{rank: ?int, author: array<string, mixed>, value: ?float, completedAt: ?string}>, me: ?array{rank: ?int, value: ?float, completedAt: ?string}}
+     */
+    public function challengeLeaderboard(int $viewerId, string $uuid): array
+    {
+        $postId = (int) $this->challengePost($viewerId, $uuid)['id'];
+        $lines = $this->repo->challenges()->leaderboard($postId, self::CHALLENGE_LEADERBOARD_LIMIT);
+        $people = $this->people->users(array_column($lines, 'user_id'));
+        $hidden = array_flip($this->people->hiddenAuthors($viewerId));
+        $iso = static fn (?string $utc): ?string => $utc === null ? null : gmdate('Y-m-d\TH:i:s\Z', (int) strtotime($utc . ' UTC'));
+        $entries = [];
+        foreach ($lines as $line) {
+            if (isset($people[$line['user_id']]) && !isset($hidden[$line['user_id']])) {
+                $entries[] = ['rank' => $line['rank'], 'author' => $people[$line['user_id']], 'value' => $line['value'], 'completedAt' => $iso($line['completed_at'])];
+            }
+        }
+        $me = $this->repo->challenges()->standing($postId, $viewerId);
+
+        return [
+            'entries' => $entries,
+            'me' => $me === null ? null : ['rank' => $me['rank'], 'value' => $me['value'], 'completedAt' => $iso($me['completed_at'])],
+        ];
     }
 
     /** @return array<string, mixed> */
