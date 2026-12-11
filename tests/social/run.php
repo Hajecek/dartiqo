@@ -652,7 +652,23 @@ check('edit poll body before vote', $svc->edit($anna, $pe['id'], ['body' => 'Jin
 $pv = $svc->create($anna, uuid(), $poll(['options' => ['a', 'b']]), null);
 $svc->vote($ben, $pv['id'], [$pv['poll']['options'][0]['id']]);
 check('poll editable shrinks after vote', $svc->show($anna, $pv['id'])['editable'] === ['location', 'audience', 'comments']);
-check('edit poll body after vote', throws(fn () => $svc->edit($anna, $pv['id'], ['body' => 'Změna?']), InvalidArgumentException::class));
+check('edit poll body after vote', throws(fn () => $svc->edit($anna, $pv['id'], ['body' => 'Změna?']), InvalidArgumentException::class)
+    && !throws(fn () => $svc->edit($anna, $pv['id'], ['audience' => 'everyone']), InvalidArgumentException::class));
+try {
+    $svc->edit($anna, $pv['id'], ['body' => 'Změna?']);
+    check('edit poll body after vote message', false);
+} catch (SocialNotFound) {
+    check('edit poll body after vote message', false);
+} catch (InvalidArgumentException $ex) {
+    check('edit poll body after vote message', $ex->getMessage() === 'Tohle už po zveřejnění upravit nejde.');
+}
+// Souběh: rozhodnutí "jde upravit" je zastaralé, protože hlas přišel až po kontrole; zápis ho pod zámkem odmítne.
+$pr = $svc->create($anna, uuid(), $poll(['options' => ['a', 'b']]), null);
+$prId = (int) $pr['cursor'];
+$repoRace = new SocialRepository($social);
+$svc->vote($ben, $pr['id'], [$pr['poll']['options'][0]['id']]);
+check('stale edit decision rejected under lock', throws(fn () => $repoRace->updatePost($prId, ['body' => 'Podvod?'], ['mentions' => [], 'tags' => []], true, true), InvalidArgumentException::class)
+    && $svc->show($anna, $pr['id'])['body'] === $pr['body']);
 check('edit poll location after vote', $svc->edit($anna, $pv['id'], ['location' => ['name' => 'Bar']])['location']['name'] === 'Bar');
 
 $stored = $files($hana);

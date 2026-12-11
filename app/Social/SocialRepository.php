@@ -41,10 +41,18 @@ final class SocialRepository
      *
      * @param array<string, mixed> $fields sloupce k přepsání
      * @param ?array{mentions: list<int>, tags: list<string>} $links nové zmínky a tagy (jen při změně textu)
+     * @param bool $lockedByVotes u ankety: uvnitř transakce se pod zámkem řádku ankety znovu ověří, že ještě nikdo nehlasoval
      */
-    public function updatePost(int $postId, array $fields, ?array $links, bool $markEdited): void
+    public function updatePost(int $postId, array $fields, ?array $links, bool $markEdited, bool $lockedByVotes = false): void
     {
-        $this->db->transaction(function () use ($postId, $fields, $links, $markEdited): void {
+        $this->db->transaction(function () use ($postId, $fields, $links, $markEdited, $lockedByVotes): void {
+            if ($lockedByVotes) {
+                // Stejný zámek bere vote(), takže hlas a úprava textu se řadí za sebou.
+                $poll = $this->db->fetch('SELECT voter_count FROM social_polls WHERE post_id = ? FOR UPDATE', [$postId]);
+                if ($poll !== null && (int) $poll['voter_count'] > 0) {
+                    throw new \InvalidArgumentException('Tohle už po zveřejnění upravit nejde.');
+                }
+            }
             $set = array_map(static fn (string $c): string => "{$c} = ?", array_keys($fields));
             if ($markEdited) {
                 $set[] = 'edited_at = UTC_TIMESTAMP()';

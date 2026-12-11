@@ -830,7 +830,7 @@ final class SocialService
         if ($touched('comments') && $input['comments'] !== null) {
             $fields['comment_policy'] = SocialPayload::commentPolicy($input['comments']);
         }
-        $this->repo->updatePost($id, $fields, $links, $edited);
+        $this->repo->updatePost($id, $fields, $links, $edited, $post['kind'] === 'poll' && isset($fields['body']));
 
         return $this->single($viewerId, (array) $this->repo->post($uuid));
     }
