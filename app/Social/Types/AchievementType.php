@@ -9,12 +9,15 @@ use InvalidArgumentException;
 /** Úspěch: tréninkový, kariérní nebo rekord. Starší aplikace ho vidí jako zástupný text. */
 final class AchievementType extends AbstractType
 {
-    /** Klíče rekordů a rozsah jejich hodnot. */
+    /**
+     * Klíče rekordů a rozsah jejich hodnot podle pravidel hry.
+     * Appka má stejnou tabulku u katalogu PlayerRecord (PlayerStats.swift).
+     */
     private const RECORDS = [
         'match-average' => [0, 180],
         'best-visit' => [1, 180],
-        'highest-checkout' => [2, 170],
-        'leg-darts' => [9, 200],
+        'highest-checkout' => [2, 180],
+        'leg-darts' => [1, 200],
     ];
 
     public function kind(): string
@@ -47,7 +50,9 @@ final class AchievementType extends AbstractType
             throw new InvalidArgumentException('Neplatný úspěch.');
         }
         if ($source === 'record') {
-            if (!isset(self::RECORDS[$key]) || !is_string($value) || !is_numeric($value)
+            // Jen prosté desetinné číslo: žádné „1e2“, mezery ani znaménko.
+            if (!isset(self::RECORDS[$key]) || !is_string($value)
+                || preg_match('/^\d{1,3}(\.\d{1,2})?$/', $value) !== 1
                 || (float) $value < self::RECORDS[$key][0] || (float) $value > self::RECORDS[$key][1]) {
                 throw new InvalidArgumentException('Neplatný úspěch.');
             }

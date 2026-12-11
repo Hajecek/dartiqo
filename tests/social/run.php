@@ -829,11 +829,33 @@ check('achievement training round-trip', $achPost['kind'] === 'achievement' && $
     && $achPost['achievement']['source'] === 'training' && $achPost['achievement']['date'] === '2026-12-01');
 $achJson = $ach->create($anna, uuid(), ['achievement' => json_encode($achInput['achievement'])] + $achInput, null);
 check('achievement accepts json string', $achJson['achievement']['key'] === 'first-180');
+// Rekordy zkouší vlastní hráč, aby odmítnutí nezpůsobil hodinový limit příspěvků.
+$recorder = $user('rekord');
 $rec = static fn (string $key, string $value): array => ['kind' => 'achievement', 'achievement' => ['source' => 'record', 'key' => $key, 'title' => 'Rekord', 'value' => $value]];
-check('achievement record over range refused', throws(fn () => $ach->create($anna, uuid(), $rec('best-visit', '181'), null)));
-check('achievement record in range ok', !throws(fn () => $ach->create($anna, uuid(), $rec('best-visit', '180'), null)));
-check('achievement record unknown key refused', throws(fn () => $ach->create($anna, uuid(), $rec('nope', '5'), null)));
-check('achievement record non-numeric refused', throws(fn () => $ach->create($anna, uuid(), $rec('leg-darts', 'abc'), null)));
+check('achievement record over range refused', throws(fn () => $ach->create($recorder, uuid(), $rec('best-visit', '181'), null)));
+check('achievement record in range ok', !throws(fn () => $ach->create($recorder, uuid(), $rec('best-visit', '180'), null)));
+check('achievement record unknown key refused', throws(fn () => $ach->create($recorder, uuid(), $rec('nope', '5'), null)));
+check('achievement record non-numeric refused', throws(fn () => $ach->create($recorder, uuid(), $rec('leg-darts', 'abc'), null)));
+$recordRanges = [
+    'match-average' => ['0', '180', null, '180.01'],
+    'best-visit' => ['1', '180', '0', '181'],
+    'highest-checkout' => ['2', '180', '1', '181'],
+    'leg-darts' => ['1', '200', '0', '201'],
+];
+foreach ($recordRanges as $recKey => [$min, $max, $belowMin, $aboveMax]) {
+    check("achievement record $recKey min ok", !throws(fn () => $ach->create($recorder, uuid(), $rec($recKey, $min), null)));
+    check("achievement record $recKey max ok", !throws(fn () => $ach->create($recorder, uuid(), $rec($recKey, $max), null)));
+    if ($belowMin !== null) {
+        check("achievement record $recKey below min refused", throws(fn () => $ach->create($recorder, uuid(), $rec($recKey, $belowMin), null)));
+    }
+    check("achievement record $recKey above max refused", throws(fn () => $ach->create($recorder, uuid(), $rec($recKey, $aboveMax), null)));
+}
+// match-average má minimum 0, pod ním je jen záporné číslo, které tvar hodnoty odmítne.
+check('achievement record match-average below min refused', throws(fn () => $ach->create($recorder, uuid(), $rec('match-average', '-0.5'), null)));
+check('achievement record decimal ok', !throws(fn () => $ach->create($recorder, uuid(), $rec('match-average', '57.25'), null)));
+foreach (['1e2', ' 5', '+180', '5 ', '57.', '.5', '57.123', '1000', '0x10'] as $badValue) {
+    check("achievement record value '$badValue' refused", throws(fn () => $ach->create($recorder, uuid(), $rec('best-visit', $badValue), null)));
+}
 $bad = static fn (array $a): array => ['kind' => 'achievement', 'achievement' => $a];
 $good = ['source' => 'training', 'key' => 'k', 'title' => 'T'];
 check('achievement rejects missing payload', throws(fn () => $ach->create($anna, uuid(), ['kind' => 'achievement', 'body' => 'x'], null)));
