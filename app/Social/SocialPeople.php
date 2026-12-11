@@ -207,20 +207,23 @@ final class SocialPeople
     /**
      * Aktivní hráči, jejichž username (handle pro zmínky) začíná hledaným textem.
      *
+     * @param list<int> $following koho sleduje divák
+     * @param list<int> $followers kdo sleduje diváka
      * @return list<array<string, mixed>> řádky users
      */
-    public function search(int $viewerId, string $q, int $limit = 100): array
+    public function search(int $viewerId, string $q, array $following, array $followers, int $limit = 20): array
     {
         $like = addcslashes($q, '\\%_') . '%';
+        $in = static fn (array $ids): string => $ids === [] ? '(NULL)' : '(' . implode(',', array_fill(0, count($ids), '?')) . ')';
 
+        // Pořadí: sleduju, sleduje mě, ostatní; uvnitř skupiny podle username.
         return $this->main->fetchAll(
             'SELECT id, public_id, username, first_name, last_name, avatar_path, profile_revision
              FROM users
-             WHERE status = \'active\' AND id <> ?
-               AND username LIKE ?
-             ORDER BY username
-             LIMIT ' . max(1, min(200, $limit)),
-            [$viewerId, $like]
+             WHERE status = \'active\' AND id <> ? AND username LIKE ?
+             ORDER BY CASE WHEN id IN ' . $in($following) . ' THEN 0 WHEN id IN ' . $in($followers) . ' THEN 1 ELSE 2 END, username
+             LIMIT ' . max(1, min(50, $limit)),
+            [$viewerId, $like, ...$following, ...$followers]
         );
     }
 }

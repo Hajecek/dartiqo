@@ -601,6 +601,9 @@ check('location name only', $nameOnly['location'] === ['name' => 'Doma', 'lat' =
 check('location name too long', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'x', 'location' => ['name' => str_repeat('a', 121)]], null)));
 check('location lat out of range', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'x', 'location' => ['name' => 'x', 'lat' => 91, 'lng' => 10]], null)));
 check('location needs both coords', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'x', 'location' => ['name' => 'x', 'lat' => 10]], null)));
+$accent = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'cvičím #šipky #sipky'], null);
+check('accent-only tag duplicates collapse', (int) $social->pdo()->query("SELECT COUNT(*) FROM social_post_tags t JOIN social_posts p ON p.id = t.post_id WHERE p.uuid = '{$accent['id']}'")->fetchColumn() === 1);
+check('tag feed accent-insensitive', in_array($accent['id'], array_column($svc->tagFeed($ben, 'sipky', null)['posts'], 'id'), true));
 $secret = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'soukromé #Šipky', 'audience' => 'me'], null);
 $tagged = $svc->tagFeed($ben, '#Šipky', null);
 $taggedIds = array_column($tagged['posts'], 'id');
@@ -611,14 +614,17 @@ check('tag feed unknown tag empty', $svc->tagFeed($ben, 'nic-takoveho', null)['p
 $testik = $user('testik');
 $tester = $user('tester');
 $main->insert('users', ['public_id' => str_pad('tesblock', 24, '0'), 'username' => 'tesblock', 'email' => 'tesblock@test.invalid', 'password_hash' => 'x', 'first_name' => 'B', 'last_name' => 'T', 'status' => 'blocked']);
-$svc->follow($anna, str_pad('tester', 24, '0'), true);
+$stranger = $user('testzed');
+$svc->follow($anna, str_pad('testik', 24, '0'), true);
+$svc->follow($tester, str_pad('anna', 24, '0'), true);
 $found = array_column($svc->searchUsers($anna, 'tes'), 'username');
-check('search finds players, followed first', $found === ['tester', 'testik']);
+check('search ranks followed, then followers, then others', $found === ['testik', 'tester', 'testzed']);
 check('search skips blocked', !in_array('tesblock', $found, true));
 check('search excludes me', !in_array('anna', array_column($svc->searchUsers($anna, 'ann'), 'username'), true));
 $followed = array_column($svc->searchUsers($anna, ''), 'username');
-check('search empty q returns following', in_array('tester', $followed, true) && !in_array('testik', $followed, true) && !in_array('anna', $followed, true));
+check('search empty q returns following', in_array('testik', $followed, true) && !in_array('tester', $followed, true) && !in_array('anna', $followed, true));
 check('search with leading @', array_column($svc->searchUsers($anna, '@testi'), 'username') === ['testik']);
+check('text mention before dot', SocialText::mentions('díky @testik.') === ['testik']);
 check('search treats % literally', $svc->searchUsers($anna, '%') === []);
 
 $stored = $files($hana);

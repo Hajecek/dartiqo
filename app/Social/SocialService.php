@@ -84,11 +84,9 @@ final class SocialService
         if (mb_strlen($q) > 30) {
             return [];
         }
-        $rank = array_fill_keys($following, 1) + array_fill_keys($this->repo->followList($viewerId, true), 2);
-        $rows = $this->people->search($viewerId, $q);
-        usort($rows, static fn (array $a, array $b): int => [$rank[(int) $a['id']] ?? 3, $a['username']] <=> [$rank[(int) $b['id']] ?? 3, $b['username']]);
+        $rows = $this->people->search($viewerId, $q, $following, $this->repo->followList($viewerId, true), self::SEARCH_MAX);
         $out = [];
-        foreach (array_slice($rows, 0, self::SEARCH_MAX) as $row) {
+        foreach ($rows as $row) {
             $user = UserRepository::toDirectory($row);
             unset($user['id']);
             $out[] = $user;

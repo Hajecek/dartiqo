@@ -44,11 +44,12 @@ final class SocialRepository
      */
     public function insertMentionsAndTags(int $postId, array $userIds, array $tags): void
     {
+        // INSERT IGNORE: kolace je bez ohledu na diakritiku, takže #šipky a #sipky je jeden tag (platí první zápis).
         foreach (array_unique($userIds) as $userId) {
-            $this->db->insert('social_post_mentions', ['post_id' => $postId, 'user_id' => $userId]);
+            $this->db->query('INSERT IGNORE INTO social_post_mentions (post_id, user_id) VALUES (?, ?)', [$postId, $userId]);
         }
         foreach (array_unique($tags) as $tag) {
-            $this->db->insert('social_post_tags', ['post_id' => $postId, 'tag' => $tag]);
+            $this->db->query('INSERT IGNORE INTO social_post_tags (post_id, tag) VALUES (?, ?)', [$postId, $tag]);
         }
     }
 

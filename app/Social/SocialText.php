@@ -10,7 +10,7 @@ final class SocialText
     /** @return list<string> handly bez @, malými písmeny, bez duplicit */
     public static function mentions(string $body): array
     {
-        preg_match_all('/(?<![\p{L}\p{N}_.])@([a-z0-9_.]{3,30})/iu', $body, $m);
+        preg_match_all('/(?<![\p{L}\p{N}_.])@([a-z0-9_]{3,24})/iu', $body, $m);
 
         return array_values(array_unique(array_map('strtolower', $m[1])));
     }
