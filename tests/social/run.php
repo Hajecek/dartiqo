@@ -85,6 +85,14 @@ foreach ($social->fetchAll('SHOW TABLES') as $row) {
 }
 (new CareerMigrator($social, $socialTest, $mainTest, $root . '/database/social/migrations', 'social_schema_migrations'))->migrate();
 
+$colType = static fn (string $t, string $c): string => (string) $social->pdo()->query("SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{$socialTest}' AND TABLE_NAME = '{$t}' AND COLUMN_NAME = '{$c}'")->fetchColumn();
+$hasTable = static fn (string $t): bool => (int) $social->pdo()->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{$socialTest}' AND TABLE_NAME = '{$t}'")->fetchColumn() === 1;
+check('kind is varchar', $colType('social_posts', 'kind') === 'varchar');
+check('media table', $hasTable('social_post_media'));
+check('mentions table', $hasTable('social_post_mentions'));
+check('tags table', $hasTable('social_post_tags'));
+check('old kinds still insert', !throws(fn () => $social->insert('social_posts', ['uuid' => uuid(), 'author_id' => 999999, 'kind' => 'poll', 'body' => 'x'])));
+
 $user = static function (string $name, string $visibility = 'public') use ($main): int {
     return $main->insert('users', [
         'public_id' => str_pad($name, 24, '0'),
