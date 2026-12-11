@@ -12,7 +12,8 @@ final class PresentContext
      * @param array<int, array<string, mixed>> $polls ankety podle id příspěvku
      * @param array<int, list<array<string, mixed>>> $postMedia řádky social_post_media podle id příspěvku
      * @param array<int, array<string, mixed>> $challenges výzvy podle id příspěvku (SocialChallenges::challenges)
-     * @param array<int, array<string, mixed>> $users hráči ve tvaru pro API podle id (autoři žebříčku výzev)
+     * @param array<int, array<string, mixed>> $users hráči ve tvaru pro API podle id (žebříček výzev, přihlášení a soupeř)
+     * @param array<int, array<string, mixed>> $opponents nabídky „Hledám soupeře“ podle id příspěvku (SocialOpponents::opponents)
      */
     public function __construct(
         public readonly int $viewerId,
@@ -21,6 +22,7 @@ final class PresentContext
         public readonly array $postMedia = [],
         public readonly array $challenges = [],
         public readonly array $users = [],
+        public readonly array $opponents = [],
     ) {
     }
 }

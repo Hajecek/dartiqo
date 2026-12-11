@@ -1589,6 +1589,195 @@ check('recorder failure keeps match upload', !throws(fn () => (new ChallengeReco
     && $reader->finished($pd, $failId) !== null);
 ini_set('error_log', $previousLog === false ? '' : $previousLog);
 
+// Hledám soupeře (find_opponent)
+$ohost = $user('opphost');
+$op1 = $user('oppone');
+$op2 = $user('opptwo');
+$op3 = $user('oppthree');
+$pidOf = static fn (int $u): string => (string) $main->fetch('SELECT public_id FROM users WHERE id = ?', [$u])['public_id'];
+$ops = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos, null, null, new SocialMatchReader($main));
+$ops->setClientKinds(['post', 'find_opponent']);
+$oppAt = static fn (int $plusSeconds = 86400): string => gmdate('Y-m-d\TH:i:s\Z', time() + $plusSeconds);
+$oppInput = static fn (array $o = [], string $body = '', array $extra = []): array => ['kind' => 'find_opponent', 'body' => $body, 'opponent' => $o + [
+    'mode' => 'x01', 'startingScore' => 501, 'outRule' => 'double', 'legsToWin' => 3, 'setsToWin' => 1, 'format' => 'firstTo', 'online' => false, 'at' => $oppAt(),
+]] + $extra;
+$oppNew = static fn (array $o = [], string $body = '', array $extra = []): array => $ops->create($ohost, uuid(), $oppInput($o, $body, $extra), null);
+
+$o1 = $oppNew(['levelMin' => 40, 'levelMax' => 60], 'Zahrajeme 501?', ['location' => ['name' => 'Hospoda U Šipky']]);
+$op = $o1['opponent'];
+check('opponent stored', $o1['kind'] === 'find_opponent' && $op['mode'] === 'x01' && $op['startingScore'] === 501 && $op['outRule'] === 'double'
+    && $op['legsToWin'] === 3 && $op['setsToWin'] === 1 && $op['format'] === 'firstTo' && $op['online'] === false
+    && $op['levelMin'] === 40 && $op['levelMax'] === 60 && $o1['location']['name'] === 'Hospoda U Šipky'
+    && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/', $op['at']) === 1
+    && $op['status'] === 'open' && $op['offers'] === 0 && $op['myStatus'] === null && $op['applicants'] === [] && $op['opponent'] === null && $op['lobbyCode'] === null);
+$oppRow = $social->fetch('SELECT payload FROM social_posts WHERE uuid = ?', [$o1['id']]);
+$stored = json_decode((string) $oppRow['payload'], true)['opponent'];
+check('opponent payload server state', $stored['status'] === 'open' && $stored['opponentId'] === null && $stored['lobbyCode'] === null && $stored['lobbyAt'] === null);
+$forged = $oppNew(['status' => 'agreed', 'opponentId' => $op1, 'lobbyCode' => 'ABCDEF', 'lobbyAt' => $oppAt()]);
+$forgedStored = json_decode((string) $social->fetch('SELECT payload FROM social_posts WHERE uuid = ?', [$forged['id']])['payload'], true)['opponent'];
+check('opponent server state not from client', $forged['opponent']['status'] === 'open' && $forgedStored['opponentId'] === null && $forgedStored['lobbyCode'] === null && $forgedStored['lobbyAt'] === null);
+$offlineCricket = $oppNew(['mode' => 'cricket', 'startingScore' => null, 'outRule' => null]);
+check('opponent cricket has no x01 rules', $offlineCricket['opponent']['startingScore'] === null && $offlineCricket['opponent']['outRule'] === null);
+check('opponent accepts json string', $ops->create($ohost, uuid(), ['kind' => 'find_opponent', 'body' => '', 'opponent' => json_encode($oppInput()['opponent'])], null)['opponent']['mode'] === 'x01');
+check('opponent zone-less at is UTC', abs(strtotime($ops->create($ohost, uuid(), $oppInput(['at' => gmdate('Y-m-d\TH:i:s', time() + 7200)]), null)['opponent']['at']) - (time() + 7200)) < 5);
+check('opponent offset at converted', abs(strtotime($ops->create($ohost, uuid(), $oppInput(['at' => gmdate('Y-m-d\TH:i:s', time() + 10800) . '+02:00']), null)['opponent']['at']) - (time() + 3600)) < 5);
+
+$bad = static fn (array $o, string $body = ''): ?string => $message(fn () => $ops->create($ohost, uuid(), $oppInput($o, $body), null));
+check('opponent shape: unknown mode', $bad(['mode' => 'golf']) === 'Takový herní režim není.');
+check('opponent shape: online cricket', $bad(['mode' => 'cricket', 'online' => true]) === 'Online jde hrát jen X01.');
+check('opponent shape: startingScore 401', $bad(['startingScore' => 401]) === 'Takové pravidlo zápasu není.');
+check('opponent shape: unknown outRule', $bad(['outRule' => 'triple']) === 'Takové pravidlo zápasu není.');
+check('opponent shape: unknown format', $bad(['format' => 'race']) === 'Takové pravidlo zápasu není.');
+check('opponent shape: legs 0 and 16', $bad(['legsToWin' => 0]) === 'Takové pravidlo zápasu není.' && $bad(['legsToWin' => 16]) === 'Takové pravidlo zápasu není.');
+check('opponent shape: sets 0 and 12', $bad(['setsToWin' => 0]) === 'Takové pravidlo zápasu není.' && $bad(['setsToWin' => 12]) === 'Takové pravidlo zápasu není.');
+check('opponent shape: legs and sets edges ok', !throws(fn () => $ops->create($ohost, uuid(), $oppInput(['legsToWin' => 15, 'setsToWin' => 11]), null)));
+check('opponent shape: levelMin > levelMax', $bad(['levelMin' => 70, 'levelMax' => 60]) === 'Úroveň je mimo rozsah.');
+check('opponent shape: level out of range', $bad(['levelMax' => 181]) === 'Úroveň je mimo rozsah.' && $bad(['levelMin' => -1]) === 'Úroveň je mimo rozsah.' && $bad(['levelMin' => 'x']) === 'Úroveň je mimo rozsah.');
+check('opponent shape: level one side and edges ok', !throws(fn () => $ops->create($ohost, uuid(), $oppInput(['levelMin' => 0]), null)) && !throws(fn () => $ops->create($ohost, uuid(), $oppInput(['levelMin' => 180, 'levelMax' => 180]), null)));
+check('opponent shape: at in 61 days', $bad(['at' => $oppAt(61 * 86400)]) === 'Termín může být nejvýš za 60 dní.');
+check('opponent shape: at in 59 days ok', $bad(['at' => $oppAt(59 * 86400)]) === null);
+check('opponent shape: at in the past', $bad(['at' => $oppAt(-3600)]) === 'Zadej, kdy chceš hrát.');
+check('opponent shape: at 4 minutes ago tolerated', $bad(['at' => $oppAt(-240)]) === null);
+check('opponent shape: at missing or junk', $bad(['at' => null]) === 'Zadej, kdy chceš hrát.' && $bad(['at' => 'zítra']) === 'Zadej, kdy chceš hrát.');
+check('opponent shape: missing input', $message(fn () => $ops->create($ohost, uuid(), ['kind' => 'find_opponent', 'body' => ''], null)) === 'Takový herní režim není.');
+check('opponent shape: body 501', $bad([], str_repeat('a', 501)) === 'Text může mít nejvýše 500 znaků.');
+check('opponent shape: body 500 ok', $bad([], str_repeat('a', 500)) === null);
+
+// nabídka a stažení
+$offerId = $o1['id'];
+$r = $ops->offerOpponent($op1, $offerId)['post']['opponent'];
+check('opponent offer', $r['offers'] === 1 && $r['myStatus'] === 'offered' && $r['applicants'] === []);
+check('opponent offer twice no change', $ops->offerOpponent($op1, $offerId)['post']['opponent']['offers'] === 1);
+$ops->offerOpponent($op2, $offerId);
+check('opponent offers counted', $ops->show($op3, $offerId)['opponent']['offers'] === 2 && $ops->show($op3, $offerId)['opponent']['myStatus'] === null);
+$ownerView = $ops->show($ohost, $offerId)['opponent'];
+check('opponent author sees applicants', $ownerView['offers'] === 2 && count($ownerView['applicants']) === 2 && $ownerView['myStatus'] === null
+    && array_column($ownerView['applicants'], 'status') === ['offered', 'offered']
+    && in_array('oppone', array_map(static fn (array $a): string => $a['author']['username'], $ownerView['applicants']), true));
+check('opponent others do not see applicants', $ops->show($op1, $offerId)['opponent']['applicants'] === []);
+$w = $ops->withdrawOpponent($op2, $offerId)['post']['opponent'];
+check('opponent withdraw', $w['offers'] === 1 && $w['myStatus'] === 'withdrawn');
+check('opponent withdraw twice no change', $ops->withdrawOpponent($op2, $offerId)['post']['opponent']['offers'] === 1);
+check('opponent withdraw without offer no change', $ops->withdrawOpponent($op3, $offerId)['post']['opponent']['myStatus'] === null);
+check('opponent withdrawn not in applicants', count($ops->show($ohost, $offerId)['opponent']['applicants']) === 1);
+check('opponent re-offer after withdraw', $ops->offerOpponent($op2, $offerId)['post']['opponent']['myStatus'] === 'offered');
+$ops->withdrawOpponent($op2, $offerId);
+check('opponent author cannot offer', $message(fn () => $ops->offerOpponent($ohost, $offerId)) === 'Na vlastní nabídku se nehlásíš.');
+$friendsOpp = $oppNew([], '', ['audience' => 'friends'])['id'];
+check('opponent outside audience not found', throws(fn () => $ops->offerOpponent($op3, $friendsOpp), SocialNotFound::class));
+check('opponent outside audience withdraw not found', throws(fn () => $ops->withdrawOpponent($op3, $friendsOpp), SocialNotFound::class));
+check('opponent offer non-opponent post', $message(fn () => $ops->offerOpponent($op1, $ops->create($ohost, uuid(), ['kind' => 'text', 'body' => 'Jen text'], null)['id'])) === 'Tohle není hledání soupeře.');
+
+// edit lock
+$lockId = $oppNew([], 'Edit')['id'];
+check('opponent editable before offer', $ops->show($ohost, $lockId)['editable'] === ['body', 'location', 'audience', 'comments']);
+check('opponent edit audience before offer ok', !throws(fn () => $ops->edit($ohost, $lockId, ['audience' => 'friends'])));
+$ops->edit($ohost, $lockId, ['audience' => 'everyone']);
+$ops->offerOpponent($op1, $lockId);
+check('opponent editable after offer', $ops->show($ohost, $lockId)['editable'] === ['body', 'location', 'comments']);
+check('opponent edit lock: audience refused', $message(fn () => $ops->edit($ohost, $lockId, ['audience' => 'friends'])) === 'Tohle už po zveřejnění upravit nejde.');
+check('opponent edit lock: body passes', $ops->edit($ohost, $lockId, ['body' => 'Nový text'])['body'] === 'Nový text');
+check('opponent edit body 501 refused', $message(fn () => $ops->edit($ohost, $lockId, ['body' => str_repeat('a', 501)])) === 'Text může mít nejvýše 500 znaků.');
+$ops->withdrawOpponent($op1, $lockId);
+check('opponent edit stays locked after withdraw', $ops->show($ohost, $lockId)['editable'] === ['body', 'location', 'comments']);
+// souběh: nabídka přišla po výpočtu povolených polí, ale před zápisem
+$staleLock = $oppNew([], 'Souběh')['id'];
+$staleId = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$staleLock])['id'];
+$social->insert('social_opponent_responses', ['post_id' => $staleId, 'user_id' => $op1, 'status' => 'offered']);
+check('opponent edit lock enforced under row lock', throws(fn () => (new SocialRepository($social))->updatePost($staleId, ['audience' => 'friends'], null, false, lockedByOpponent: true)));
+
+// accept
+$accId = $oppNew([], 'Přijmu')['id'];
+$ops->offerOpponent($op1, $accId);
+$ops->offerOpponent($op2, $accId);
+check('opponent accept only by author', $message(fn () => $ops->acceptOpponent($op1, $accId, $pidOf($op1))) === 'Soupeře vybírá autor.');
+check('opponent accept unknown player', $message(fn () => $ops->acceptOpponent($ohost, $accId, str_pad('neexistuje', 24, '0'))) === 'Tenhle hráč se nenabídl.');
+check('opponent accept player who never offered', $message(fn () => $ops->acceptOpponent($ohost, $accId, $pidOf($op3))) === 'Tenhle hráč se nenabídl.');
+check('opponent bookmark none before accept', $social->fetch('SELECT COUNT(*) AS n FROM social_bookmarks WHERE user_id = ?', [$op1])['n'] == 0);
+$a = $ops->acceptOpponent($ohost, $accId, $pidOf($op1))['post']['opponent'];
+check('opponent accept', $a['status'] === 'agreed' && $a['opponent']['username'] === 'oppone' && $a['applicants'] === [] && $a['offers'] === 1);
+$accRow = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$accId])['id'];
+$statuses = array_column($social->fetchAll('SELECT user_id, status FROM social_opponent_responses WHERE post_id = ?', [$accRow]), 'status', 'user_id');
+check('opponent accept declines others', $statuses[$op1] === 'accepted' && $statuses[$op2] === 'declined');
+check('opponent accept bookmarks for opponent', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_bookmarks WHERE user_id = ? AND post_id = ?', [$op1, $accRow])['n'] === 1
+    && $ops->show($op1, $accId)['bookmarked'] === true);
+check('opponent visible to author and opponent only', $ops->show($ohost, $accId)['opponent']['opponent']['username'] === 'oppone'
+    && $ops->show($op1, $accId)['opponent']['opponent']['username'] === 'oppone'
+    && $ops->show($op3, $accId)['opponent']['opponent'] === null && $ops->show($op2, $accId)['opponent']['opponent'] === null
+    && $ops->show($op3, $accId)['opponent']['status'] === 'agreed');
+check('opponent myStatus after accept', $ops->show($op1, $accId)['opponent']['myStatus'] === 'accepted' && $ops->show($op2, $accId)['opponent']['myStatus'] === 'declined');
+check('opponent offer after agreed refused', $message(fn () => $ops->offerOpponent($op3, $accId)) === 'Nabídka už je uzavřená.');
+check('opponent accepted cannot withdraw', $message(fn () => $ops->withdrawOpponent($op1, $accId)) === 'Nabídka už je uzavřená.'
+    && $ops->show($op1, $accId)['opponent']['myStatus'] === 'accepted');
+check('opponent editable after offers', $ops->show($ohost, $accId)['editable'] === ['body', 'location', 'comments']);
+
+// accept withdrawn or twice
+$wtId = $oppNew([], 'Stažená')['id'];
+$ops->offerOpponent($op1, $wtId);
+$ops->offerOpponent($op2, $wtId);
+$ops->withdrawOpponent($op1, $wtId);
+check('accept withdrawn or twice: withdrawn', $message(fn () => $ops->acceptOpponent($ohost, $wtId, $pidOf($op1))) === 'Tenhle hráč se nenabídl.'
+    && $ops->show($ohost, $wtId)['opponent']['status'] === 'open');
+$ops->acceptOpponent($ohost, $wtId, $pidOf($op2));
+check('accept withdrawn or twice: twice', $message(fn () => $ops->acceptOpponent($ohost, $wtId, $pidOf($op2))) === 'Nabídka už je uzavřená.'
+    && $message(fn () => $ops->acceptOpponent($ohost, $wtId, $pidOf($op1))) === 'Nabídka už je uzavřená.'
+    && $ops->show($ohost, $wtId)['opponent']['opponent']['username'] === 'opptwo');
+$wtRow = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$wtId])['id'];
+check('accept withdrawn or twice: nobody overwritten', json_decode((string) $social->fetch('SELECT payload FROM social_posts WHERE id = ?', [$wtRow])['payload'], true)['opponent']['opponentId'] === $op2
+    && $social->fetch('SELECT status FROM social_opponent_responses WHERE post_id = ? AND user_id = ?', [$wtRow, $op1])['status'] === 'withdrawn');
+
+// close
+$clId = $oppNew([], 'Zavřu')['id'];
+$ops->offerOpponent($op1, $clId);
+check('opponent close only by author', $message(fn () => $ops->closeOpponent($op1, $clId)) === 'Tohle smí jen autor.');
+check('opponent close', $ops->closeOpponent($ohost, $clId)['post']['opponent']['status'] === 'closed');
+check('opponent close twice refused', $message(fn () => $ops->closeOpponent($ohost, $clId)) === 'Nabídka už je uzavřená.');
+check('opponent offer after close refused', $message(fn () => $ops->offerOpponent($op2, $clId)) === 'Nabídka už je uzavřená.');
+check('opponent accept after close refused', $message(fn () => $ops->acceptOpponent($ohost, $clId, $pidOf($op1))) === 'Nabídka už je uzavřená.');
+check('opponent close after agreed refused', $message(fn () => $ops->closeOpponent($ohost, $accId)) === 'Nabídka už je uzavřená.');
+
+// lobby
+$lbId = $oppNew(['online' => true], 'Online')['id'];
+$lbRow = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$lbId])['id'];
+$lobbyRow = static fn (int $host, string $code, string $status = 'lobby', string $kind = 'online'): int => $main->insert('matches', [
+    'public_id' => bin2hex(random_bytes(12)), 'user_id' => $host, 'client_id' => uuid(), 'status' => $status, 'mode' => 'x01', 'title' => 'Lobby',
+    'player_count' => 2, 'kind' => $kind, 'code' => $code, 'started_at' => gmdate('Y-m-d H:i:s'), 'log' => '{}',
+]);
+$ops->offerOpponent($op1, $lbId);
+check('opponent lobby before agreed refused', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'ABCDEF')) === 'Nejdřív vyber soupeře.');
+$ops->acceptOpponent($ohost, $lbId, $pidOf($op1));
+check('opponent lobby only by author', $message(fn () => $ops->lobbyOpponent($op1, $lbId, 'ABCDEF')) === 'Tohle smí jen autor.');
+check('opponent lobby code unknown', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'ABCDEF')) === 'Taková lobby není.');
+check('opponent lobby code junk', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'x')) === 'Taková lobby není.' && $message(fn () => $ops->lobbyOpponent($ohost, $lbId, '')) === 'Taková lobby není.');
+$lobbyRow($op3, 'FOREIG');
+check('opponent lobby of someone else', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'FOREIG')) === 'Taková lobby není.');
+$lobbyRow($ohost, 'LIVEXX', 'live');
+check('opponent lobby not in lobby state', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'LIVEXX')) === 'Taková lobby není.');
+$lobbyRow($ohost, 'LOCALX', 'lobby', 'local');
+check('opponent lobby local match', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'LOCALX')) === 'Taková lobby není.');
+$lobbyRow($ohost, 'GOODCD');
+$l = $ops->lobbyOpponent($ohost, $lbId, 'goodcd')['post']['opponent'];
+check('opponent lobby code valid', $l['lobbyCode'] === 'GOODCD' && $l['status'] === 'agreed');
+check('opponent lobby code visible to two players only', $ops->show($op1, $lbId)['opponent']['lobbyCode'] === 'GOODCD' && $ops->show($ohost, $lbId)['opponent']['lobbyCode'] === 'GOODCD'
+    && $ops->show($op3, $lbId)['opponent']['lobbyCode'] === null && $ops->show($op2, $lbId)['opponent']['lobbyCode'] === null);
+$social->query("UPDATE social_posts SET payload = JSON_SET(payload, '$.opponent.lobbyAt', ?) WHERE id = ?", [gmdate('Y-m-d\TH:i:s\Z', time() - 16 * 60), $lbRow]);
+check('opponent lobby code expires after 15 minutes', $ops->show($ohost, $lbId)['opponent']['lobbyCode'] === null && $ops->show($op1, $lbId)['opponent']['lobbyCode'] === null);
+$social->query("UPDATE social_posts SET payload = JSON_SET(payload, '$.opponent.lobbyAt', ?) WHERE id = ?", [gmdate('Y-m-d\TH:i:s\Z', time() - 14 * 60), $lbRow]);
+check('opponent lobby code still valid after 14 minutes', $ops->show($op1, $lbId)['opponent']['lobbyCode'] === 'GOODCD');
+$lobbyRow($ohost, 'SECOND');
+check('opponent lobby can be replaced', $ops->lobbyOpponent($ohost, $lbId, 'SECOND')['post']['opponent']['lobbyCode'] === 'SECOND');
+$offlineId = $oppNew([], 'Offline')['id'];
+$ops->offerOpponent($op1, $offlineId);
+$ops->acceptOpponent($ohost, $offlineId, $pidOf($op1));
+check('opponent lobby offline refused', $message(fn () => $ops->lobbyOpponent($ohost, $offlineId, 'SECOND')) === 'Tahle hra není online.');
+$noReader = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+check('opponent lobby without reader refused', $message(fn () => $noReader->lobbyOpponent($ohost, $lbId, 'SECOND')) === 'Taková lobby není.');
+
+// starý klient
+$oldOpp = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldView = $oldOpp->show($op3, $accId);
+check('old client sees opponent as placeholder', $oldView['kind'] === 'text' && str_starts_with($oldView['body'], 'Tenhle příspěvek potřebuje novější Dartiqo.') && !array_key_exists('editable', $oldView));
+
 $photos->delete(null);
 @rmdir(dirname($photoFile));
 

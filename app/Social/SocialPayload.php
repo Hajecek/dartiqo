@@ -43,6 +43,15 @@ final class SocialPayload
         'legDarts' => ['leaderboard', 9, 50],
         'wins' => ['goal', 1, 200],
     ];
+    /** Text „Hledám soupeře“ (body) má nejvýš tolik znaků. */
+    public const OPPONENT_BODY_LENGTH = 500;
+    /** Nejdál dopředu (dny), na kdy jde domluvit hru. */
+    public const OPPONENT_MAX_DAYS = 60;
+    /** Tolerance k termínu „teď“ (sekundy). */
+    public const OPPONENT_PAST_TOLERANCE = 300;
+    public const OPPONENT_MODES = ['x01', 'cricket', 'aroundClock', 'countUp'];
+    public const OPPONENT_STARTING_SCORES = [301, 501, 701];
+    public const OPPONENT_OUT_RULES = ['double', 'straight', 'master'];
     public const REPORT_REASONS = ['spam', 'abuse', 'inappropriate', 'other'];
     public const MAX_BODY = 2000;
     public const MAX_COMMENT = 1000;
@@ -385,6 +394,101 @@ final class SocialPayload
             'ends_at' => gmdate('Y-m-d H:i:s', $start + $days * 86400),
             'description' => $description === '' ? null : $description,
         ];
+    }
+
+    /**
+     * Hledám soupeře {mode, startingScore?, outRule?, legsToWin, setsToWin, format, online, levelMin?, levelMax?, at}.
+     * Stav (status, opponentId, lobbyCode, lobbyAt) určuje jen server: od klienta se nebere.
+     * Čas `at` bez pásma se čte jako UTC; vrací se UTC 'Y-m-d\TH:i:s\Z'.
+     *
+     * @param array<string, mixed> $raw
+     * @return array<string, mixed>
+     */
+    public static function opponent(array $raw): array
+    {
+        $mode = $raw['mode'] ?? null;
+        if (!is_string($mode) || !in_array($mode, self::OPPONENT_MODES, true)) {
+            throw new InvalidArgumentException('Takový herní režim není.');
+        }
+        $online = $raw['online'] ?? false;
+        if (!is_bool($online)) {
+            $online = filter_var($online, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? false;
+        }
+        if ($online && $mode !== 'x01') {
+            throw new InvalidArgumentException('Online jde hrát jen X01.');
+        }
+        $startingScore = null;
+        $outRule = null;
+        if ($mode === 'x01') {
+            $startingScore = filter_var($raw['startingScore'] ?? 501, FILTER_VALIDATE_INT);
+            $outRule = $raw['outRule'] ?? 'double';
+            if (!in_array($startingScore, self::OPPONENT_STARTING_SCORES, true) || !in_array($outRule, self::OPPONENT_OUT_RULES, true)) {
+                throw new InvalidArgumentException('Takové pravidlo zápasu není.');
+            }
+        }
+        $legs = filter_var($raw['legsToWin'] ?? 1, FILTER_VALIDATE_INT);
+        $sets = filter_var($raw['setsToWin'] ?? 1, FILTER_VALIDATE_INT);
+        $format = $raw['format'] ?? 'firstTo';
+        if ($legs === false || $legs < 1 || $legs > 15 || $sets === false || $sets < 1 || $sets > 11 || !in_array($format, ['firstTo', 'bestOf'], true)) {
+            throw new InvalidArgumentException('Takové pravidlo zápasu není.');
+        }
+        $levels = [];
+        foreach (['levelMin', 'levelMax'] as $key) {
+            $value = $raw[$key] ?? null;
+            if ($value === null || $value === '') {
+                $levels[$key] = null;
+                continue;
+            }
+            $int = is_bool($value) ? false : filter_var($value, FILTER_VALIDATE_INT);
+            if ($int === false || $int < 0 || $int > 180) {
+                throw new InvalidArgumentException('Úroveň je mimo rozsah.');
+            }
+            $levels[$key] = $int;
+        }
+        if ($levels['levelMin'] !== null && $levels['levelMax'] !== null && $levels['levelMin'] > $levels['levelMax']) {
+            throw new InvalidArgumentException('Úroveň je mimo rozsah.');
+        }
+        $at = self::opponentTime($raw['at'] ?? null);
+
+        return [
+            'mode' => $mode,
+            'startingScore' => $startingScore,
+            'outRule' => $outRule,
+            'legsToWin' => $legs,
+            'setsToWin' => $sets,
+            'format' => $format,
+            'online' => $online,
+            'levelMin' => $levels['levelMin'],
+            'levelMax' => $levels['levelMax'],
+            'at' => gmdate('Y-m-d\TH:i:s\Z', $at),
+            'status' => 'open',
+            'opponentId' => null,
+            'lobbyCode' => null,
+            'lobbyAt' => null,
+        ];
+    }
+
+    /** Termín hry: ISO 8601, bez pásma UTC; od teď (s tolerancí) nejvýš 60 dní dopředu. */
+    private static function opponentTime(mixed $value): int
+    {
+        $pattern = '/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i';
+        if (!is_string($value) || preg_match($pattern, trim($value)) !== 1) {
+            throw new InvalidArgumentException('Zadej, kdy chceš hrát.');
+        }
+        try {
+            $time = (new \DateTimeImmutable(trim($value), new \DateTimeZone('UTC')))->getTimestamp();
+        } catch (\Exception) {
+            throw new InvalidArgumentException('Zadej, kdy chceš hrát.');
+        }
+        $now = time();
+        if ($time < $now - self::OPPONENT_PAST_TOLERANCE) {
+            throw new InvalidArgumentException('Zadej, kdy chceš hrát.');
+        }
+        if ($time > $now + self::OPPONENT_MAX_DAYS * 86400) {
+            throw new InvalidArgumentException('Termín může být nejvýš za 60 dní.');
+        }
+
+        return $time;
     }
 
     /**

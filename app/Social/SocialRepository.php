@@ -13,6 +13,7 @@ final class SocialRepository
     public const HIDE_AFTER_REPORTS = 3;
 
     private ?SocialChallenges $challenges = null;
+    private ?SocialOpponents $opponents = null;
 
     public function __construct(private readonly Database $db)
     {
@@ -22,6 +23,12 @@ final class SocialRepository
     public function challenges(): SocialChallenges
     {
         return $this->challenges ??= new SocialChallenges($this->db);
+    }
+
+    /** Hledám soupeře: tabulka social_opponent_responses a stav v payloadu. */
+    public function opponents(): SocialOpponents
+    {
+        return $this->opponents ??= new SocialOpponents($this->db);
     }
 
     /**
@@ -51,10 +58,14 @@ final class SocialRepository
      * @param ?array{mentions: list<int>, tags: list<string>} $links nové zmínky a tagy (jen při změně textu)
      * @param bool $lockedByVotes u ankety: uvnitř transakce se pod zámkem řádku ankety znovu ověří, že ještě nikdo nehlasoval
      * @param bool $lockedByChallenge u výzvy: totéž pro účastníky (zámek řádku výzvy)
+     * @param bool $lockedByOpponent u hledání soupeře: pod zámkem řádku příspěvku se znovu ověří, že se ještě nikdo nenabídl
      */
-    public function updatePost(int $postId, array $fields, ?array $links, bool $markEdited, bool $lockedByVotes = false, bool $lockedByChallenge = false): void
+    public function updatePost(int $postId, array $fields, ?array $links, bool $markEdited, bool $lockedByVotes = false, bool $lockedByChallenge = false, bool $lockedByOpponent = false): void
     {
-        $this->db->transaction(function () use ($postId, $fields, $links, $markEdited, $lockedByVotes, $lockedByChallenge): void {
+        $this->db->transaction(function () use ($postId, $fields, $links, $markEdited, $lockedByVotes, $lockedByChallenge, $lockedByOpponent): void {
+            if ($lockedByOpponent && $this->opponents()->respondedLocked($postId) > 0) {
+                throw new \InvalidArgumentException('Tohle už po zveřejnění upravit nejde.');
+            }
             if ($lockedByChallenge && $this->challenges()->participantsLocked($postId) > 0) {
                 throw new \InvalidArgumentException('Tohle už po zveřejnění upravit nejde.');
             }

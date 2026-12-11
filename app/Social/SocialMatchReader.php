@@ -13,6 +13,15 @@ final class SocialMatchReader
     {
     }
 
+    /** Čeká v hlavní DB online lobby s tímto kódem, kterou založil tenhle hráč? */
+    public function lobbyOf(int $userId, string $code): bool
+    {
+        return $this->main->fetch(
+            "SELECT 1 AS found FROM matches WHERE code = ? AND user_id = ? AND status = 'lobby' AND kind = 'online'",
+            [$code, $userId]
+        ) !== null;
+    }
+
     /**
      * Dohraný zápas hráče (jen status finished), nebo null.
      *
