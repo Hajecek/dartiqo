@@ -381,6 +381,16 @@ final class SocialRepository
         return $this->db->fetch('SELECT * FROM social_posts WHERE id = :id', ['id' => $id]);
     }
 
+    /** Bajty médií (soubory + náhledy) příspěvků hráče od $since; starší řádky bez velikosti se počítají jako 0. */
+    public function mediaBytesByAuthorSince(int $authorId, string $since): int
+    {
+        return (int) $this->db->fetch(
+            'SELECT COALESCE(SUM(m.size_bytes), 0) AS n FROM social_post_media m JOIN social_posts p ON p.id = m.post_id
+             WHERE p.author_id = :a AND p.created_at >= :since',
+            ['a' => $authorId, 'since' => $since]
+        )['n'];
+    }
+
     public function postsByAuthorSince(int $authorId, string $since): int
     {
         return (int) $this->db->fetch(

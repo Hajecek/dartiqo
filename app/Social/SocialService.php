@@ -216,6 +216,17 @@ final class SocialService
         if ($this->repo->postsByAuthorSince($authorId, gmdate('Y-m-d H:i:s', time() - 3600)) >= self::POSTS_PER_HOUR) {
             throw new InvalidArgumentException('Za poslední hodinu jsi přidal hodně příspěvků. Zkus to za chvíli.');
         }
+        // Objem médií: v jednom příspěvku nejvýš 35 MB, za 24 hodin nejvýš 300 MB uložených souborů.
+        $incoming = 0;
+        foreach ([...$mediaTmp, ...$posterTmp] as $tmp) {
+            $incoming += max(0, (int) @filesize($tmp));
+        }
+        if ($incoming > SocialPayload::MAX_TOTAL_MEDIA_BYTES) {
+            throw new InvalidArgumentException(SocialPayload::TOO_LARGE_MESSAGE);
+        }
+        if ($incoming > 0 && $this->repo->mediaBytesByAuthorSince($authorId, gmdate('Y-m-d H:i:s', time() - 86400)) + $incoming > SocialPayload::DAILY_MEDIA_BYTES) {
+            throw new SocialQuotaExceeded(SocialPayload::DAILY_LIMIT_MESSAGE);
+        }
 
         $row = [
             'uuid' => $uuid,
@@ -1065,7 +1076,7 @@ final class SocialService
         }
         $body = (string) $r['body'];
         if (count($items) > 1) {
-            $body .= "\n\n+ další v novějším Dartiqo";
+            $body .= ($body === '' ? '' : "\n\n") . '+ další v novějším Dartiqo';
         }
 
         return [['kind' => 'photo', 'body' => $body] + $r, ['width' => (int) $first['width'], 'height' => (int) $first['height']]];
@@ -1114,7 +1125,7 @@ final class SocialService
             'reactions' => array_values(array_filter(array_map(static fn (array $x): ?array => isset($authors[$x['user_id']])
                 ? ['author' => $authors[$x['user_id']], 'photoKey' => basename($x['photo_path'], '.jpg')]
                 : null, $reactions))),
-        ] + ($authorId === $viewerId ? ['editable' => SocialPostTypes::get((string) $r['kind'])->editable($r, new PresentContext($viewerId, $media, $polls))] : [])
+        ] + ($authorId === $viewerId ? ['editable' => $r['status'] === 'visible' ? SocialPostTypes::get((string) $r['kind'])->editable($r, new PresentContext($viewerId, $media, $polls)) : []] : [])
           + SocialPostTypes::get((string) $r['kind'])->present($r, new PresentContext($viewerId, $media, $polls)) + [
             'moment' => null,
             'match' => null,

@@ -17,7 +17,9 @@ use App\Career\Support\CareerMigrator;
 use App\Core\Application;
 use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
+use App\Social\SocialPayload;
 use App\Social\SocialPhotoStorage;
+use App\Social\SocialQuotaExceeded;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
 use App\Social\SocialText;
@@ -490,6 +492,52 @@ $before = $mediaCount();
 $again = $svc->create($hana, $twoId, ['kind' => 'post', 'body' => 'jiný', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a]);
 check('retry same uuid returns same post', $again['id'] === $two['id'] && $again['cursor'] === $two['cursor'] && $mediaCount() === $before);
 
+check('media size stored', (int) $social->fetch('SELECT SUM(m.size_bytes) AS n FROM social_post_media m JOIN social_posts p ON p.id = m.post_id WHERE p.uuid = ?', [$twoId])['n']
+    === filesize($svc->mediaFile($ben, $twoId, 0, false)[0]) + filesize($second[0]));
+
+// Přerostlé tělo požadavku (post_max_size) a limit objemu médií
+check('ini bytes', SocialPayload::iniBytes('40M') === 40 * 1024 * 1024 && SocialPayload::iniBytes('512k') === 524288
+    && SocialPayload::iniBytes('1G') === 1024 ** 3 && SocialPayload::iniBytes('0') === 0 && SocialPayload::iniBytes('') === 0);
+check('body over post_max_size', SocialPayload::bodyTooLarge('multipart/form-data; boundary=x', 50 * 1024 * 1024, false, false, '40M'));
+check('emptied multipart is too large', SocialPayload::bodyTooLarge('multipart/form-data; boundary=x', 0, true, true, '40M'));
+check('multipart with fields is fine', !SocialPayload::bodyTooLarge('multipart/form-data; boundary=x', 1000, false, true, '40M'));
+check('empty json body is not too large', !SocialPayload::bodyTooLarge('application/json', 0, true, true, '40M'));
+check('no ini limit', !SocialPayload::bodyTooLarge('application/json', PHP_INT_MAX, false, false, '0'));
+$posts = $postCount();
+$huge = tempnam(sys_get_temp_dir(), 'big');
+$fh = fopen($huge, 'r+');
+ftruncate($fh, SocialPayload::MAX_TOTAL_MEDIA_BYTES - 10);
+fclose($fh);
+$error = '';
+try {
+    $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'photo']])], null, [$huge, $a]);
+} catch (InvalidArgumentException $e) {
+    $error = $e->getMessage();
+}
+check('total media over 35 MB rejected', $error === SocialPayload::TOO_LARGE_MESSAGE && $postCount() === $posts && count($files($hana)) === 2);
+@unlink($huge);
+$kamil = $user('kamil');
+$oldPost = $social->insert('social_posts', ['uuid' => uuid(), 'author_id' => $kamil, 'kind' => 'post', 'body' => 'starý', 'created_at' => gmdate('Y-m-d H:i:s', time() - 90000)]);
+$social->insert('social_post_media', ['post_id' => $oldPost, 'position' => 0, 'type' => 'photo', 'path' => 'x/old.jpg', 'size_bytes' => SocialPayload::DAILY_MEDIA_BYTES]);
+$kamilOk = $svc->create($kamil, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a]);
+check('media older than 24 h does not count', count($kamilOk['media']) === 1);
+$todayPost = $social->insert('social_posts', ['uuid' => uuid(), 'author_id' => $kamil, 'kind' => 'post', 'body' => 'dnes']);
+$social->insert('social_post_media', ['post_id' => $todayPost, 'position' => 0, 'type' => 'photo', 'path' => 'x/today.jpg', 'size_bytes' => SocialPayload::DAILY_MEDIA_BYTES - 1000]);
+$social->insert('social_post_media', ['post_id' => $todayPost, 'position' => 1, 'type' => 'photo', 'path' => 'x/legacy.jpg']);
+$error = '';
+$kamilPosts = $postCount();
+try {
+    $svc->create($kamil, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a]);
+} catch (SocialQuotaExceeded $e) {
+    $error = $e->getMessage();
+}
+check('daily media budget exceeded', $error === SocialPayload::DAILY_LIMIT_MESSAGE && $postCount() === $kamilPosts);
+check('daily budget does not block text', $svc->create($kamil, uuid(), ['kind' => 'post', 'body' => 'jen text'], null)['body'] === 'jen text');
+check('other author has own budget', !throws(fn () => $svc->delete($hana, $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a])['id'])));
+$svc->delete($kamil, $kamilOk['id']);
+$social->query('DELETE FROM social_posts WHERE author_id = ?', [$kamil]);
+@rmdir($root . '/storage/social/' . $kamil);
+
 $posts = $postCount();
 $eleven = array_fill(0, 11, ['type' => 'photo']);
 $error = '';
@@ -631,6 +679,10 @@ check('search treats % literally', $svc->searchUsers($anna, '%') === []);
 $ed = $svc->create($anna, uuid(), ['kind' => 'post', 'body' => 'trénink #staryTag @ben'], null);
 check('editable listed on own post', $ed['editable'] === ['body', 'location', 'audience', 'comments'] && $ed['editedAt'] === null);
 check('editable hidden on foreign post', !array_key_exists('editable', $svc->show($ben, $ed['id'])));
+$hiddenEd = $svc->create($anna, uuid(), ['kind' => 'post', 'body' => 'skryje moderátor'], null);
+$social->query("UPDATE social_posts SET status = 'hidden' WHERE uuid = ?", [$hiddenEd['id']]);
+check('hidden own post is not editable', $svc->show($anna, $hiddenEd['id'])['editable'] === []);
+$social->query('DELETE FROM social_posts WHERE uuid = ?', [$hiddenEd['id']]);
 $e1 = $svc->edit($anna, $ed['id'], ['body' => 'nový #novyTag']);
 check('edit own post body', $e1['body'] === 'nový #novyTag' && $e1['editedAt'] !== null && $e1['mentions'] === []);
 check('edit recomputes tags', !in_array($ed['id'], array_column($svc->tagFeed($ben, 'staryTag', null)['posts'], 'id'), true)
@@ -682,7 +734,7 @@ check('old client: one photo is photo kind', $oldOne['kind'] === 'photo' && $old
 $oldPhotoFile = $old->media($ben, $onePhotoId, 'photo');
 check('old client: /photo serves first media photo', $oldPhotoFile !== null && is_file($oldPhotoFile[0]) && getimagesize($oldPhotoFile[0])[0] === 800);
 $oldTwo = $old->show($hana, $twoId);
-check('old client: two photos is photo with hint', $oldTwo['kind'] === 'photo' && str_ends_with($oldTwo['body'], '+ další v novějším Dartiqo') && $oldTwo['photo']['width'] === 800);
+check('old client: two photos is photo with hint', $oldTwo['kind'] === 'photo' && $oldTwo['body'] === '+ další v novějším Dartiqo' && $oldTwo['photo']['width'] === 800);
 $oldMixed = $old->show($hana, $mixedId);
 check('old client: mixed media is photo with hint', $oldMixed['kind'] === 'photo' && str_ends_with($oldMixed['body'], "\n\n+ další v novějším Dartiqo") && $oldMixed['photo']['width'] === 800);
 $videoOnlyId = uuid();
