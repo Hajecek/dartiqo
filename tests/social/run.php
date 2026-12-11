@@ -801,6 +801,34 @@ check('like missing comment refused', throws(fn () => $svc->likeComment($dana, u
 $svc->deleteComment($anna, $rootComment);
 check('deleting root removes replies', $svc->comments($ben, $threadPost) === [] && $svc->show($ben, $threadPost)['comments'] === 0);
 
+// Úspěch
+$ach = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$ach->setClientKinds(['post', 'achievement']);
+$achInput = ['kind' => 'achievement', 'body' => 'Hotovo', 'achievement' => ['source' => 'training', 'key' => 'first-180', 'title' => 'První 180', 'date' => '2026-12-01']];
+$achPost = $ach->create($anna, $achId = uuid(), $achInput, null);
+check('achievement training round-trip', $achPost['kind'] === 'achievement' && $achPost['achievement']['title'] === 'První 180'
+    && $achPost['achievement']['source'] === 'training' && $achPost['achievement']['date'] === '2026-12-01');
+$achJson = $ach->create($anna, uuid(), ['achievement' => json_encode($achInput['achievement'])] + $achInput, null);
+check('achievement accepts json string', $achJson['achievement']['key'] === 'first-180');
+$rec = static fn (string $key, string $value): array => ['kind' => 'achievement', 'achievement' => ['source' => 'record', 'key' => $key, 'title' => 'Rekord', 'value' => $value]];
+check('achievement record over range refused', throws(fn () => $ach->create($anna, uuid(), $rec('best-visit', '181'), null)));
+check('achievement record in range ok', !throws(fn () => $ach->create($anna, uuid(), $rec('best-visit', '180'), null)));
+check('achievement record unknown key refused', throws(fn () => $ach->create($anna, uuid(), $rec('nope', '5'), null)));
+check('achievement record non-numeric refused', throws(fn () => $ach->create($anna, uuid(), $rec('leg-darts', 'abc'), null)));
+$bad = static fn (array $a): array => ['kind' => 'achievement', 'achievement' => $a];
+$good = ['source' => 'training', 'key' => 'k', 'title' => 'T'];
+check('achievement rejects missing payload', throws(fn () => $ach->create($anna, uuid(), ['kind' => 'achievement', 'body' => 'x'], null)));
+check('achievement rejects unknown source', throws(fn () => $ach->create($anna, uuid(), $bad(['source' => 'x'] + $good), null)));
+check('achievement rejects empty title', throws(fn () => $ach->create($anna, uuid(), $bad(['title' => ' '] + $good), null)));
+check('achievement rejects long title', throws(fn () => $ach->create($anna, uuid(), $bad(['title' => str_repeat('a', 81)] + $good), null)));
+check('achievement rejects bad date', throws(fn () => $ach->create($anna, uuid(), $bad(['date' => '2026-13-40'] + $good), null)));
+check('achievement rejects bad key', throws(fn () => $ach->create($anna, uuid(), $bad(['key' => 'Bad Key'] + $good), null)));
+check('achievement career needs careerId shape', throws(fn () => $ach->create($anna, uuid(), $bad(['source' => 'career', 'careerId' => 'zz'] + $good), null)));
+$oldAch = $old->show($anna, $achId);
+check('old client sees achievement as placeholder', $oldAch['kind'] === 'text' && str_starts_with($oldAch['body'], 'Tenhle příspěvek potřebuje novější Dartiqo.'));
+$achEd = $ach->show($anna, $achId);
+check('achievement editable', $achEd['editable'] === ['body', 'location', 'audience', 'comments']);
+
 $photos->delete(null);
 @rmdir(dirname($photoFile));
 
