@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Social;
 
+use App\Social\Types\SocialPostTypes;
 use InvalidArgumentException;
 
 /** Kontrola toho, co aplikace posílá do Dartiqo Social. */
 final class SocialPayload
 {
-    public const KINDS = ['text', 'moment', 'photo', 'match', 'poll'];
     /** Pro koho je příspěvek: všichni, jen kamarádi, jen autor. */
     public const AUDIENCES = ['everyone', 'friends', 'me'];
     /** Kdo smí komentovat. Autor může vždy. */
@@ -41,51 +41,13 @@ final class SocialPayload
     public static function post(array $input): array
     {
         $kind = (string) ($input['kind'] ?? '');
-        if (!in_array($kind, self::KINDS, true)) {
-            throw new InvalidArgumentException('Neznámý druh příspěvku.');
-        }
+        $type = SocialPostTypes::get($kind);
         $body = self::text($input['body'] ?? '', self::MAX_BODY, 'Text příspěvku');
-        if ($kind === 'text' && $body === '') {
-            throw new InvalidArgumentException('Napiš text příspěvku.');
-        }
-        if ($kind === 'poll' && $body === '') {
-            throw new InvalidArgumentException('Napiš otázku ankety.');
-        }
-
-        $momentId = null;
-        if ($kind === 'moment') {
-            $momentId = strtolower((string) ($input['momentId'] ?? ''));
-            if (!self::isUuid($momentId)) {
-                throw new InvalidArgumentException('Chybí Moment ke sdílení.');
-            }
-        }
-
-        $match = null;
-        if ($kind === 'match') {
-            $raw = $input['match'] ?? null;
-            if (is_string($raw)) {
-                $raw = json_decode($raw, true);
-            }
-            if (!is_array($raw)) {
-                throw new InvalidArgumentException('Chybí údaje zápasu.');
-            }
-            $match = self::match($raw);
-        }
-
-        $poll = null;
-        if ($kind === 'poll') {
-            $raw = $input['poll'] ?? null;
-            if (is_string($raw)) {
-                $raw = json_decode($raw, true);
-            }
-            if (!is_array($raw)) {
-                throw new InvalidArgumentException('Chybí odpovědi ankety.');
-            }
-            $poll = self::poll($raw);
-        }
+        // Druh ověří svá data; společná pole zůstávají tady.
+        $typed = $type->validate($input, $body) + ['moment_id' => null, 'match' => null, 'poll' => null];
 
         return [
-            'kind' => $kind, 'body' => $body, 'moment_id' => $momentId, 'match' => $match, 'poll' => $poll,
+            'kind' => $kind, 'body' => $body, 'moment_id' => $typed['moment_id'], 'match' => $typed['match'], 'poll' => $typed['poll'],
             'audience' => isset($input['audience']) ? self::audience($input['audience']) : null,
             'comments' => isset($input['comments']) ? self::commentPolicy($input['comments']) : null,
         ];

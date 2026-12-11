@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Social;
 
-use App\Repositories\MomentRepository;
+use App\Social\Types\CreateContext;
+use App\Social\Types\PollType;
+use App\Social\Types\PresentContext;
+use App\Social\Types\SocialPostTypes;
 use InvalidArgumentException;
 
 /**
@@ -168,29 +171,12 @@ final class SocialService
         $defaults = $this->repo->settings($authorId);
         $row['audience'] = $data['audience'] ?? $defaults['audience'];
         $row['comment_policy'] = $data['comments'] ?? $defaults['comments'];
-        if ($data['kind'] === 'moment') {
-            $moment = $this->people->moment($authorId, (string) $data['moment_id']);
-            if ($moment === null) {
-                throw new InvalidArgumentException('Moment na serveru není. Nech ho nejdřív uložit.');
-            }
-            $row['moment_client_id'] = $moment['client_id'];
-            $row['moment_snapshot'] = json_encode(MomentRepository::present($moment), JSON_UNESCAPED_UNICODE);
-        }
-        if ($data['kind'] === 'match') {
-            $row['match_snapshot'] = json_encode($data['match'], JSON_UNESCAPED_UNICODE);
-        }
-        if ($data['kind'] === 'photo') {
-            if ($photoTmp === null) {
-                throw new InvalidArgumentException('Chybí fotka.');
-            }
-            $photo = $this->photos->store($authorId, $uuid, $photoTmp);
-            $row['photo_path'] = $photo['path'];
-            $row['photo_width'] = $photo['width'];
-            $row['photo_height'] = $photo['height'];
-        }
+        $type = SocialPostTypes::get($data['kind']);
+        $ctx = new CreateContext($this->repo, $this->people, $this->photos, $authorId, $uuid, $photoTmp);
+        $type->fill($row, $data, $ctx);
 
         try {
-            $this->repo->createPost($row, $data['poll']);
+            $this->repo->createPost($row, static fn (int $postId) => $type->afterInsert($postId, $data, $ctx));
         } catch (\Throwable $e) {
             $this->photos->delete($row['photo_path'] ?? null);
             throw $e;
@@ -432,7 +418,7 @@ final class SocialService
             $this->repo->vote($postId, $viewerId, $chosen);
         }
 
-        return ['poll' => $this->presentPoll($this->repo->polls([$postId], $viewerId)[$postId])];
+        return ['poll' => PollType::presentData($this->repo->polls([$postId], $viewerId)[$postId])];
     }
 
     /**
@@ -744,9 +730,8 @@ final class SocialService
         $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'poll'));
         $polls = $this->repo->polls(array_values($pollIds), $viewerId);
         $blocked = $this->repo->repostsBlocked(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['author_id'], $rows))));
-        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [])
+        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $polls, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [])
             + [
-                'poll' => isset($polls[(int) $r['id']]) ? $this->presentPoll($polls[(int) $r['id']]) : null,
                 'audience' => (string) ($r['audience'] ?? 'everyone'),
                 'commentPolicy' => (string) ($r['comment_policy'] ?? 'everyone'),
                 'canComment' => $this->canComment($viewerId, $r),
@@ -769,16 +754,9 @@ final class SocialService
      * @param list<array{user_id: int, photo_path: string}> $reactions
      * @return array<string, mixed>
      */
-    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $reactions = [], array $emojis = []): array
+    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $polls, array $reactions = [], array $emojis = []): array
     {
         $authorId = (int) $r['author_id'];
-        $moment = null;
-        if ($r['moment_snapshot'] !== null) {
-            $moment = json_decode((string) $r['moment_snapshot'], true) ?: [];
-            $files = $media[$authorId . ':' . $r['moment_client_id']] ?? ['video' => false, 'thumbnail' => false];
-            $moment['hasVideo'] = $files['video'];
-            $moment['hasThumbnail'] = $files['thumbnail'];
-        }
 
         return [
             'id' => $r['uuid'],
@@ -802,31 +780,11 @@ final class SocialService
             'reactions' => array_values(array_filter(array_map(static fn (array $x): ?array => isset($authors[$x['user_id']])
                 ? ['author' => $authors[$x['user_id']], 'photoKey' => basename($x['photo_path'], '.jpg')]
                 : null, $reactions))),
-            'moment' => $moment,
-            'match' => $r['match_snapshot'] === null ? null : json_decode((string) $r['match_snapshot'], true),
-            'photo' => $r['photo_path'] === null ? null : ['width' => (int) $r['photo_width'], 'height' => (int) $r['photo_height']],
-        ];
-    }
-
-    /**
-     * Anketa v podobě SocialPoll ve Swiftu.
-     *
-     * @param array{poll: array<string, mixed>, options: list<array<string, mixed>>, mine: list<int>} $data
-     * @return array<string, mixed>
-     */
-    private function presentPoll(array $data): array
-    {
-        $closesAt = (string) $data['poll']['closes_at'];
-
-        return [
-            'options' => array_map(static fn (array $o): array => ['id' => (int) $o['id'], 'label' => (string) $o['label'], 'votes' => (int) $o['vote_count']], $data['options']),
-            'voters' => (int) $data['poll']['voter_count'],
-            'myVotes' => $data['mine'],
-            'multiple' => (bool) $data['poll']['multiple'],
-            'anonymous' => (bool) $data['poll']['anonymous'],
-            'changeable' => (bool) $data['poll']['changeable'],
-            'closesAt' => self::iso($closesAt),
-            'closed' => strtotime($closesAt . ' UTC') <= time(),
+        ] + SocialPostTypes::get((string) $r['kind'])->present($r, new PresentContext($viewerId, $media, $polls)) + [
+            'moment' => null,
+            'match' => null,
+            'photo' => null,
+            'poll' => null,
         ];
     }
 

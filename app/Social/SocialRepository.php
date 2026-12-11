@@ -17,30 +17,38 @@ final class SocialRepository
     }
 
     /**
+     * Uloží příspěvek; $after (pomocné tabulky druhu) běží ve stejné transakci.
+     *
      * @param array<string, mixed> $data
-     * @param array{options: list<string>, hours: int, multiple: bool, anonymous: bool, changeable: bool}|null $poll
+     * @param (callable(int): void)|null $after
      */
-    public function createPost(array $data, ?array $poll = null): int
+    public function createPost(array $data, ?callable $after = null): int
     {
-        if ($poll === null) {
+        if ($after === null) {
             return $this->db->insert('social_posts', $data);
         }
 
-        return (int) $this->db->transaction(function () use ($data, $poll): int {
+        return (int) $this->db->transaction(function () use ($data, $after): int {
             $postId = $this->db->insert('social_posts', $data);
-            $this->db->insert('social_polls', [
-                'post_id' => $postId,
-                'multiple' => (int) $poll['multiple'],
-                'anonymous' => (int) $poll['anonymous'],
-                'changeable' => (int) $poll['changeable'],
-                'closes_at' => gmdate('Y-m-d H:i:s', time() + $poll['hours'] * 3600),
-            ]);
-            foreach ($poll['options'] as $position => $label) {
-                $this->db->insert('social_poll_options', ['post_id' => $postId, 'position' => $position, 'label' => $label]);
-            }
+            $after($postId);
 
             return $postId;
         });
+    }
+
+    /** @param array{options: list<string>, hours: int, multiple: bool, anonymous: bool, changeable: bool} $poll */
+    public function insertPoll(int $postId, array $poll): void
+    {
+        $this->db->insert('social_polls', [
+            'post_id' => $postId,
+            'multiple' => (int) $poll['multiple'],
+            'anonymous' => (int) $poll['anonymous'],
+            'changeable' => (int) $poll['changeable'],
+            'closes_at' => gmdate('Y-m-d H:i:s', time() + $poll['hours'] * 3600),
+        ]);
+        foreach ($poll['options'] as $position => $label) {
+            $this->db->insert('social_poll_options', ['post_id' => $postId, 'position' => $position, 'label' => $label]);
+        }
     }
 
     /**

@@ -20,6 +20,7 @@ use App\Social\SocialPeople;
 use App\Social\SocialPhotoStorage;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
+use App\Social\Types\SocialPostTypes;
 
 $mainTest = getenv('SOCIAL_MAIN_TEST_DB') ?: 'dartiqo_social_main_test';
 $socialTest = getenv('SOCIAL_TEST_DB_DATABASE') ?: 'dartiqo_social_test';
@@ -112,6 +113,11 @@ $main->insert('friendships', ['user_low' => min($anna, $cyril), 'user_high' => m
 
 $photos = new SocialPhotoStorage();
 $svc = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+
+// Registr druhů
+check('registry knows post', SocialPostTypes::get('post')->kind() === 'post');
+check('registry rejects foo', throws(fn () => SocialPostTypes::get('foo')));
+check('post needs body or media', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'post', 'body' => ''], null)));
 
 // Text
 check('empty text rejected', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => '  '], null)));
