@@ -1908,6 +1908,9 @@ $social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdat
 check('story view after expiry 404', throws(fn () => $stories->view($ben, $gid), SocialNotFound::class));
 check('expired not in tray', !in_array($gid, $trayIds($stories->tray($ben)), true));
 check('expired media 404', throws(fn () => $stories->mediaFile($ben, $gid, false), SocialNotFound::class));
+check('expired react 404', throws(fn () => $stories->react($ben, $gid, '🎯'), SocialNotFound::class));
+check('expired viewers 404', throws(fn () => $stories->viewers($anna, $gid), SocialNotFound::class));
+check('author delete expired 404', throws(fn () => $stories->delete($anna, $gid), SocialNotFound::class) && $storyRepo->byUuid($gid) !== null);
 check('delete only author', throws(fn () => $stories->delete($ben, $friendsOnly['id']), SocialNotFound::class));
 $stories->delete($dana, $p['id']);
 check('delete removes story', $storyRepo->byUuid($p['id']) === null);

@@ -288,7 +288,7 @@ final class StoryService
     /** Smazání Story autorem včetně souborů. */
     public function delete(int $viewerId, string $uuid): void
     {
-        $row = $this->stories->byUuid($uuid);
+        $row = SocialPayload::isUuid($uuid) ? $this->stories->activeByUuid($uuid, gmdate('Y-m-d H:i:s')) : null;
         if ($row === null || (int) $row['author_id'] !== $viewerId) {
             throw new SocialNotFound('Story neexistuje.');
         }
