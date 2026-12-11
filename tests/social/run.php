@@ -29,6 +29,7 @@ use App\Social\SocialPeople;
 use App\Social\SocialPayload;
 use App\Social\SocialPhotoStorage;
 use App\Social\SocialMediaStorage;
+use App\Social\Stories\StoryCleaner;
 use App\Social\Stories\StoryLayers;
 use App\Social\Stories\StoryRepository;
 use App\Social\Stories\StoryService;
@@ -1914,6 +1915,26 @@ check('author delete expired 404', throws(fn () => $stories->delete($anna, $gid)
 check('delete only author', throws(fn () => $stories->delete($ben, $friendsOnly['id']), SocialNotFound::class));
 $stories->delete($dana, $p['id']);
 check('delete removes story', $storyRepo->byUuid($p['id']) === null);
+
+// Úklid prošlých Stories
+$cleaner = new StoryCleaner($storyRepo, new SocialMediaStorage($photos));
+imagejpeg(imagecreatetruecolor(100, 100), $tmpS);
+$old = $stories->create($anna, uuid(), ['background' => 'photo', 'layers' => '[]'], $tmpS, null);
+$oldRow = $storyRepo->byUuid($old['id']);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE id = ?', [gmdate('Y-m-d H:i:s', time() - 60), $oldRow['id']]);
+check('cleaner deletes expired', $cleaner->run() >= 1 && $storyRepo->byUuid($old['id']) === null);
+check('cleaner deletes file', !is_file($photos->absolute((string) $oldRow['media_path'])));
+check('cleaner keeps active', $storyRepo->byUuid($friendsOnly['id']) !== null);
+$withCleaner = new StoryService($storyRepo, new SocialRepository($social), new SocialPeople($main), $photos, null, null, $cleaner);
+$old2 = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - 60), $old2['id']]);
+$social->query("UPDATE social_maintenance SET ran_at = '2000-01-01 00:00:00' WHERE name = 'stories_cleanup'");
+$withCleaner->tray($ben);
+check('tray triggers throttled cleanup', $storyRepo->byUuid($old2['id']) === null);
+$old3 = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - 60), $old3['id']]);
+$withCleaner->tray($ben);
+check('cleanup throttled to 10 minutes', $storyRepo->byUuid($old3['id']) !== null);
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));
