@@ -193,6 +193,8 @@ final class SocialChallenges
     {
         $postId = (int) $challenge['post_id'];
         $this->db->transaction(function () use ($challenge, $postId, $userId, $matchUuid, $value, $finishedAt): void {
+            // Pořadí zámků jako v leave(): nejdřív řádek výzvy, pak zapojení.
+            $this->db->fetch('SELECT post_id FROM social_challenges WHERE post_id = ? FOR UPDATE', [$postId]);
             $entry = $this->db->fetch('SELECT * FROM social_challenge_entries WHERE post_id = ? AND user_id = ? FOR UPDATE', [$postId, $userId]);
             if ($entry === null) {
                 return;

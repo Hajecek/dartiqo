@@ -1203,9 +1203,13 @@ final class SocialService
         $challengeIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'challenge'));
         $challenges = $this->repo->challenges()->challenges(array_values($challengeIds), $viewerId);
         $topIds = [];
+        $hiddenTop = array_flip($this->people->hiddenAuthors($viewerId));
         foreach ($challenges as $c) {
             foreach ($c['top'] as $line) {
-                $topIds[] = $line['user_id'];
+                // Stejně jako žebříček: neaktivní a soukromé profily mimo přátele se nezobrazí (pořadí zůstává).
+                if ($line['user_id'] === $viewerId || !isset($hiddenTop[$line['user_id']])) {
+                    $topIds[] = $line['user_id'];
+                }
             }
         }
         $opponentRows = array_values(array_filter($rows, static fn (array $r): bool => $r['kind'] === 'find_opponent'));

@@ -1212,6 +1212,20 @@ $social->query('UPDATE social_challenge_entries SET value = 70, reached_at = ? W
 $tie = $chs->show($host, $board2)['challenge'];
 check('challenge tie goes to earlier reached_at', $tie['top'][0]['author']['username'] === 'ben' && $tie['me']['rank'] === 2);
 check('challenge top lists leaderboard repo', array_column($chsRepo->challenges()->leaderboard($board2Id, 10), 'user_id') === [$ben, $host]);
+// Soukromý hráč mimo přátele není v top 3 (pořadí ostatních zůstává), sám sebe ale vidí
+$board3 = $chs->create($host, uuid(), $chInput(['discipline' => 'legDarts']), null)['id'];
+$board3Id = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$board3])['id'];
+foreach ([$host, $ben, $cyril] as $u) {
+    $chs->joinChallenge($u, $board3);
+}
+foreach ([[$cyril, 10, '2026-12-01 10:00:00'], [$ben, 15, '2026-12-03 10:00:00'], [$host, 18, '2026-12-02 10:00:00']] as [$u, $v, $at]) {
+    $social->query('UPDATE social_challenge_entries SET value = ?, reached_at = ? WHERE post_id = ? AND user_id = ?', [$v, $at, $board3Id, $u]);
+}
+$hiddenTop = $chs->show($ben, $board3)['challenge'];
+check('challenge top hides private non-friend', array_column($hiddenTop['top'], 'rank') === [2, 3]
+    && array_column(array_column($hiddenTop['top'], 'author'), 'username') === ['ben', 'hostch'] && $hiddenTop['me']['rank'] === 2);
+$ownTop = $chs->show($cyril, $board3)['challenge'];
+check('challenge top keeps private viewer', array_column($ownTop['top'], 'rank') === [1, 2, 3] && $ownTop['top'][0]['author']['username'] === 'cyril' && $ownTop['me']['rank'] === 1);
 
 // Konec výzvy
 $endId = $chs->create($host, uuid(), $chInput(), null)['id'];
