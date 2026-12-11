@@ -1873,6 +1873,45 @@ for ($i = $storyRepo->activeCount($ben, gmdate('Y-m-d H:i:s')); $i < 30; $i++) {
 check('story max 30 active', throws(fn () => $stories->create($ben, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null), SocialQuotaExceeded::class));
 @unlink($tmpS);
 
+// Řada, zobrazení, reakce, diváci, smazání
+$svc->follow($ben, str_pad('anna', 24, '0'), true);
+$svc->follow($ben, str_pad('cyril', 24, '0'), true);
+$friendsOnly = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]', 'audience' => 'friends'], null, null);
+$cyrilStory = $stories->create($cyril, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null);
+$tray = $stories->tray($ben);
+$trayIds = fn (array $t) => array_merge(...array_map(fn ($a) => array_column($a['stories'], 'id'), $t['authors']));
+check('tray first is me', $tray['authors'][0]['author']['username'] === 'ben');
+check('tray shows followed public', in_array($gid, $trayIds($tray), true));
+check('tray hides friends-only of non-friend', !in_array($friendsOnly['id'], $trayIds($tray), true));
+check('tray hides private non-friend', !in_array($cyrilStory['id'], $trayIds($tray), true));
+check('tray hides not followed', !in_array($p['id'], $trayIds($tray), true));
+check('friend sees friends-only', in_array($friendsOnly['id'], $trayIds($stories->tray($cyril)), true));
+$entryOf = fn (array $t, string $name) => array_values(array_filter($t['authors'], fn ($a) => $a['author']['username'] === $name))[0] ?? null;
+$storyIn = fn (array $t, string $id) => array_values(array_filter(array_merge(...array_map(fn ($a) => $a['stories'], $t['authors'])), fn ($s) => $s['id'] === $id))[0] ?? null;
+check('tray anna unseen before view', $entryOf($stories->tray($ben), 'anna')['allSeen'] === false);
+$stories->view($ben, $gid);
+check('story seen flag', $storyIn($stories->tray($ben), $gid)['seen'] === true);
+check('tray anna all seen', $entryOf($stories->tray($ben), 'anna')['allSeen'] === true);
+$stories->view($anna, $gid);
+check('own view not recorded', $storyRepo->viewsOf($anna, [(int) $storyRepo->byUuid($gid)['id']]) === []);
+check('react bad emoji', throws(fn () => $stories->react($ben, $gid, '🍕')));
+$stories->react($ben, $gid, '🎯');
+check('viewers for author', $stories->viewers($anna, $gid)[0]['reaction'] === '🎯' && $stories->viewers($anna, $gid)[0]['author']['username'] === 'ben');
+check('viewers hidden from others', throws(fn () => $stories->viewers($ben, $gid), SocialNotFound::class));
+check('react own refused', throws(fn () => $stories->react($anna, $gid, '🎯')));
+$mentionStory = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => json_encode([$layer('mention', ['publicId' => str_pad('dana', 24, '0')], ['variant' => 'light'])])], null, null);
+check('mention of active user kept', count($storyIn($stories->tray($ben), $mentionStory['id'])['layers'] ?? []) === 1);
+$main->query("UPDATE users SET status = 'blocked' WHERE id = ?", [$dana]);
+check('mention of inactive user dropped', ($storyIn($stories->tray($ben), $mentionStory['id'])['layers'] ?? null) === []);
+$main->query("UPDATE users SET status = 'active' WHERE id = ?", [$dana]);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - 1), $gid]);
+check('story view after expiry 404', throws(fn () => $stories->view($ben, $gid), SocialNotFound::class));
+check('expired not in tray', !in_array($gid, $trayIds($stories->tray($ben)), true));
+check('expired media 404', throws(fn () => $stories->mediaFile($ben, $gid, false), SocialNotFound::class));
+check('delete only author', throws(fn () => $stories->delete($ben, $friendsOnly['id']), SocialNotFound::class));
+$stories->delete($dana, $p['id']);
+check('delete removes story', $storyRepo->byUuid($p['id']) === null);
+
 $photos->delete(null);
 @rmdir(dirname($photoFile));
 

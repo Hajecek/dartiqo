@@ -12,6 +12,7 @@ use App\Social\SocialPeople;
 use App\Social\SocialPhotoStorage;
 use App\Social\SocialQuotaExceeded;
 use App\Social\SocialRepository;
+use App\Social\SocialService;
 use App\Social\Types\CreateContext;
 use InvalidArgumentException;
 
@@ -162,6 +163,191 @@ final class StoryService
         $this->cleaner?->maybeRun();
 
         return $this->presentOne($authorId, (array) $this->stories->byUuid($uuid));
+    }
+
+    /**
+     * Řada Stories nahoře ve feedu: já + kamarádi + sledovaní, bez skrytých autorů.
+     *
+     * @return array{authors: list<array{author: array<string, mixed>, stories: list<array<string, mixed>>, allSeen: bool, latestAt: string}>}
+     */
+    public function tray(int $viewerId): array
+    {
+        $this->cleaner?->maybeRun();
+        $hidden = array_flip($this->people->hiddenAuthors($viewerId));
+        $friends = $this->people->friendIds($viewerId);
+        $friendSet = array_flip($friends);
+        $candidates = [$viewerId => true];
+        foreach ([...$friends, ...$this->repo->followingIds($viewerId)] as $id) {
+            if (!isset($hidden[$id])) {
+                $candidates[$id] = true;
+            }
+        }
+
+        $rows = [];
+        foreach ($this->stories->activeByAuthors(array_keys($candidates), gmdate('Y-m-d H:i:s')) as $row) {
+            $authorId = (int) $row['author_id'];
+            if ($authorId === $viewerId || $row['audience'] === 'everyone' || isset($friendSet[$authorId])) {
+                $rows[] = $row;
+            }
+        }
+        if ($rows === []) {
+            return ['authors' => []];
+        }
+
+        $authorIds = [];
+        $mentionIds = [];
+        $storyIds = [];
+        foreach ($rows as $row) {
+            $authorIds[(int) $row['author_id']] = true;
+            $storyIds[] = (int) $row['id'];
+            foreach (self::mentionIds($row) as $id) {
+                $mentionIds[$id] = true;
+            }
+        }
+        $people = $this->people->users([...array_keys($authorIds), ...array_keys($mentionIds)]);
+        // Zmínka o neaktivním hráči se neukazuje (vrstva vypadne).
+        $active = array_flip($this->people->activeAmong(array_keys($mentionIds)));
+        foreach (array_keys($mentionIds) as $id) {
+            if (!isset($active[$id]) && !isset($authorIds[$id])) {
+                unset($people[$id]);
+            }
+        }
+        $views = $this->stories->viewsOf($viewerId, $storyIds);
+
+        $byAuthor = [];
+        foreach ($rows as $row) {
+            $authorId = (int) $row['author_id'];
+            $story = $this->present($viewerId, $row, $people, $views);
+            if (!isset($byAuthor[$authorId])) {
+                $byAuthor[$authorId] = ['author' => $people[$authorId] ?? [], 'stories' => [], 'allSeen' => true, 'latestAt' => $story['createdAt'], 'mine' => $authorId === $viewerId];
+            }
+            $byAuthor[$authorId]['stories'][] = $story;
+            $byAuthor[$authorId]['allSeen'] = $byAuthor[$authorId]['allSeen'] && $story['seen'];
+            $byAuthor[$authorId]['latestAt'] = max($byAuthor[$authorId]['latestAt'], $story['createdAt']);
+        }
+
+        $authors = array_values($byAuthor);
+        usort($authors, static fn (array $a, array $b): int => [(int) $b['mine'], (int) $a['allSeen'], $b['latestAt']] <=> [(int) $a['mine'], (int) $b['allSeen'], $a['latestAt']]);
+        foreach ($authors as &$entry) {
+            unset($entry['mine']);
+        }
+        unset($entry);
+
+        return ['authors' => $authors];
+    }
+
+    /** Zobrazení Story; autorovo vlastní se nezapisuje. */
+    public function view(int $viewerId, string $uuid): void
+    {
+        $row = $this->visible($viewerId, $uuid);
+        if ((int) $row['author_id'] !== $viewerId) {
+            $this->stories->markViewed((int) $row['id'], $viewerId);
+        }
+    }
+
+    /** Reakce na Story (emoji ze sady) nebo její zrušení (null / prázdný řetězec). */
+    public function react(int $viewerId, string $uuid, mixed $emoji): void
+    {
+        if ($emoji === '') {
+            $emoji = null;
+        }
+        if ($emoji !== null && (!is_string($emoji) || !in_array($emoji, SocialService::EMOJIS, true))) {
+            throw new InvalidArgumentException('Tuhle reakci použít nejde.');
+        }
+        $row = $this->visible($viewerId, $uuid);
+        if ((int) $row['author_id'] === $viewerId) {
+            throw new InvalidArgumentException('Na svoji Story reagovat nejde.');
+        }
+        $this->stories->markViewed((int) $row['id'], $viewerId);
+        $this->stories->react((int) $row['id'], $viewerId, $emoji);
+    }
+
+    /**
+     * Kdo Story viděl a jak reagoval; jen autor.
+     *
+     * @return list<array{author: array<string, mixed>, viewedAt: string, reaction: ?string}>
+     */
+    public function viewers(int $viewerId, string $uuid): array
+    {
+        $row = $this->visible($viewerId, $uuid);
+        if ((int) $row['author_id'] !== $viewerId) {
+            throw new SocialNotFound('Story neexistuje.');
+        }
+        $views = $this->stories->viewers((int) $row['id']);
+        $users = $this->people->users(array_column($views, 'user_id'));
+        $out = [];
+        foreach ($views as $v) {
+            if (isset($users[$v['user_id']])) {
+                $out[] = ['author' => $users[$v['user_id']], 'viewedAt' => self::iso($v['viewed_at']), 'reaction' => $v['reaction']];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Smazání Story autorem včetně souborů. */
+    public function delete(int $viewerId, string $uuid): void
+    {
+        $row = $this->stories->byUuid($uuid);
+        if ($row === null || (int) $row['author_id'] !== $viewerId) {
+            throw new SocialNotFound('Story neexistuje.');
+        }
+        $this->stories->delete((int) $row['id']);
+        $this->media->delete($row['media_path'] === null ? null : (string) $row['media_path']);
+        $this->media->delete($row['poster_path'] === null ? null : (string) $row['poster_path']);
+    }
+
+    /** @return array{0: string, 1: string}|null absolutní cesta a MIME; null u gradientu nebo bez posteru */
+    public function mediaFile(int $viewerId, string $uuid, bool $poster): ?array
+    {
+        $row = $this->visible($viewerId, $uuid);
+        $path = $row[$poster ? 'poster_path' : 'media_path'] ?? null;
+        if ($path === null) {
+            return null;
+        }
+        $absolute = $this->media->absolute((string) $path);
+        if (!is_file($absolute)) {
+            return null;
+        }
+        $mime = !$poster && $row['background_kind'] === 'video' ? $this->media->videoMime($absolute) : 'image/jpeg';
+
+        return [$absolute, $mime];
+    }
+
+    /**
+     * Aktivní Story, kterou divák smí vidět (autor není skrytý, sedí okruh); jinak SocialNotFound.
+     *
+     * @return array<string, mixed>
+     */
+    private function visible(int $viewerId, string $uuid): array
+    {
+        $row = SocialPayload::isUuid($uuid) ? $this->stories->activeByUuid($uuid, gmdate('Y-m-d H:i:s')) : null;
+        if ($row !== null) {
+            $authorId = (int) $row['author_id'];
+            if ($authorId === $viewerId
+                || (!in_array($authorId, $this->people->hiddenAuthors($viewerId), true)
+                    && ($row['audience'] === 'everyone' || in_array($authorId, $this->people->friendIds($viewerId), true)))) {
+                return $row;
+            }
+        }
+
+        throw new SocialNotFound('Story neexistuje.');
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return list<int>
+     */
+    private static function mentionIds(array $row): array
+    {
+        $ids = [];
+        foreach (self::decodeLayers($row) as $layer) {
+            if (($layer['type'] ?? null) === 'mention' && isset($layer['data']['userId'])) {
+                $ids[] = (int) $layer['data']['userId'];
+            }
+        }
+
+        return $ids;
     }
 
     /**
