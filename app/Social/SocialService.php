@@ -36,6 +36,7 @@ final class SocialService
         private readonly SocialPhotoStorage $photos,
         ?SocialMediaStorage $media = null,
         private readonly ?SocialCareerAchievements $career = null,
+        private readonly ?SocialMatchReader $matches = null,
     ) {
         $this->media = $media ?? new SocialMediaStorage($photos);
     }
@@ -101,6 +102,9 @@ final class SocialService
 
     /** Kolik načtených příspěvků jde obnovit jedním dotazem. */
     public const LIVE_MAX = 50;
+
+    /** Nejvíc řádků žebříčku výzvy. */
+    public const CHALLENGE_LEADERBOARD_LIMIT = 200;
 
     /**
      * Živá aktualizace feedu: čerstvý stav načtených příspěvků a nové příspěvky od kurzoru.
@@ -614,6 +618,173 @@ final class SocialService
     }
 
     /**
+     * Zapojení do výzvy (jen kdo příspěvek vidí, jen před koncem). Opakované volání nic nemění.
+     *
+     * @return array{post: array<string, mixed>}
+     */
+    public function joinChallenge(int $viewerId, string $uuid): array
+    {
+        $post = $this->challengePost($viewerId, $uuid);
+        $this->repo->challenges()->join((int) $post['id'], $viewerId);
+
+        return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /**
+     * Odchod z výzvy před jejím koncem: smaže zapojení i započítané zápasy.
+     *
+     * @return array{post: array<string, mixed>}
+     */
+    public function leaveChallenge(int $viewerId, string $uuid): array
+    {
+        $post = $this->challengePost($viewerId, $uuid);
+        $this->repo->challenges()->leave((int) $post['id'], $viewerId);
+
+        return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /**
+     * Žebříček výzvy (nejvýš 200 řádků) a můj řádek. Jen pro toho, kdo příspěvek vidí.
+     * Hráče, které mám skryté, nevidím, ale jejich pořadí zůstane.
+     *
+     * @return array{entries: list<array{rank: ?int, author: array<string, mixed>, value: ?float, completedAt: ?string}>, me: ?array{rank: ?int, value: ?float, completedAt: ?string}}
+     */
+    public function challengeLeaderboard(int $viewerId, string $uuid): array
+    {
+        $postId = (int) $this->challengePost($viewerId, $uuid)['id'];
+        $lines = $this->repo->challenges()->leaderboard($postId, self::CHALLENGE_LEADERBOARD_LIMIT);
+        $people = $this->people->users(array_column($lines, 'user_id'));
+        $hidden = array_flip($this->people->hiddenAuthors($viewerId));
+        $iso = static fn (?string $utc): ?string => $utc === null ? null : gmdate('Y-m-d\TH:i:s\Z', (int) strtotime($utc . ' UTC'));
+        $entries = [];
+        foreach ($lines as $line) {
+            if (isset($people[$line['user_id']]) && !isset($hidden[$line['user_id']])) {
+                $entries[] = ['rank' => $line['rank'], 'author' => $people[$line['user_id']], 'value' => $line['value'], 'completedAt' => $iso($line['completed_at'])];
+            }
+        }
+        $me = $this->repo->challenges()->standing($postId, $viewerId);
+
+        return [
+            'entries' => $entries,
+            'me' => $me === null ? null : ['rank' => $me['rank'], 'value' => $me['value'], 'completedAt' => $iso($me['completed_at'])],
+        ];
+    }
+
+    /**
+     * „Hledám soupeře“: hráč se nabídne (jen kdo příspěvek vidí, ne autor, jen při open). Opakované volání nic nemění.
+     *
+     * @return array{post: array<string, mixed>}
+     */
+    public function offerOpponent(int $viewerId, string $uuid): array
+    {
+        $post = $this->opponentPost($viewerId, $uuid);
+        if ((int) $post['author_id'] === $viewerId) {
+            throw new InvalidArgumentException('Na vlastní nabídku se nehlásíš.');
+        }
+        $this->repo->opponents()->offer((int) $post['id'], $viewerId);
+
+        return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /**
+     * Hráč stáhne svou nabídku. Přijatý soupeř ji stáhnout nemůže.
+     *
+     * @return array{post: array<string, mixed>}
+     */
+    public function withdrawOpponent(int $viewerId, string $uuid): array
+    {
+        $post = $this->opponentPost($viewerId, $uuid);
+        $this->repo->opponents()->withdraw((int) $post['id'], $viewerId);
+
+        return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /**
+     * Autor přijme hráče, který se nabídl (podle publicId). Ostatní nabídky se zamítnou, soupeř dostane záložku.
+     *
+     * @return array{post: array<string, mixed>}
+     */
+    public function acceptOpponent(int $viewerId, string $uuid, string $publicId): array
+    {
+        $post = $this->opponentPost($viewerId, $uuid);
+        if ((int) $post['author_id'] !== $viewerId) {
+            throw new InvalidArgumentException('Soupeře vybírá autor.');
+        }
+        $player = $this->people->userByPublicId($publicId);
+        if ($player === null) {
+            throw new InvalidArgumentException('Tenhle hráč se nenabídl.');
+        }
+        $postId = (int) $post['id'];
+        $playerId = (int) $player['id'];
+        $this->repo->opponents()->accept($postId, $playerId, fn () => $this->repo->setBookmark($postId, $playerId, true));
+
+        return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /**
+     * Autor hledání zavře (jen z open).
+     *
+     * @return array{post: array<string, mixed>}
+     */
+    public function closeOpponent(int $viewerId, string $uuid): array
+    {
+        $post = $this->opponentPost($viewerId, $uuid);
+        if ((int) $post['author_id'] !== $viewerId) {
+            throw new InvalidArgumentException('Tohle smí jen autor.');
+        }
+        $this->repo->opponents()->close((int) $post['id']);
+
+        return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /**
+     * Autor domluvené online hry uloží kód lobby, kterou založil. Kód platí 15 minut.
+     *
+     * @return array{post: array<string, mixed>}
+     */
+    public function lobbyOpponent(int $viewerId, string $uuid, mixed $code): array
+    {
+        $post = $this->opponentPost($viewerId, $uuid);
+        if ((int) $post['author_id'] !== $viewerId) {
+            throw new InvalidArgumentException('Tohle smí jen autor.');
+        }
+        // Nejdřív stav hry, potom kód. Stav se pod zámkem ověří ještě jednou při uložení.
+        $this->repo->opponents()->assertLobbyReady((int) $post['id']);
+        $normalized = is_string($code) ? strtoupper(trim($code)) : '';
+        if (preg_match('/^[A-Z0-9]{6}$/', $normalized) !== 1 || $this->matches === null || !$this->matches->lobbyOf($viewerId, $normalized)) {
+            throw new InvalidArgumentException('Taková lobby není.');
+        }
+        $this->repo->opponents()->saveLobby((int) $post['id'], $normalized);
+
+        return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /** @return array<string, mixed> */
+    private function opponentPost(int $viewerId, string $uuid): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        if ($post['kind'] !== 'find_opponent') {
+            throw new InvalidArgumentException('Tohle není hledání soupeře.');
+        }
+        if ($post['status'] !== 'visible') {
+            throw new SocialNotFound('Příspěvek neexistuje nebo ho nevidíš.');
+        }
+
+        return $post;
+    }
+
+    /** @return array<string, mixed> */
+    private function challengePost(int $viewerId, string $uuid): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        if ($post['kind'] !== 'challenge') {
+            throw new InvalidArgumentException('Tohle není výzva.');
+        }
+
+        return $post;
+    }
+
+    /**
      * Hlasování v podobě, kterou zná starší aplikace (This or That jako anketa): bez fotek možností
      * a s closesAt vždy jako text. Bez konce = vytvoření + 100 let, closed false.
      *
@@ -880,7 +1051,11 @@ final class SocialService
         $voting = in_array($post['kind'], VotingType::KINDS, true);
         $polls = $voting ? $this->repo->polls([$id], $viewerId) : [];
         $type = SocialPostTypes::get((string) $post['kind']);
-        $allowed = $type->editable($post, new PresentContext($viewerId, [], $polls));
+        $isChallenge = $post['kind'] === 'challenge';
+        $challenges = $isChallenge ? $this->repo->challenges()->challenges([$id], $viewerId) : [];
+        $isOpponent = $post['kind'] === 'find_opponent';
+        $opponents = $isOpponent ? $this->repo->opponents()->opponents([$id], $viewerId) : [];
+        $allowed = $type->editable($post, new PresentContext($viewerId, [], $polls, [], $challenges, [], $opponents));
         $fields = [];
         $links = null;
         $edited = false;
@@ -926,7 +1101,7 @@ final class SocialService
         if ($touched('comments') && $input['comments'] !== null) {
             $fields['comment_policy'] = SocialPayload::commentPolicy($input['comments']);
         }
-        $this->repo->updatePost($id, $fields, $links, $edited, $voting && isset($fields['body']));
+        $this->repo->updatePost($id, $fields, $links, $edited, $voting && isset($fields['body']), $isChallenge && isset($fields['body']), $isOpponent && isset($fields['audience']));
 
         return $this->single($viewerId, (array) $this->repo->post($uuid));
     }
@@ -1025,13 +1200,42 @@ final class SocialService
         $moments = $this->people->moments($momentPairs);
         $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => in_array($r['kind'], VotingType::KINDS, true)));
         $polls = $this->repo->polls(array_values($pollIds), $viewerId);
+        $challengeIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'challenge'));
+        $challenges = $this->repo->challenges()->challenges(array_values($challengeIds), $viewerId);
+        $topIds = [];
+        $hiddenTop = array_flip($this->people->hiddenAuthors($viewerId));
+        foreach ($challenges as $c) {
+            foreach ($c['top'] as $line) {
+                // Stejně jako žebříček: neaktivní a soukromé profily mimo přátele se nezobrazí (pořadí zůstává).
+                if ($line['user_id'] === $viewerId || !isset($hiddenTop[$line['user_id']])) {
+                    $topIds[] = $line['user_id'];
+                }
+            }
+        }
+        $opponentRows = array_values(array_filter($rows, static fn (array $r): bool => $r['kind'] === 'find_opponent'));
+        $own = array_map(static fn (array $r): int => (int) $r['id'], array_filter($opponentRows, static fn (array $r): bool => (int) $r['author_id'] === $viewerId));
+        $opponents = $this->repo->opponents()->opponents(array_map(static fn (array $r): int => (int) $r['id'], $opponentRows), $viewerId, array_values($own));
+        foreach ($opponentRows as $r) {
+            // Hráče k přihlášením vidí autor, soupeře autor a přijatý soupeř; ostatním se nenačítají.
+            $payload = json_decode((string) $r['payload'], true)['opponent'] ?? [];
+            $opponentId = (int) ($payload['opponentId'] ?? 0);
+            if ((int) $r['author_id'] === $viewerId) {
+                foreach ($opponents[(int) $r['id']]['applicants'] ?? [] as $a) {
+                    $topIds[] = $a['user_id'];
+                }
+            }
+            if ($opponentId > 0 && ((int) $r['author_id'] === $viewerId || $opponentId === $viewerId)) {
+                $topIds[] = $opponentId;
+            }
+        }
+        $topUsers = $topIds === [] ? [] : $this->people->users($topIds);
         $mentionIds = $this->repo->mentions($ids);
         $mentioned = $this->people->users(array_merge([], ...array_values($mentionIds)));
         $blocked = $this->repo->repostsBlocked(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['author_id'], $rows))));
-        $posts = array_map(function (array $r) use ($viewerId, $authors, $media, $polls, $reactions, $emojis, $postMedia, $moments, $mentionIds, $mentioned, $blocked): array {
+        $posts = array_map(function (array $r) use ($viewerId, $authors, $media, $polls, $challenges, $topUsers, $opponents, $reactions, $emojis, $postMedia, $moments, $mentionIds, $mentioned, $blocked): array {
             $items = $postMedia[(int) $r['id']] ?? [];
             [$shown, $photo] = $this->forClient($r, $items);
-            $out = $this->presentPost($viewerId, $shown, $authors, $media, $polls, $postMedia, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? []);
+            $out = $this->presentPost($viewerId, $shown, $authors, $media, $polls, $postMedia, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [], $challenges, $topUsers, $opponents);
             if ($photo !== null) {
                 $out['photo'] = $photo;
             }
@@ -1140,10 +1344,10 @@ final class SocialService
      * @param list<array{user_id: int, photo_path: string}> $reactions
      * @return array<string, mixed>
      */
-    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $polls, array $postMedia, array $reactions = [], array $emojis = []): array
+    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $polls, array $postMedia, array $reactions = [], array $emojis = [], array $challenges = [], array $users = [], array $opponents = []): array
     {
         $authorId = (int) $r['author_id'];
-        $ctx = new PresentContext($viewerId, $media, $polls, $postMedia);
+        $ctx = new PresentContext($viewerId, $media, $polls, $postMedia, $challenges, $users, $opponents);
 
         return [
             'id' => $r['uuid'],

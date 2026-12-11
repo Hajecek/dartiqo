@@ -7,6 +7,7 @@ namespace App\Controllers\Api;
 use App\Core\Request;
 use App\Services\FileResponse;
 use App\Social\SocialCareerAchievements;
+use App\Social\SocialMatchReader;
 use App\Social\SocialNotFound;
 use App\Social\SocialPayload;
 use App\Social\SocialPeople;
@@ -259,6 +260,63 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true] + $this->service()->vote((int) $user['id'], $this->uuid($params), $options));
     }
 
+    /** POST /social/posts/{id}/challenge/join: zapojení do výzvy. */
+    public function joinChallenge(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->joinChallenge((int) $user['id'], $this->uuid($params)));
+    }
+
+    /** POST /social/posts/{id}/challenge/leave: odchod z výzvy. */
+    public function leaveChallenge(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->leaveChallenge((int) $user['id'], $this->uuid($params)));
+    }
+
+    /** POST /social/posts/{id}/opponent/offer: hráč se nabídne jako soupeř. */
+    public function offerOpponent(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->offerOpponent((int) $user['id'], $this->uuid($params)));
+    }
+
+    /** POST /social/posts/{id}/opponent/withdraw: hráč nabídku stáhne. */
+    public function withdrawOpponent(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->withdrawOpponent((int) $user['id'], $this->uuid($params)));
+    }
+
+    /** POST /social/posts/{id}/opponent/accept/{publicId}: autor přijme hráče. */
+    public function acceptOpponent(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->acceptOpponent((int) $user['id'], $this->uuid($params), (string) ($params['publicId'] ?? '')));
+    }
+
+    /** POST /social/posts/{id}/opponent/close: autor hledání zavře. */
+    public function closeOpponent(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->closeOpponent((int) $user['id'], $this->uuid($params)));
+    }
+
+    /** POST /social/posts/{id}/opponent/lobby {code}: autor uloží kód online lobby. */
+    public function lobbyOpponent(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $code = $request->all()['code'] ?? null;
+        $this->run(fn () => ['ok' => true] + $this->service()->lobbyOpponent((int) $user['id'], $this->uuid($params), $code));
+    }
+
+    /** GET /social/posts/{id}/challenge/leaderboard: žebříček výzvy a můj řádek. */
+    public function challengeLeaderboard(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->challengeLeaderboard((int) $user['id'], $this->uuid($params)));
+    }
+
     /** GET /social/posts/{id}/poll/voters: kdo hlasoval (jen u neanonymní ankety). */
     public function pollVoters(Request $request, array $params = []): void
     {
@@ -425,7 +483,7 @@ final class SocialController extends ApiController
 
     private function service(): SocialService
     {
-        $service = new SocialService(new SocialRepository(social_db()), new SocialPeople(db()), new SocialPhotoStorage(), null, new SocialCareerAchievements(career_db()));
+        $service = new SocialService(new SocialRepository(social_db()), new SocialPeople(db()), new SocialPhotoStorage(), null, new SocialCareerAchievements(career_db()), new SocialMatchReader(db()));
         $kinds = array_filter(array_map('trim', explode(',', strtolower((new Request())->header('X-Social-Kinds')))), static fn (string $k): bool => $k !== '');
         $service->setClientKinds($kinds === [] ? null : array_values($kinds));
 

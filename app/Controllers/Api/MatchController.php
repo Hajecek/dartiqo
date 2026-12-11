@@ -67,6 +67,8 @@ final class MatchController extends ApiController
         }
 
         $publicId = $matches->save((int) $user['id'], $clientId, $match, MatchStats::analyze($match));
+        // Výzvy v Social až po uložení zápasu; jejich chyba nahrání neshodí.
+        record_challenge_match((int) $user['id'], $clientId);
         $this->json(['ok' => true, 'id' => $publicId]);
     }
 

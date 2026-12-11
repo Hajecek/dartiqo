@@ -15,6 +15,14 @@ require $root . '/bootstrap.php';
 
 use App\Career\Support\CareerMigrator;
 use App\Core\Application;
+use App\Core\Database;
+use App\Repositories\MatchRepository;
+use App\Services\MatchPayload;
+use App\Services\MatchStats;
+use App\Social\ChallengeRecorder;
+use App\Social\MatchAudit;
+use App\Social\SocialChallenges;
+use App\Social\SocialMatchReader;
 use App\Social\SocialCareerAchievements;
 use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
@@ -1105,6 +1113,684 @@ check('career achievement without verifier rejected', $rejected(fn () => $ach->c
 $queries = (new \App\Career\CareerEngine($careerDb, $main))->queries;
 $apiRow = $queries->achievements(['id' => (int) $careerDb->fetch('SELECT id FROM career_saves WHERE public_id = ?', [$ownCid])['id']]);
 check('career api exposes key', count($apiRow) === 2 && in_array('title:42', array_column($apiRow, 'key'), true) && in_array('first_title', array_column($apiRow, 'key'), true));
+
+// Výzva (challenge)
+$host = $user('hostch');
+$fresh = static fn (): int => $user('ch' . bin2hex(random_bytes(4)));
+$chs = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$chs->setClientKinds(['post', 'challenge']);
+$chInput = static fn (array $c = [], string $body = 'Týden o průměr'): array => ['kind' => 'challenge', 'body' => $body, 'challenge' => $c + ['discipline' => 'average', 'days' => 7]];
+$chPost = $chs->create($host, uuid(), $chInput(['description' => 'Kdo dá nejvyšší průměr']), null);
+$c = $chPost['challenge'];
+check('challenge stored', $chPost['kind'] === 'challenge' && $c['discipline'] === 'average' && $c['format'] === 'leaderboard' && $c['goal'] === null
+    && $c['description'] === 'Kdo dá nejvyšší průměr' && $c['participants'] === 0 && $c['completed'] === 0 && $c['joined'] === false && $c['me'] === null
+    && $c['top'] === [] && $c['ended'] === false && $chPost['body'] === 'Týden o průměr');
+check('challenge times', preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/', $c['startsAt']) === 1
+    && strtotime($c['endsAt']) - strtotime($c['startsAt']) === 7 * 86400 && abs(strtotime($c['startsAt']) - time()) < 10);
+check('challenge accepts json string', $chs->create($host, uuid(), ['challenge' => json_encode(['discipline' => 'wins', 'days' => 3, 'goal' => 5])] + $chInput(), null)['challenge']['goal'] === 5);
+$chGoal = $chs->create($host, uuid(), $chInput(['discipline' => 'oneEighties', 'goal' => 20, 'days' => 14]), null)['challenge'];
+check('challenge default format goal', $chGoal['format'] === 'goal' && $chGoal['goal'] === 20);
+$chLeader = $chs->create($host, uuid(), $chInput(['format' => 'leaderboard', 'goal' => 999]), null)['challenge'];
+check('challenge leaderboard ignores goal', $chLeader['goal'] === null);
+check('challenge average goal one decimal', $chs->create($host, uuid(), $chInput(['format' => 'goal', 'goal' => 60.46]), null)['challenge']['goal'] === 60.5);
+$future = gmdate('Y-m-d\TH:i:s\Z', time() + 5 * 86400);
+check('challenge future start', abs(strtotime($chs->create($host, uuid(), $chInput(['startsAt' => $future]), null)['challenge']['startsAt']) - (time() + 5 * 86400)) < 5);
+
+// Tvar vstupu
+check('challenge empty title', $message(fn () => $chs->create($host, uuid(), $chInput([], '  '), null)) === 'Napiš název výzvy.');
+check('challenge long title', $message(fn () => $chs->create($host, uuid(), $chInput([], str_repeat('a', 101)), null)) === 'Název výzvy může mít nejvýše 100 znaků.');
+check('challenge title 100 ok', !throws(fn () => $chs->create($fresh(), uuid(), $chInput([], str_repeat('a', 100)), null)));
+check('challenge unknown discipline', $message(fn () => $chs->create($host, uuid(), $chInput(['discipline' => 'bull']), null)) === 'Taková disciplína ve výzvě není.');
+check('challenge missing input', $message(fn () => $chs->create($host, uuid(), ['kind' => 'challenge', 'body' => 'x'], null)) === 'Taková disciplína ve výzvě není.');
+check('challenge unknown format', $message(fn () => $chs->create($host, uuid(), $chInput(['format' => 'race']), null)) === 'Takový formát výzvy není.');
+check('challenge goal required', $message(fn () => $chs->create($host, uuid(), $chInput(['discipline' => 'wins', 'format' => 'goal']), null)) === 'Zadej cíl výzvy.');
+foreach (['average' => [20, 120], 'oneEighties' => [1, 500], 'checkout' => [2, 170], 'legDarts' => [9, 50], 'wins' => [1, 200]] as $discipline => [$lo, $hi]) {
+    check("challenge $discipline goal below range", $message(fn () => $chs->create($host, uuid(), $chInput(['discipline' => $discipline, 'format' => 'goal', 'goal' => $lo - 1]), null)) === 'Cíl je mimo povolený rozsah.');
+    check("challenge $discipline goal above range", $message(fn () => $chs->create($host, uuid(), $chInput(['discipline' => $discipline, 'format' => 'goal', 'goal' => $hi + 1]), null)) === 'Cíl je mimo povolený rozsah.');
+    check("challenge $discipline goal edges ok", !throws(fn () => $chs->create($fresh(), uuid(), $chInput(['discipline' => $discipline, 'format' => 'goal', 'goal' => $lo]), null))
+        && !throws(fn () => $chs->create($fresh(), uuid(), $chInput(['discipline' => $discipline, 'format' => 'goal', 'goal' => $hi]), null)));
+}
+check('challenge bad days', $message(fn () => $chs->create($host, uuid(), $chInput(['days' => 5]), null)) === 'Taková délka výzvy není.');
+check('challenge missing days', $message(fn () => $chs->create($host, uuid(), ['kind' => 'challenge', 'body' => 'x', 'challenge' => ['discipline' => 'average']], null)) === 'Taková délka výzvy není.');
+check('challenge start in 31 days', $message(fn () => $chs->create($host, uuid(), $chInput(['startsAt' => gmdate('Y-m-d\TH:i:s\Z', time() + 31 * 86400)]), null)) === 'Výzva může začít nejpozději za 30 dní.');
+check('challenge description 501', $message(fn () => $chs->create($host, uuid(), $chInput(['description' => str_repeat('a', 501)]), null)) === 'Popis může mít nejvýše 500 znaků.');
+check('challenge description 500 ok', !throws(fn () => $chs->create($fresh(), uuid(), $chInput(['description' => str_repeat('a', 500)]), null)));
+
+// Zapojení a odchod
+$joinId = $chs->create($host, uuid(), $chInput(), null)['id'];
+$joined = $chs->joinChallenge($ben, $joinId)['post']['challenge'];
+check('challenge join', $joined['participants'] === 1 && $joined['joined'] === true && $joined['me'] === ['value' => null, 'rank' => null, 'completedAt' => null]);
+check('challenge author sees not joined', $chs->show($host, $joinId)['challenge']['joined'] === false && $chs->show($host, $joinId)['challenge']['participants'] === 1);
+$again = $chs->joinChallenge($ben, $joinId)['post']['challenge'];
+check('challenge join twice no change', $again['participants'] === 1 && $again['joined'] === true);
+$left = $chs->leaveChallenge($ben, $joinId)['post']['challenge'];
+check('challenge leave', $left['participants'] === 0 && $left['joined'] === false && $left['me'] === null);
+check('challenge leave twice no change', $chs->leaveChallenge($ben, $joinId)['post']['challenge']['participants'] === 0);
+// Odchod smaže i zápasy a upraví completed_count
+$chsRepo = new SocialRepository($social);
+$joinPostId = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$joinId])['id'];
+$chs->joinChallenge($ben, $joinId);
+$social->query('UPDATE social_challenge_entries SET value = 90, reached_at = UTC_TIMESTAMP(), completed_at = UTC_TIMESTAMP() WHERE post_id = ? AND user_id = ?', [$joinPostId, $ben]);
+$social->query('UPDATE social_challenges SET completed_count = 1 WHERE post_id = ?', [$joinPostId]);
+$social->insert('social_challenge_matches', ['post_id' => $joinPostId, 'user_id' => $ben, 'match_uuid' => uuid(), 'value' => 90, 'finished_at' => gmdate('Y-m-d H:i:s')]);
+$chs->leaveChallenge($ben, $joinId);
+$counts = $social->fetch('SELECT participant_count, completed_count FROM social_challenges WHERE post_id = ?', [$joinPostId]);
+check('challenge leave clears matches and counts', (int) $counts['participant_count'] === 0 && (int) $counts['completed_count'] === 0
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_challenge_matches WHERE post_id = ?', [$joinPostId])['n'] === 0
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_challenge_entries WHERE post_id = ?', [$joinPostId])['n'] === 0);
+$friendsOnly = $chs->create($host, uuid(), $chInput() + ['audience' => 'friends'], null)['id'];
+check('challenge outside audience not found', throws(fn () => $chs->joinChallenge($ben, $friendsOnly), SocialNotFound::class));
+$onlyMe = $chs->create($host, uuid(), $chInput() + ['audience' => 'me'], null)['id'];
+check('challenge hidden audience not found', throws(fn () => $chs->joinChallenge($ben, $onlyMe), SocialNotFound::class));
+$plainId = $chs->create($host, uuid(), ['kind' => 'text', 'body' => 'Jen text'], null)['id'];
+check('challenge join non-challenge', $message(fn () => $chs->joinChallenge($ben, $plainId)) === 'Tohle není výzva.');
+
+// Top a me (hodnoty doplní zápasy; tady přímo v DB)
+$board = $chs->create($host, uuid(), $chInput(['discipline' => 'legDarts']), null)['id'];
+$boardId = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$board])['id'];
+foreach ([$host, $ben, $dana] as $u) {
+    $chs->joinChallenge($u, $board);
+}
+$set = static fn (int $u, ?float $v, ?string $at) => $social->query('UPDATE social_challenge_entries SET value = ?, reached_at = ? WHERE post_id = ? AND user_id = ?', [$v, $at, $boardId, $u]);
+$set($host, 18, '2026-12-02 10:00:00');
+$set($ben, 15, '2026-12-03 10:00:00');
+$set($dana, null, null);
+$top = $chs->show($dana, $board)['challenge'];
+check('challenge legDarts ranks ascending', array_column($top['top'], 'rank') === [1, 2] && array_column($top['top'], 'value') === [15.0, 18.0]
+    && $top['top'][0]['author']['username'] === 'ben' && $top['me'] === ['value' => null, 'rank' => null, 'completedAt' => null]);
+check('challenge me rank', $chs->show($host, $board)['challenge']['me']['rank'] === 2 && $chs->show($ben, $board)['challenge']['me']['rank'] === 1);
+$chOut = $chs->show($cyril, $board);
+check('challenge top for non-joined viewer', $chOut['challenge']['joined'] === false && count($chOut['challenge']['top']) === 2);
+check('challenge goal has no top', $chs->show($host, $chs->create($host, uuid(), $chInput(['discipline' => 'wins', 'goal' => 3]), null)['id'])['challenge']['top'] === []);
+$board2 = $chs->create($host, uuid(), $chInput(['discipline' => 'average']), null)['id'];
+$board2Id = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$board2])['id'];
+foreach ([$host, $ben] as $u) {
+    $chs->joinChallenge($u, $board2);
+}
+$social->query('UPDATE social_challenge_entries SET value = 70, reached_at = ? WHERE post_id = ? AND user_id = ?', ['2026-12-05 10:00:00', $board2Id, $host]);
+$social->query('UPDATE social_challenge_entries SET value = 70, reached_at = ? WHERE post_id = ? AND user_id = ?', ['2026-12-04 10:00:00', $board2Id, $ben]);
+$tie = $chs->show($host, $board2)['challenge'];
+check('challenge tie goes to earlier reached_at', $tie['top'][0]['author']['username'] === 'ben' && $tie['me']['rank'] === 2);
+check('challenge top lists leaderboard repo', array_column($chsRepo->challenges()->leaderboard($board2Id, 10), 'user_id') === [$ben, $host]);
+// Soukromý hráč mimo přátele není v top 3 (pořadí ostatních zůstává), sám sebe ale vidí
+$board3 = $chs->create($host, uuid(), $chInput(['discipline' => 'legDarts']), null)['id'];
+$board3Id = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$board3])['id'];
+foreach ([$host, $ben, $cyril] as $u) {
+    $chs->joinChallenge($u, $board3);
+}
+foreach ([[$cyril, 10, '2026-12-01 10:00:00'], [$ben, 15, '2026-12-03 10:00:00'], [$host, 18, '2026-12-02 10:00:00']] as [$u, $v, $at]) {
+    $social->query('UPDATE social_challenge_entries SET value = ?, reached_at = ? WHERE post_id = ? AND user_id = ?', [$v, $at, $board3Id, $u]);
+}
+$hiddenTop = $chs->show($ben, $board3)['challenge'];
+check('challenge top hides private non-friend', array_column($hiddenTop['top'], 'rank') === [2, 3]
+    && array_column(array_column($hiddenTop['top'], 'author'), 'username') === ['ben', 'hostch'] && $hiddenTop['me']['rank'] === 2);
+$ownTop = $chs->show($cyril, $board3)['challenge'];
+check('challenge top keeps private viewer', array_column($ownTop['top'], 'rank') === [1, 2, 3] && $ownTop['top'][0]['author']['username'] === 'cyril' && $ownTop['me']['rank'] === 1);
+
+// Konec výzvy
+$endId = $chs->create($host, uuid(), $chInput(), null)['id'];
+$endPostId = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$endId])['id'];
+$chs->joinChallenge($ben, $endId);
+$social->query("UPDATE social_challenges SET ends_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE post_id = ?", [$endPostId]);
+check('challenge ended rejects join', $message(fn () => $chs->joinChallenge($dana, $endId)) === 'Výzva už skončila.');
+check('challenge ended rejects leave', $message(fn () => $chs->leaveChallenge($ben, $endId)) === 'Výzva už skončila.');
+check('challenge ended flag', $chs->show($ben, $endId)['challenge']['ended'] === true && $chs->show($ben, $endId)['challenge']['joined'] === true);
+
+// Úpravy
+$editId = $chs->create($host, uuid(), $chInput(), null)['id'];
+check('challenge editable before participants', $chs->show($host, $editId)['editable'] === ['body', 'location', 'audience', 'comments']);
+check('challenge body edit before participants', $chs->edit($host, $editId, ['body' => 'Nový název'])['body'] === 'Nový název');
+check('challenge edit empty title', $message(fn () => $chs->edit($host, $editId, ['body' => ' '])) === 'Napiš název výzvy.');
+check('challenge edit long title', $message(fn () => $chs->edit($host, $editId, ['body' => str_repeat('a', 101)])) === 'Název výzvy může mít nejvýše 100 znaků.');
+$chs->joinChallenge($ben, $editId);
+check('challenge editable after participants', $chs->show($host, $editId)['editable'] === ['location', 'audience', 'comments']);
+check('challenge edit lock', throws(fn () => $chs->edit($host, $editId, ['body' => 'Jiný název'])));
+check('challenge location after participants', $chs->edit($host, $editId, ['location' => ['name' => 'Praha']])['location']['name'] === 'Praha');
+
+// Starý klient
+$oldCh = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldCh->setClientKinds(['post']);
+$oldChallenge = $oldCh->show($host, $editId);
+check('old client sees challenge as placeholder', $oldChallenge['kind'] === 'text' && $oldChallenge['body'] === "Tenhle příspěvek potřebuje novější Dartiqo.\n\nNový název"
+    && !array_key_exists('challenge', $oldChallenge));
+
+// Výsledky výzev ze zápasů
+$dartOf = static function (string $label): array {
+    return match (true) {
+        $label === 'MISS' => ['s' => 0, 'm' => 1],
+        $label === 'BULL' => ['s' => 25, 'm' => 2],
+        $label === '25' => ['s' => 25, 'm' => 1],
+        default => ['s' => (int) substr($label, 1), 'm' => ['S' => 1, 'D' => 2, 'T' => 3][$label[0]]],
+    };
+};
+/**
+ * X01 zápas pro MatchPayload: $turns = [[hráč, 'T20 T20 T20', leg?], ...]. Skóre, zbytek, bust a zavření (double out)
+ * dopočítá. $o: start, kinds (výchozí owner + guest), legs, at (konec zápasu), handicap (hráče 0).
+ */
+$x01 = static function (array $turns, array $o = []) use ($dartOf): array {
+    $start = $o['start'] ?? 501;
+    $kinds = $o['kinds'] ?? ['owner', 'guest'];
+    $left = [];
+    $visits = [];
+    $winner = null;
+    foreach ($turns as $turn) {
+        [$p, $labels] = $turn;
+        $leg = $turn[2] ?? 1;
+        $before = $left[$leg][$p] ?? $start;
+        $darts = array_map($dartOf, explode(' ', $labels));
+        $score = array_sum(array_map(static fn (array $d): int => $d['s'] * $d['m'], $darts));
+        $after = $before - $score;
+        $bust = $after < 0 || $after === 1 || ($after === 0 && end($darts)['m'] !== 2);
+        if ($bust) {
+            $score = 0;
+            $after = $before;
+        }
+        $left[$leg][$p] = $after;
+        $visits[] = ['player' => $p, 'leg' => $leg, 'darts' => $darts, 'score' => $score, 'remaining' => $after, 'bust' => $bust, 'checkout' => $after === 0];
+        if ($after === 0) {
+            $winner = $p;
+        }
+    }
+    $players = [];
+    foreach ($kinds as $i => $kind) {
+        $players[] = ['id' => uuid(), 'kind' => $kind, 'name' => 'Hráč ' . $i]
+            + ($kind === 'bot' ? ['bot' => ['level' => 5]] : [])
+            + ($i === 0 && isset($o['handicap']) ? ['handicap' => $o['handicap']] : []);
+    }
+    $at = $o['at'] ?? time() - 3600;
+
+    return [
+        'status' => 'finished',
+        'config' => ['mode' => 'x01', 'startingScore' => $start, 'outRule' => 'double', 'legsToWin' => $o['legs'] ?? 1],
+        'players' => $players,
+        'visits' => $visits,
+        'winner' => $winner,
+        'startedAt' => gmdate('c', $at - 900),
+        'finishedAt' => gmdate('c', $at),
+    ];
+};
+$filler = [1, 'S1 S1 S1'];
+$lostWith = static fn (array $ownerVisits, array $o = []) => $x01(array_merge(...array_map(
+    static fn (string $v, int $i): array => [[0, $v], [1, ['T20 S20 S20', 'T20 S20 S20', 'T20 S20 S20', 'T20 S20 S20', 'T17 S10 D20'][$i] ?? 'S1 S1 S1']],
+    $ownerVisits,
+    array_keys($ownerVisits)
+)), $o);
+// Průměr 55,2 (276 bodů / 15 šipek) a 61,4 (307 / 15); soupeř zavře 501 na 15 šipek.
+$avg552 = static fn (array $o = []) => $lostWith(['S20 S20 S20', 'S20 S20 S20', 'S20 S20 S20', 'S20 S20 S20', 'S12 S12 S12'], $o);
+$avg614 = static fn (array $o = []) => $lostWith(['S20 S20 S20', 'S20 S20 S20', 'S20 S20 S20', 'S20 S20 S20', 'T17 S10 S6'], $o);
+// Vítězné legy vlastníka: 12 šipek (140, 140, 140, 81) a 15 šipek (100 ×4, 101).
+$win12 = static fn (int $leg = 1): array => [[0, 'T20 T20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T15 S12 D12', $leg]];
+$win15 = static fn (int $leg = 1): array => [[0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T17 S10 D20', $leg]];
+// Dvě 180 a zavření 141 (9 šipek).
+$two180 = static fn (int $leg = 1): array => [[0, 'T20 T20 T20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T20 T20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T19 D12', $leg]];
+// Jedna 180 (180, 100, 140, 81 = 12 šipek).
+$one180 = static fn (int $leg = 1): array => [[0, 'T20 T20 T20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 S20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T20 T20 S20', $leg], [1, 'S1 S1 S1', $leg], [0, 'T15 S12 D12', $leg]];
+
+$matchRepo = new MatchRepository($main);
+$upload = static function (int $userId, array $input, ?string $clientId = null) use ($matchRepo): string {
+    $clientId ??= uuid();
+    $match = MatchPayload::parse($input);
+    $matchRepo->save($userId, $clientId, $match, MatchStats::analyze($match));
+
+    return $clientId;
+};
+$reader = new SocialMatchReader($main);
+$audit = new MatchAudit();
+$recorder = new ChallengeRecorder($reader, $audit, new SocialChallenges($social));
+$chPostId = static fn (string $uuid): int => (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$uuid])['id'];
+/** Výzva s termínem posunutým o $from/$to sekund od teď a hráči zapojenými před $joined sekundami. */
+$challengeAt = static function (array $c, int $from, int $to, array $joiners, int $joined) use ($chs, $host, $chInput, $chPostId, $social): array {
+    $uuid = $chs->create($host, uuid(), $chInput($c), null)['id'];
+    $postId = $chPostId($uuid);
+    foreach ($joiners as $u) {
+        $chs->joinChallenge($u, $uuid);
+    }
+    $social->query('UPDATE social_challenges SET starts_at = ?, ends_at = ? WHERE post_id = ?', [gmdate('Y-m-d H:i:s', time() + $from), gmdate('Y-m-d H:i:s', time() + $to), $postId]);
+    $social->query('UPDATE social_challenge_entries SET joined_at = ? WHERE post_id = ?', [gmdate('Y-m-d H:i:s', time() - $joined), $postId]);
+
+    return [$uuid, $postId];
+};
+$entry = static fn (int $postId, int $u): ?array => $social->fetch('SELECT * FROM social_challenge_entries WHERE post_id = ? AND user_id = ?', [$postId, $u]);
+$counted = static fn (int $postId, int $u): int => (int) $social->fetch('SELECT COUNT(*) AS n FROM social_challenge_matches WHERE post_id = ? AND user_id = ?', [$postId, $u])['n'];
+$day = 86400;
+
+// audit rejects forged visits
+$auditUser = $fresh();
+$lostId = $upload($auditUser, $avg552());
+$lostLog = $reader->finished($auditUser, $lostId)['log'];
+$wonId = $upload($auditUser, $x01($win12()));
+$wonLog = $reader->finished($auditUser, $wonId)['log'];
+check('reader finished shape', $reader->finished($auditUser, $lostId)['kind'] === 'local' && is_string($reader->finished($auditUser, $lostId)['finishedAt']) && is_array($lostLog['visits']));
+check('reader unknown match', $reader->finished($auditUser, uuid()) === null && $reader->finished($fresh(), $lostId) === null);
+$ownerVisits = static fn (array $log): array => array_keys(array_filter($log['visits'], static fn (array $v): bool => $v['player'] === 0));
+check('audit valid lost match', $audit->trusted($lostLog, 0) === true);
+check('audit valid won match', $audit->trusted($wonLog, 0) === true);
+$forged = $lostLog;
+$forged['visits'][$ownerVisits($lostLog)[0]]['darts'] = ['S20', 'S20', 'S19'];
+check('audit rejects darts sum', $audit->trusted($forged, 0) === false);
+$forged = $lostLog;
+$forged['visits'][$ownerVisits($lostLog)[0]]['darts'] = ['S20', 'S20', 'S10', 'S10'];
+check('audit rejects four darts', $audit->trusted($forged, 0) === false);
+$lastOwner = $ownerVisits($lostLog)[4];
+$forged = $lostLog;
+$forged['visits'][$lastOwner] = ['score' => 179, 'after' => $lostLog['visits'][$lastOwner]['before'] - 179, 'enteredAsTotal' => true] + $forged['visits'][$lastOwner];
+check('audit rejects score 179', $audit->trusted($forged, 0) === false);
+$forged['visits'][$lastOwner] = ['score' => 180, 'after' => $lostLog['visits'][$lastOwner]['before'] - 180, 'darts' => ['T20', 'T20', 'T20']] + $forged['visits'][$lastOwner];
+check('audit accepts entered total 180', $audit->trusted($forged, 0) === true);
+$forged = $lostLog;
+$second = $ownerVisits($lostLog)[1];
+$forged['visits'][$second]['before'] += 20;
+$forged['visits'][$second]['after'] += 20;
+check('audit rejects broken chain', $audit->trusted($forged, 0) === false);
+$forged = $lostLog;
+$forged['visits'][$second]['after'] -= 20;
+check('audit rejects after mismatch', $audit->trusted($forged, 0) === false);
+$forged = $lostLog;
+foreach ($ownerVisits($lostLog) as $i) {
+    $forged['visits'][$i]['before'] -= 20;
+    $forged['visits'][$i]['after'] -= 20;
+}
+check('audit rejects wrong leg start', $audit->trusted($forged, 0) === false);
+$closeIdx = $ownerVisits($wonLog)[3];
+$forged = $wonLog;
+$forged['visits'][$closeIdx]['darts'] = ['T15', 'S12', 'S12', 'S12'];
+check('audit rejects four dart close', $audit->trusted($forged, 0) === false);
+$singleId = $upload($auditUser, $x01([[0, 'T20 T20 S20'], [1, 'S1 S1 S1'], [0, 'T20 T20 S20'], [1, 'S1 S1 S1'], [0, 'T20 T20 S20'], [1, 'S1 S1 S1'], [0, 'T17 S10 D10']]));
+$singleLog = $reader->finished($auditUser, $singleId)['log'];
+check('audit valid D10 close', $audit->trusted($singleLog, 0) === true);
+$forged = $singleLog;
+$forged['visits'][array_key_last($forged['visits'])]['darts'] = ['T17', 'S10', 'S20'];
+check('audit rejects single close at double out', $audit->trusted($forged, 0) === false);
+$forged = $singleLog;
+$forged['visits'][array_key_last($forged['visits'])]['bust'] = true;
+check('audit rejects bust with score', $audit->trusted($forged, 0) === false);
+$forged = $lostLog;
+$forged['players'][0]['result'] = 'won';
+check('audit rejects win without own close', $audit->trusted($forged, 0) === false);
+$bustId = $upload($auditUser, $x01([[0, 'T20 T20 T20'], [1, 'S1 S1 S1'], [0, 'T20 T20 T20'], [1, 'S1 S1 S1'], [0, 'T20 T20 T20'], [1, 'S1 S1 S1'], [0, 'T20 T19 D12']]));
+check('audit valid with bust', $audit->trusted($reader->finished($auditUser, $bustId)['log'], 0) === true);
+$cricket = $reader->finished($auditUser, $upload($auditUser, ['status' => 'finished', 'config' => ['mode' => 'cricket'], 'players' => [['id' => uuid(), 'kind' => 'owner'], ['id' => uuid(), 'kind' => 'guest']],
+    'visits' => [['player' => 0, 'leg' => 1, 'darts' => [['s' => 20, 'm' => 3]], 'score' => 0]], 'winner' => 0, 'finishedAt' => gmdate('c', time() - 60)]))['log'];
+check('audit non-x01 trusted', $audit->trusted($cricket, 0) === true);
+$forged = $wonLog;
+foreach ($ownerVisits($wonLog) as $n => $i) {
+    $forged['visits'][$i] = ['darts' => [['T20', 'T20', 'S20', 'D12'][$n] ?? 'T20'], 'enteredAsTotal' => true] + $forged['visits'][$i];
+}
+check('audit rejects one dart total visits', $audit->trusted($forged, 0) === false);
+$reviewer = $wonLog;
+$reviewer['visits'] = [
+    ['n' => 1, 'set' => 1, 'leg' => 1, 'player' => 0, 'darts' => ['T20'], 'score' => 180, 'before' => 501, 'after' => 321, 'enteredAsTotal' => true],
+    ['n' => 2, 'set' => 1, 'leg' => 1, 'player' => 0, 'darts' => ['T20'], 'score' => 180, 'before' => 321, 'after' => 141, 'enteredAsTotal' => true],
+    ['n' => 3, 'set' => 1, 'leg' => 1, 'player' => 0, 'darts' => ['D12'], 'score' => 141, 'before' => 141, 'after' => 0, 'checkout' => true, 'enteredAsTotal' => true],
+];
+check('audit rejects review forge (one dart totals)', $audit->trusted($reviewer, 0) === false);
+$short = $lostLog;
+$first = $ownerVisits($lostLog)[0];
+$short['visits'][$first]['darts'] = ['T20'];
+check('audit rejects one dart non-checkout visit', $audit->trusted($short, 0) === false);
+// Zadání součtem jako v aplikaci: cesta doplněná MISS, zavření s méně šipkami, bust MISS šipkami.
+$totalId = $upload($auditUser, ['status' => 'finished', 'config' => ['mode' => 'x01', 'startingScore' => 501, 'outRule' => 'double', 'entry' => 'total'],
+    'players' => [['id' => uuid(), 'kind' => 'owner'], ['id' => uuid(), 'kind' => 'guest']],
+    'visits' => [
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 20, 'm' => 3], ['s' => 20, 'm' => 3]], 'score' => 120, 'remaining' => 381, 'total' => true],
+        ['player' => 1, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 501, 'total' => true],
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 20, 'm' => 3], ['s' => 20, 'm' => 3], ['s' => 20, 'm' => 3]], 'score' => 180, 'remaining' => 201, 'total' => true],
+        ['player' => 1, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 501, 'total' => true],
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 201, 'bust' => true, 'total' => true],
+        ['player' => 1, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 501, 'total' => true],
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 20, 'm' => 3], ['s' => 20, 'm' => 3]], 'score' => 120, 'remaining' => 81, 'total' => true],
+        ['player' => 1, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 501, 'total' => true],
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 15, 'm' => 3], ['s' => 12, 'm' => 1], ['s' => 12, 'm' => 2]], 'score' => 81, 'remaining' => 0, 'checkout' => true, 'total' => true],
+    ], 'winner' => 0, 'finishedAt' => gmdate('c', time() - 60)]);
+check('audit legit total entry trusted', $audit->trusted($reader->finished($auditUser, $totalId)['log'], 0) === true);
+
+// challenge records average
+$pa = $fresh();
+[$avgId, $avgPost] = $challengeAt(['discipline' => 'average'], -3 * $day, 4 * $day, [$pa], 2 * $day);
+$m1 = $upload($pa, $avg552(['at' => time() - $day]));
+$recorder->recordMatch($pa, $m1);
+check('challenge records first average', (float) $entry($avgPost, $pa)['value'] === 55.2);
+$t2 = time() - 12 * 3600;
+$m2 = $upload($pa, $avg614(['at' => $t2]));
+$recorder->recordMatch($pa, $m2);
+$e = $entry($avgPost, $pa);
+check('challenge records average', (float) $e['value'] === 61.4 && $e['best_match_uuid'] === $m2
+    && $e['reached_at'] === gmdate('Y-m-d H:i:s', $t2) && $counted($avgPost, $pa) === 2);
+$m3 = $upload($pa, $avg552(['at' => time() - 6 * 3600]));
+$recorder->recordMatch($pa, $m3);
+$e = $entry($avgPost, $pa);
+check('challenge worse average keeps best', (float) $e['value'] === 61.4 && $e['best_match_uuid'] === $m2 && $e['reached_at'] === gmdate('Y-m-d H:i:s', $t2));
+check('challenge present shows my value', $chs->show($pa, $avgId)['challenge']['me']['value'] === 61.4);
+$viaHelper = $upload($pa, $avg552(['at' => time() - 3 * 3600]));
+record_challenge_match($pa, $viaHelper);
+check('record_challenge_match helper wiring', $counted($avgPost, $pa) === 4);
+
+// challenge records sums
+$ps = $fresh();
+[$sumId, $sumPost] = $challengeAt(['discipline' => 'oneEighties', 'goal' => 5], -3 * $day, 4 * $day, [$ps], 2 * $day);
+$s1 = $upload($ps, $x01($two180(), ['at' => time() - $day]));
+$recorder->recordMatch($ps, $s1);
+check('challenge sums first', (float) $entry($sumPost, $ps)['value'] === 2.0 && $entry($sumPost, $ps)['completed_at'] === null);
+$s2 = $upload($ps, $x01(array_merge($two180(1), [[0, 'T20 T20 T20', 2], [1, 'S1 S1 S1', 2], [0, 'T20 S20 S20', 2], [1, 'S1 S1 S1', 2], [0, 'T20 T20 S20', 2], [1, 'S1 S1 S1', 2], [0, 'T15 S12 D12', 2]]), ['legs' => 2, 'at' => $ts2 = time() - 3600]));
+check('challenge three 180 fixture', ($reader->finished($ps, $s2)['log']['players'][0]['stats']['scores180'] ?? 0) === 3);
+$recorder->recordMatch($ps, $s2);
+$e = $entry($sumPost, $ps);
+$sumShown = $chs->show($ps, $sumId)['challenge'];
+check('challenge records sums', (float) $e['value'] === 5.0 && $e['completed_at'] === gmdate('Y-m-d H:i:s', $ts2)
+    && $sumShown['completed'] === 1 && $sumShown['me']['completedAt'] !== null);
+$s3 = $upload($ps, $x01($one180(), ['at' => time() - 1800]));
+$recorder->recordMatch($ps, $s3);
+check('challenge completed counted once', (float) $entry($sumPost, $ps)['value'] === 6.0 && $chs->show($ps, $sumId)['challenge']['completed'] === 1
+    && $entry($sumPost, $ps)['completed_at'] === gmdate('Y-m-d H:i:s', $ts2));
+$zero = $upload($ps, $avg552(['at' => time() - 600]));
+$recorder->recordMatch($ps, $zero);
+check('challenge sum ignores match without 180', $counted($sumPost, $ps) === 3 && (float) $entry($sumPost, $ps)['value'] === 6.0);
+
+// challenge records legDarts min
+$pl = $fresh();
+[$ldId, $ldPost] = $challengeAt(['discipline' => 'legDarts'], -3 * $day, 4 * $day, [$pl], 2 * $day);
+$recorder->recordMatch($pl, $upload($pl, $x01($win12(), ['at' => time() - $day])));
+$recorder->recordMatch($pl, $upload($pl, $x01($win15(), ['at' => time() - 3600])));
+check('challenge records legDarts min', (float) $entry($ldPost, $pl)['value'] === 12.0 && $counted($ldPost, $pl) === 2);
+$recorder->recordMatch($pl, $upload($pl, $avg552(['at' => time() - 1800])));
+check('challenge legDarts ignores lost leg', $counted($ldPost, $pl) === 2);
+
+// challenge wins
+$pw = $fresh();
+[$winId, $winPost] = $challengeAt(['discipline' => 'wins', 'goal' => 3], -3 * $day, 4 * $day, [$pw], 2 * $day);
+$recorder->recordMatch($pw, $upload($pw, $x01($win12(), ['kinds' => ['owner', 'bot'], 'at' => time() - $day])));
+check('challenge win against bot ignored', $entry($winPost, $pw)['value'] === null && $counted($winPost, $pw) === 0);
+$recorder->recordMatch($pw, $upload($pw, $x01($win12(), ['kinds' => ['owner', 'ghost'], 'at' => time() - $day])));
+check('challenge win against ghost ignored', $counted($winPost, $pw) === 0);
+$recorder->recordMatch($pw, $upload($pw, $avg552(['at' => time() - $day])));
+check('challenge lost match no win', $counted($winPost, $pw) === 0);
+$recorder->recordMatch($pw, $upload($pw, $x01($win12(), ['at' => time() - 3600])));
+check('challenge wins against guest', (float) $entry($winPost, $pw)['value'] === 1.0 && $counted($winPost, $pw) === 1);
+$recorder->recordMatch($pw, $upload($pw, $x01($win15(), ['kinds' => ['owner', 'friend', 'guest'], 'at' => time() - 1800])));
+check('challenge wins sum', (float) $entry($winPost, $pw)['value'] === 2.0);
+$forgedWin = $upload($pw, $x01($win12(), ['at' => time() - 1200]));
+$fw = $reader->finished($pw, $forgedWin)['log'];
+$fw['visits'][array_key_last($fw['visits'])]['darts'] = ['T15', 'S12', 'S12'];
+$main->query('UPDATE matches SET log = ? WHERE user_id = ? AND client_id = ?', [json_encode($fw), $pw, $forgedWin]);
+$recorder->recordMatch($pw, $forgedWin);
+check('challenge forged win ignored', (float) $entry($winPost, $pw)['value'] === 2.0);
+
+// challenge window and dedupe
+$pd = $fresh();
+[$wId, $wPost] = $challengeAt(['discipline' => 'average'], -3 * $day, 4 * $day, [$pd], 2 * $day);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - (int) (2.5 * $day)])));
+check('challenge match before join ignored', $counted($wPost, $pd) === 0 && $entry($wPost, $pd)['value'] === null);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - $day, 'start' => 301])));
+check('challenge 301 ignored for average', $counted($wPost, $pd) === 0);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - $day, 'handicap' => ['outRule' => 'straight']])));
+check('challenge handicap ignored', $counted($wPost, $pd) === 0);
+$dup = $upload($pd, $avg552(['at' => time() - $day]));
+$recorder->recordMatch($pd, $dup);
+$recorder->recordMatch($pd, $dup);
+$upload($pd, $avg552(['at' => time() - $day]), $dup);
+$recorder->recordMatch($pd, $dup);
+check('challenge same match counted once', $counted($wPost, $pd) === 1 && (float) $entry($wPost, $pd)['value'] === 55.2);
+[$w2Id, $w2Post] = $challengeAt(['discipline' => 'average'], -1 * $day, 6 * $day, [$pd], 5 * $day);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - 2 * $day])));
+check('challenge match before startsAt ignored', $counted($w2Post, $pd) === 0);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - 3600])));
+check('challenge match inside window counted', $counted($w2Post, $pd) === 1);
+[$w3Id, $w3Post] = $challengeAt(['discipline' => 'average'], -3 * $day, -3600, [$pd], 2 * $day);
+$recorder->recordMatch($pd, $upload($pd, $avg614(['at' => time() - 1800])));
+check('challenge match after endsAt ignored', $counted($w3Post, $pd) === 0);
+$notJoined = $fresh();
+$recorder->recordMatch($notJoined, $upload($notJoined, $avg614(['at' => time() - 3600])));
+check('challenge not joined ignored', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_challenge_matches WHERE user_id = ?', [$notJoined])['n'] === 0);
+$forgedAvg = $upload($pd, $avg614(['at' => time() - 600]));
+$fa = $reader->finished($pd, $forgedAvg)['log'];
+$fa['visits'][0]['darts'] = ['T20', 'T20', 'S20'];
+$main->query('UPDATE matches SET log = ? WHERE user_id = ? AND client_id = ?', [json_encode($fa), $pd, $forgedAvg]);
+$w2Before = $counted($w2Post, $pd);
+$recorder->recordMatch($pd, $forgedAvg);
+check('challenge forged local match ignored', $counted($w2Post, $pd) === $w2Before);
+
+// online match counts without audit
+$main->query("UPDATE matches SET kind = 'online' WHERE user_id = ? AND client_id = ?", [$pd, $forgedAvg]);
+$recorder->recordMatch($pd, $forgedAvg);
+check('online match counts without audit', $counted($w2Post, $pd) === $w2Before + 1);
+$main->query("UPDATE matches SET status = 'abandoned' WHERE user_id = ? AND client_id = ?", [$pd, $dup]);
+check('reader ignores unfinished', $reader->finished($pd, $dup) === null);
+
+// leaderboard ties and order
+[$la, $lb, $lc, $ld, $le] = [$fresh(), $fresh(), $fresh(), $fresh(), $fresh()];
+[$lbId, $lbPost] = $challengeAt(['discipline' => 'average'], -3 * $day, 4 * $day, [$la, $lb, $lc, $ld, $le], 2 * $day);
+$recorder->recordMatch($la, $upload($la, $avg614(['at' => time() - 10 * 3600])));
+$recorder->recordMatch($lb, $upload($lb, $avg614(['at' => time() - 20 * 3600])));
+$recorder->recordMatch($lc, $upload($lc, $avg552(['at' => time() - 3600])));
+$recorder->recordMatch($le, $upload($le, $avg552(['at' => time() - 7200])));
+$board = $chs->challengeLeaderboard($la, $lbId);
+$names = array_map(static fn (array $l): string => $l['author']['username'], $board['entries']);
+$byId = array_column($main->fetchAll('SELECT id, username FROM users'), 'username', 'id');
+check('leaderboard ties and order', $names === [$byId[$lb], $byId[$la], $byId[$le], $byId[$lc], $byId[$ld]]
+    && array_column($board['entries'], 'rank') === [1, 2, 3, 4, null]
+    && array_column($board['entries'], 'value') === [61.4, 61.4, 55.2, 55.2, null]);
+check('leaderboard me', $board['me'] === ['rank' => 2, 'value' => 61.4, 'completedAt' => null]);
+check('leaderboard me not joined', $chs->challengeLeaderboard($host, $lbId)['me'] === null);
+check('leaderboard entry shape', array_keys($board['entries'][0]) === ['rank', 'author', 'value', 'completedAt'] && isset($board['entries'][0]['author']['publicId']));
+$lbShown = $chs->show($ld, $lbId)['challenge'];
+check('leaderboard present top max 3', count($lbShown['top']) === 3 && array_column($lbShown['top'], 'rank') === [1, 2, 3] && $lbShown['me']['rank'] === null);
+[$ldId2, $ldPost2] = $challengeAt(['discipline' => 'legDarts'], -3 * $day, 4 * $day, [$la, $lb], 2 * $day);
+$recorder->recordMatch($la, $upload($la, $x01($win15(), ['at' => time() - 3600])));
+$recorder->recordMatch($lb, $upload($lb, $x01($win12(), ['at' => time() - 1800])));
+check('leaderboard legDarts ascending', array_column($chs->challengeLeaderboard($la, $ldId2)['entries'], 'value') === [12.0, 15.0]
+    && $chs->challengeLeaderboard($la, $ldId2)['entries'][0]['author']['username'] === $byId[$lb]);
+[$goalId, $goalPost] = $challengeAt(['discipline' => 'oneEighties', 'goal' => 2], -3 * $day, 4 * $day, [$la, $lb, $lc], 2 * $day);
+$recorder->recordMatch($la, $upload($la, $x01($two180(), ['at' => $tg = time() - 20 * 3600])));
+$recorder->recordMatch($lb, $upload($lb, $x01($two180(), ['at' => time() - 10 * 3600])));
+$recorder->recordMatch($lb, $upload($lb, $x01($one180(), ['at' => time() - 5 * 3600])));
+$recorder->recordMatch($lc, $upload($lc, $x01($one180(), ['at' => time() - 30 * 3600])));
+$goalBoard = $chs->challengeLeaderboard($lc, $goalId);
+check('leaderboard goal completed first by completedAt', array_map(static fn (array $l): string => $l['author']['username'], $goalBoard['entries']) === [$byId[$la], $byId[$lb], $byId[$lc]]
+    && array_column($goalBoard['entries'], 'value') === [2.0, 3.0, 1.0] && $goalBoard['entries'][0]['completedAt'] === gmdate('Y-m-d\TH:i:s\Z', $tg)
+    && $goalBoard['entries'][2]['completedAt'] === null);
+check('leaderboard goal me rank', $chs->show($lb, $goalId)['challenge']['me']['rank'] === 2 && $goalBoard['me']['rank'] === 3);
+$hiddenBoard = $chs->create($host, uuid(), $chInput() + ['audience' => 'me'], null)['id'];
+check('leaderboard hidden post not found', throws(fn () => $chs->challengeLeaderboard($ben, $hiddenBoard), SocialNotFound::class));
+check('leaderboard non-challenge', $message(fn () => $chs->challengeLeaderboard($host, $chs->create($host, uuid(), ['kind' => 'text', 'body' => 'x'], null)['id'])) === 'Tohle není výzva.');
+
+// recorder failure keeps match upload
+$previousLog = ini_set('error_log', '/dev/null');
+$broken = new Database(['database' => 'dartiqo_missing_test'] + $cfg);
+$failId = $upload($pd, $avg614(['at' => time() - 300]));
+check('recorder failure keeps match upload', !throws(fn () => (new ChallengeRecorder($reader, $audit, new SocialChallenges($broken)))->recordMatch($pd, $failId), Throwable::class)
+    && !throws(fn () => (new ChallengeRecorder($reader, $audit, new SocialChallenges($main)))->recordMatch($pd, $failId), Throwable::class)
+    && !throws(fn () => (new ChallengeRecorder(new SocialMatchReader($broken), $audit, new SocialChallenges($social)))->recordMatch($pd, $failId), Throwable::class)
+    && $reader->finished($pd, $failId) !== null);
+ini_set('error_log', $previousLog === false ? '' : $previousLog);
+
+// Hledám soupeře (find_opponent)
+$ohost = $user('opphost');
+$op1 = $user('oppone');
+$op2 = $user('opptwo');
+$op3 = $user('oppthree');
+$pidOf = static fn (int $u): string => (string) $main->fetch('SELECT public_id FROM users WHERE id = ?', [$u])['public_id'];
+$ops = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos, null, null, new SocialMatchReader($main));
+$ops->setClientKinds(['post', 'find_opponent']);
+$oppAt = static fn (int $plusSeconds = 86400): string => gmdate('Y-m-d\TH:i:s\Z', time() + $plusSeconds);
+$oppInput = static fn (array $o = [], string $body = '', array $extra = []): array => ['kind' => 'find_opponent', 'body' => $body, 'opponent' => $o + [
+    'mode' => 'x01', 'startingScore' => 501, 'outRule' => 'double', 'legsToWin' => 3, 'setsToWin' => 1, 'format' => 'firstTo', 'online' => false, 'at' => $oppAt(),
+]] + $extra;
+$oppNew = static fn (array $o = [], string $body = '', array $extra = []): array => $ops->create($ohost, uuid(), $oppInput($o, $body, $extra), null);
+
+$o1 = $oppNew(['levelMin' => 40, 'levelMax' => 60], 'Zahrajeme 501?', ['location' => ['name' => 'Hospoda U Šipky']]);
+$op = $o1['opponent'];
+check('opponent stored', $o1['kind'] === 'find_opponent' && $op['mode'] === 'x01' && $op['startingScore'] === 501 && $op['outRule'] === 'double'
+    && $op['legsToWin'] === 3 && $op['setsToWin'] === 1 && $op['format'] === 'firstTo' && $op['online'] === false
+    && $op['levelMin'] === 40 && $op['levelMax'] === 60 && $o1['location']['name'] === 'Hospoda U Šipky'
+    && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/', $op['at']) === 1
+    && $op['status'] === 'open' && $op['offers'] === 0 && $op['myStatus'] === null && $op['applicants'] === [] && $op['opponent'] === null && $op['lobbyCode'] === null);
+$oppRow = $social->fetch('SELECT payload FROM social_posts WHERE uuid = ?', [$o1['id']]);
+$stored = json_decode((string) $oppRow['payload'], true)['opponent'];
+check('opponent payload server state', $stored['status'] === 'open' && $stored['opponentId'] === null && $stored['lobbyCode'] === null && $stored['lobbyAt'] === null);
+$forged = $oppNew(['status' => 'agreed', 'opponentId' => $op1, 'lobbyCode' => 'ABCDEF', 'lobbyAt' => $oppAt()]);
+$forgedStored = json_decode((string) $social->fetch('SELECT payload FROM social_posts WHERE uuid = ?', [$forged['id']])['payload'], true)['opponent'];
+check('opponent server state not from client', $forged['opponent']['status'] === 'open' && $forgedStored['opponentId'] === null && $forgedStored['lobbyCode'] === null && $forgedStored['lobbyAt'] === null);
+$offlineCricket = $oppNew(['mode' => 'cricket', 'startingScore' => null, 'outRule' => null]);
+check('opponent cricket has no x01 rules', $offlineCricket['opponent']['startingScore'] === null && $offlineCricket['opponent']['outRule'] === null);
+check('opponent accepts json string', $ops->create($ohost, uuid(), ['kind' => 'find_opponent', 'body' => '', 'opponent' => json_encode($oppInput()['opponent'])], null)['opponent']['mode'] === 'x01');
+check('opponent zone-less at is UTC', abs(strtotime($ops->create($ohost, uuid(), $oppInput(['at' => gmdate('Y-m-d\TH:i:s', time() + 7200)]), null)['opponent']['at']) - (time() + 7200)) < 5);
+check('opponent offset at converted', abs(strtotime($ops->create($ohost, uuid(), $oppInput(['at' => gmdate('Y-m-d\TH:i:s', time() + 10800) . '+02:00']), null)['opponent']['at']) - (time() + 3600)) < 5);
+
+$bad = static fn (array $o, string $body = ''): ?string => $message(fn () => $ops->create($ohost, uuid(), $oppInput($o, $body), null));
+check('opponent shape: unknown mode', $bad(['mode' => 'golf']) === 'Takový herní režim není.');
+check('opponent shape: online cricket', $bad(['mode' => 'cricket', 'online' => true]) === 'Online jde hrát jen X01.');
+check('opponent shape: startingScore 401', $bad(['startingScore' => 401]) === 'Takové pravidlo zápasu není.');
+check('opponent shape: unknown outRule', $bad(['outRule' => 'triple']) === 'Takové pravidlo zápasu není.');
+check('opponent shape: unknown format', $bad(['format' => 'race']) === 'Takové pravidlo zápasu není.');
+check('opponent shape: legs 0 and 16', $bad(['legsToWin' => 0]) === 'Takové pravidlo zápasu není.' && $bad(['legsToWin' => 16]) === 'Takové pravidlo zápasu není.');
+check('opponent shape: sets 0 and 12', $bad(['setsToWin' => 0]) === 'Takové pravidlo zápasu není.' && $bad(['setsToWin' => 12]) === 'Takové pravidlo zápasu není.');
+check('opponent shape: legs and sets edges ok', !throws(fn () => $ops->create($ohost, uuid(), $oppInput(['legsToWin' => 15, 'setsToWin' => 11]), null)));
+check('opponent shape: levelMin > levelMax', $bad(['levelMin' => 70, 'levelMax' => 60]) === 'Úroveň je mimo rozsah.');
+check('opponent shape: level out of range', $bad(['levelMax' => 181]) === 'Úroveň je mimo rozsah.' && $bad(['levelMin' => -1]) === 'Úroveň je mimo rozsah.' && $bad(['levelMin' => 'x']) === 'Úroveň je mimo rozsah.');
+check('opponent shape: level one side and edges ok', !throws(fn () => $ops->create($ohost, uuid(), $oppInput(['levelMin' => 0]), null)) && !throws(fn () => $ops->create($ohost, uuid(), $oppInput(['levelMin' => 180, 'levelMax' => 180]), null)));
+check('opponent shape: at in 61 days', $bad(['at' => $oppAt(61 * 86400)]) === 'Termín může být nejvýš za 60 dní.');
+check('opponent shape: at in 59 days ok', $bad(['at' => $oppAt(59 * 86400)]) === null);
+check('opponent shape: at in the past', $bad(['at' => $oppAt(-3600)]) === 'Zadej, kdy chceš hrát.');
+check('opponent shape: at 4 minutes ago tolerated', $bad(['at' => $oppAt(-240)]) === null);
+check('opponent shape: at missing or junk', $bad(['at' => null]) === 'Zadej, kdy chceš hrát.' && $bad(['at' => 'zítra']) === 'Zadej, kdy chceš hrát.');
+check('opponent shape: missing input', $message(fn () => $ops->create($ohost, uuid(), ['kind' => 'find_opponent', 'body' => ''], null)) === 'Takový herní režim není.');
+check('opponent shape: body 501', $bad([], str_repeat('a', 501)) === 'Text může mít nejvýše 500 znaků.');
+check('opponent shape: body 500 ok', $bad([], str_repeat('a', 500)) === null);
+
+// nabídka a stažení
+$offerId = $o1['id'];
+$r = $ops->offerOpponent($op1, $offerId)['post']['opponent'];
+check('opponent offer', $r['offers'] === 1 && $r['myStatus'] === 'offered' && $r['applicants'] === []);
+check('opponent offer twice no change', $ops->offerOpponent($op1, $offerId)['post']['opponent']['offers'] === 1);
+$ops->offerOpponent($op2, $offerId);
+check('opponent offers counted', $ops->show($op3, $offerId)['opponent']['offers'] === 2 && $ops->show($op3, $offerId)['opponent']['myStatus'] === null);
+$ownerView = $ops->show($ohost, $offerId)['opponent'];
+check('opponent author sees applicants', $ownerView['offers'] === 2 && count($ownerView['applicants']) === 2 && $ownerView['myStatus'] === null
+    && array_column($ownerView['applicants'], 'status') === ['offered', 'offered']
+    && in_array('oppone', array_map(static fn (array $a): string => $a['author']['username'], $ownerView['applicants']), true));
+check('opponent others do not see applicants', $ops->show($op1, $offerId)['opponent']['applicants'] === []);
+$w = $ops->withdrawOpponent($op2, $offerId)['post']['opponent'];
+check('opponent withdraw', $w['offers'] === 1 && $w['myStatus'] === 'withdrawn');
+check('opponent withdraw twice no change', $ops->withdrawOpponent($op2, $offerId)['post']['opponent']['offers'] === 1);
+check('opponent withdraw without offer no change', $ops->withdrawOpponent($op3, $offerId)['post']['opponent']['myStatus'] === null);
+check('opponent withdrawn not in applicants', count($ops->show($ohost, $offerId)['opponent']['applicants']) === 1);
+check('opponent re-offer after withdraw', $ops->offerOpponent($op2, $offerId)['post']['opponent']['myStatus'] === 'offered');
+$ops->withdrawOpponent($op2, $offerId);
+check('opponent author cannot offer', $message(fn () => $ops->offerOpponent($ohost, $offerId)) === 'Na vlastní nabídku se nehlásíš.');
+$friendsOpp = $oppNew([], '', ['audience' => 'friends'])['id'];
+check('opponent outside audience not found', throws(fn () => $ops->offerOpponent($op3, $friendsOpp), SocialNotFound::class));
+check('opponent outside audience withdraw not found', throws(fn () => $ops->withdrawOpponent($op3, $friendsOpp), SocialNotFound::class));
+check('opponent offer non-opponent post', $message(fn () => $ops->offerOpponent($op1, $ops->create($ohost, uuid(), ['kind' => 'text', 'body' => 'Jen text'], null)['id'])) === 'Tohle není hledání soupeře.');
+
+// edit lock
+$lockId = $oppNew([], 'Edit')['id'];
+check('opponent editable before offer', $ops->show($ohost, $lockId)['editable'] === ['body', 'location', 'audience', 'comments']);
+check('opponent edit audience before offer ok', !throws(fn () => $ops->edit($ohost, $lockId, ['audience' => 'friends'])));
+$ops->edit($ohost, $lockId, ['audience' => 'everyone']);
+$ops->offerOpponent($op1, $lockId);
+check('opponent editable after offer', $ops->show($ohost, $lockId)['editable'] === ['body', 'location', 'comments']);
+check('opponent edit lock: audience refused', $message(fn () => $ops->edit($ohost, $lockId, ['audience' => 'friends'])) === 'Tohle už po zveřejnění upravit nejde.');
+check('opponent edit lock: body passes', $ops->edit($ohost, $lockId, ['body' => 'Nový text'])['body'] === 'Nový text');
+check('opponent edit body 501 refused', $message(fn () => $ops->edit($ohost, $lockId, ['body' => str_repeat('a', 501)])) === 'Text může mít nejvýše 500 znaků.');
+$ops->withdrawOpponent($op1, $lockId);
+check('opponent edit stays locked after withdraw', $ops->show($ohost, $lockId)['editable'] === ['body', 'location', 'comments']);
+// souběh: nabídka přišla po výpočtu povolených polí, ale před zápisem
+$staleLock = $oppNew([], 'Souběh')['id'];
+$staleId = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$staleLock])['id'];
+$social->insert('social_opponent_responses', ['post_id' => $staleId, 'user_id' => $op1, 'status' => 'offered']);
+check('opponent edit lock enforced under row lock', throws(fn () => (new SocialRepository($social))->updatePost($staleId, ['audience' => 'friends'], null, false, lockedByOpponent: true)));
+
+// accept
+$accId = $oppNew([], 'Přijmu')['id'];
+$ops->offerOpponent($op1, $accId);
+$ops->offerOpponent($op2, $accId);
+check('opponent accept only by author', $message(fn () => $ops->acceptOpponent($op1, $accId, $pidOf($op1))) === 'Soupeře vybírá autor.');
+check('opponent accept unknown player', $message(fn () => $ops->acceptOpponent($ohost, $accId, str_pad('neexistuje', 24, '0'))) === 'Tenhle hráč se nenabídl.');
+check('opponent accept player who never offered', $message(fn () => $ops->acceptOpponent($ohost, $accId, $pidOf($op3))) === 'Tenhle hráč se nenabídl.');
+check('opponent bookmark none before accept', $social->fetch('SELECT COUNT(*) AS n FROM social_bookmarks WHERE user_id = ?', [$op1])['n'] == 0);
+$a = $ops->acceptOpponent($ohost, $accId, $pidOf($op1))['post']['opponent'];
+check('opponent accept', $a['status'] === 'agreed' && $a['opponent']['username'] === 'oppone' && $a['applicants'] === [] && $a['offers'] === 1);
+$accRow = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$accId])['id'];
+$statuses = array_column($social->fetchAll('SELECT user_id, status FROM social_opponent_responses WHERE post_id = ?', [$accRow]), 'status', 'user_id');
+check('opponent accept declines others', $statuses[$op1] === 'accepted' && $statuses[$op2] === 'declined');
+check('opponent accept bookmarks for opponent', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_bookmarks WHERE user_id = ? AND post_id = ?', [$op1, $accRow])['n'] === 1
+    && $ops->show($op1, $accId)['bookmarked'] === true);
+check('opponent visible to author and opponent only', $ops->show($ohost, $accId)['opponent']['opponent']['username'] === 'oppone'
+    && $ops->show($op1, $accId)['opponent']['opponent']['username'] === 'oppone'
+    && $ops->show($op3, $accId)['opponent']['opponent'] === null && $ops->show($op2, $accId)['opponent']['opponent'] === null
+    && $ops->show($op3, $accId)['opponent']['status'] === 'agreed');
+check('opponent myStatus after accept', $ops->show($op1, $accId)['opponent']['myStatus'] === 'accepted' && $ops->show($op2, $accId)['opponent']['myStatus'] === 'declined');
+check('opponent offer after agreed refused', $message(fn () => $ops->offerOpponent($op3, $accId)) === 'Nabídka už je uzavřená.');
+check('opponent accepted cannot withdraw', $message(fn () => $ops->withdrawOpponent($op1, $accId)) === 'Nabídka už je uzavřená.'
+    && $ops->show($op1, $accId)['opponent']['myStatus'] === 'accepted');
+check('opponent editable after offers', $ops->show($ohost, $accId)['editable'] === ['body', 'location', 'comments']);
+
+// accept withdrawn or twice
+$wtId = $oppNew([], 'Stažená')['id'];
+$ops->offerOpponent($op1, $wtId);
+$ops->offerOpponent($op2, $wtId);
+$ops->withdrawOpponent($op1, $wtId);
+check('accept withdrawn or twice: withdrawn', $message(fn () => $ops->acceptOpponent($ohost, $wtId, $pidOf($op1))) === 'Tenhle hráč se nenabídl.'
+    && $ops->show($ohost, $wtId)['opponent']['status'] === 'open');
+$ops->acceptOpponent($ohost, $wtId, $pidOf($op2));
+check('accept withdrawn or twice: twice', $message(fn () => $ops->acceptOpponent($ohost, $wtId, $pidOf($op2))) === 'Nabídka už je uzavřená.'
+    && $message(fn () => $ops->acceptOpponent($ohost, $wtId, $pidOf($op1))) === 'Nabídka už je uzavřená.'
+    && $ops->show($ohost, $wtId)['opponent']['opponent']['username'] === 'opptwo');
+$wtRow = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$wtId])['id'];
+check('accept withdrawn or twice: nobody overwritten', json_decode((string) $social->fetch('SELECT payload FROM social_posts WHERE id = ?', [$wtRow])['payload'], true)['opponent']['opponentId'] === $op2
+    && $social->fetch('SELECT status FROM social_opponent_responses WHERE post_id = ? AND user_id = ?', [$wtRow, $op1])['status'] === 'withdrawn');
+
+// close
+$clId = $oppNew([], 'Zavřu')['id'];
+$ops->offerOpponent($op1, $clId);
+check('opponent close only by author', $message(fn () => $ops->closeOpponent($op1, $clId)) === 'Tohle smí jen autor.');
+check('opponent close', $ops->closeOpponent($ohost, $clId)['post']['opponent']['status'] === 'closed');
+check('opponent close twice refused', $message(fn () => $ops->closeOpponent($ohost, $clId)) === 'Nabídka už je uzavřená.');
+check('opponent offer after close refused', $message(fn () => $ops->offerOpponent($op2, $clId)) === 'Nabídka už je uzavřená.');
+check('opponent accept after close refused', $message(fn () => $ops->acceptOpponent($ohost, $clId, $pidOf($op1))) === 'Nabídka už je uzavřená.');
+check('opponent close after agreed refused', $message(fn () => $ops->closeOpponent($ohost, $accId)) === 'Nabídka už je uzavřená.');
+
+// lobby
+$lbId = $oppNew(['online' => true], 'Online')['id'];
+$lbRow = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$lbId])['id'];
+$lobbyRow = static fn (int $host, string $code, string $status = 'lobby', string $kind = 'online'): int => $main->insert('matches', [
+    'public_id' => bin2hex(random_bytes(12)), 'user_id' => $host, 'client_id' => uuid(), 'status' => $status, 'mode' => 'x01', 'title' => 'Lobby',
+    'player_count' => 2, 'kind' => $kind, 'code' => $code, 'started_at' => gmdate('Y-m-d H:i:s'), 'log' => '{}',
+]);
+$ops->offerOpponent($op1, $lbId);
+check('opponent lobby before agreed refused', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'ABCDEF')) === 'Nejdřív vyber soupeře.');
+$ops->acceptOpponent($ohost, $lbId, $pidOf($op1));
+check('opponent lobby only by author', $message(fn () => $ops->lobbyOpponent($op1, $lbId, 'ABCDEF')) === 'Tohle smí jen autor.');
+check('opponent lobby code unknown', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'ABCDEF')) === 'Taková lobby není.');
+check('opponent lobby code junk', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'x')) === 'Taková lobby není.' && $message(fn () => $ops->lobbyOpponent($ohost, $lbId, '')) === 'Taková lobby není.');
+$lobbyRow($op3, 'FOREIG');
+check('opponent lobby of someone else', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'FOREIG')) === 'Taková lobby není.');
+$lobbyRow($ohost, 'LIVEXX', 'live');
+check('opponent lobby not in lobby state', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'LIVEXX')) === 'Taková lobby není.');
+$lobbyRow($ohost, 'LOCALX', 'lobby', 'local');
+check('opponent lobby local match', $message(fn () => $ops->lobbyOpponent($ohost, $lbId, 'LOCALX')) === 'Taková lobby není.');
+$lobbyRow($ohost, 'GOODCD');
+$l = $ops->lobbyOpponent($ohost, $lbId, 'goodcd')['post']['opponent'];
+check('opponent lobby code valid', $l['lobbyCode'] === 'GOODCD' && $l['status'] === 'agreed');
+check('opponent lobby code visible to two players only', $ops->show($op1, $lbId)['opponent']['lobbyCode'] === 'GOODCD' && $ops->show($ohost, $lbId)['opponent']['lobbyCode'] === 'GOODCD'
+    && $ops->show($op3, $lbId)['opponent']['lobbyCode'] === null && $ops->show($op2, $lbId)['opponent']['lobbyCode'] === null);
+$social->query("UPDATE social_posts SET payload = JSON_SET(payload, '$.opponent.lobbyAt', ?) WHERE id = ?", [gmdate('Y-m-d\TH:i:s\Z', time() - 16 * 60), $lbRow]);
+check('opponent lobby code expires after 15 minutes', $ops->show($ohost, $lbId)['opponent']['lobbyCode'] === null && $ops->show($op1, $lbId)['opponent']['lobbyCode'] === null);
+$social->query("UPDATE social_posts SET payload = JSON_SET(payload, '$.opponent.lobbyAt', ?) WHERE id = ?", [gmdate('Y-m-d\TH:i:s\Z', time() - 14 * 60), $lbRow]);
+check('opponent lobby code still valid after 14 minutes', $ops->show($op1, $lbId)['opponent']['lobbyCode'] === 'GOODCD');
+$lobbyRow($ohost, 'SECOND');
+check('opponent lobby can be replaced', $ops->lobbyOpponent($ohost, $lbId, 'SECOND')['post']['opponent']['lobbyCode'] === 'SECOND');
+$offlineId = $oppNew([], 'Offline')['id'];
+$ops->offerOpponent($op1, $offlineId);
+$ops->acceptOpponent($ohost, $offlineId, $pidOf($op1));
+check('opponent lobby offline refused', $message(fn () => $ops->lobbyOpponent($ohost, $offlineId, 'SECOND')) === 'Tahle hra není online.');
+$noReader = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+check('opponent lobby without reader refused', $message(fn () => $noReader->lobbyOpponent($ohost, $lbId, 'SECOND')) === 'Taková lobby není.');
+
+// starý klient
+$oldOpp = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldView = $oldOpp->show($op3, $accId);
+check('old client sees opponent as placeholder', $oldView['kind'] === 'text' && str_starts_with($oldView['body'], 'Tenhle příspěvek potřebuje novější Dartiqo.') && !array_key_exists('editable', $oldView));
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));

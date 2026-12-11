@@ -28,6 +28,23 @@ function social_db(): Database
     return app()->socialDb();
 }
 
+/**
+ * Započítá dohraný zápas hráče do jeho výzev v Social. Stejné zapojení pro nahrání lokálního
+ * i dohrání online zápasu. Chybu jen zaloguje, takže uložení zápasu nikdy neshodí.
+ */
+function record_challenge_match(int $userId, string $clientId): void
+{
+    try {
+        (new App\Social\ChallengeRecorder(
+            new App\Social\SocialMatchReader(db()),
+            new App\Social\MatchAudit(),
+            new App\Social\SocialChallenges(social_db())
+        ))->recordMatch($userId, $clientId);
+    } catch (Throwable $e) {
+        error_log('record_challenge_match: ' . $e->getMessage());
+    }
+}
+
 /** Načte KEY=VALUE řádky ze souboru. Už nastavenou proměnnou prostředí nepřepíše. */
 function load_env_file(string $path): void
 {
