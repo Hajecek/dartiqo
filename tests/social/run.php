@@ -20,6 +20,8 @@ use App\Social\SocialPeople;
 use App\Social\SocialPhotoStorage;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
+use App\Social\SocialText;
+use App\Social\Types\SocialPostTypes;
 
 $mainTest = getenv('SOCIAL_MAIN_TEST_DB') ?: 'dartiqo_social_main_test';
 $socialTest = getenv('SOCIAL_TEST_DB_DATABASE') ?: 'dartiqo_social_test';
@@ -85,6 +87,14 @@ foreach ($social->fetchAll('SHOW TABLES') as $row) {
 }
 (new CareerMigrator($social, $socialTest, $mainTest, $root . '/database/social/migrations', 'social_schema_migrations'))->migrate();
 
+$colType = static fn (string $t, string $c): string => (string) $social->pdo()->query("SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{$socialTest}' AND TABLE_NAME = '{$t}' AND COLUMN_NAME = '{$c}'")->fetchColumn();
+$hasTable = static fn (string $t): bool => (int) $social->pdo()->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{$socialTest}' AND TABLE_NAME = '{$t}'")->fetchColumn() === 1;
+check('kind is varchar', $colType('social_posts', 'kind') === 'varchar');
+check('media table', $hasTable('social_post_media'));
+check('mentions table', $hasTable('social_post_mentions'));
+check('tags table', $hasTable('social_post_tags'));
+check('old kinds still insert', !throws(fn () => $social->insert('social_posts', ['uuid' => uuid(), 'author_id' => 999999, 'kind' => 'poll', 'body' => 'x'])));
+
 $user = static function (string $name, string $visibility = 'public') use ($main): int {
     return $main->insert('users', [
         'public_id' => str_pad($name, 24, '0'),
@@ -104,6 +114,12 @@ $main->insert('friendships', ['user_low' => min($anna, $cyril), 'user_high' => m
 
 $photos = new SocialPhotoStorage();
 $svc = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$svc->setClientKinds(['post']);
+
+// Registr druhů
+check('registry knows post', SocialPostTypes::get('post')->kind() === 'post');
+check('registry rejects foo', throws(fn () => SocialPostTypes::get('foo')));
+check('post needs body or media', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'post', 'body' => ''], null)));
 
 // Text
 check('empty text rejected', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => '  '], null)));
@@ -429,6 +445,309 @@ check('reply hidden when post hidden', !in_array($replyId, array_column(array_co
 // Bio
 check('bio saved', $fol->saveBio($anna, "  Hraju   šipky  ")['bio'] === 'Hraju šipky' && $fol->profile($ben, $annaId)['bio'] === 'Hraju šipky');
 check('bio too long', throws(fn () => $fol->saveBio($anna, str_repeat('a', 161))));
+
+// Standardní příspěvek s médii (až 10 fotek, videí a Momentů)
+$hana = $user('hana');
+$jpeg = static function (int $w, int $h): string {
+    $file = tempnam(sys_get_temp_dir(), 'med');
+    imagejpeg(imagecreatetruecolor($w, $h), $file);
+
+    return $file;
+};
+$mp4 = static function (): string {
+    $file = tempnam(sys_get_temp_dir(), 'vid');
+    file_put_contents($file, "\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41" . str_repeat("\x00", 64));
+
+    return $file;
+};
+$mediaCount = static fn (): int => (int) $social->fetch('SELECT COUNT(*) AS n FROM social_post_media')['n'];
+$postCount = static fn (): int => (int) $social->fetch('SELECT COUNT(*) AS n FROM social_posts')['n'];
+$files = static fn (int $userId): array => array_merge(
+    glob($root . '/storage/social/' . $userId . '/*') ?: [],
+    glob($root . '/storage/social/video/' . $userId . '/*') ?: []
+);
+
+$textPostId = uuid();
+$textPost = $svc->create($hana, $textPostId, ['kind' => 'post', 'body' => 'Jen text'], null);
+check('post with text stored as post', $textPost['kind'] === 'post' && $textPost['body'] === 'Jen text' && $textPost['media'] === []
+    && $social->fetch('SELECT kind FROM social_posts WHERE uuid = ?', [$textPostId])['kind'] === 'post');
+check('payload keeps type data', array_key_exists('media', \App\Social\SocialPayload::post(['kind' => 'post', 'body' => 'x'])));
+check('legacy photo post presents one media item', count($photoPost['media']) === 1 && $photoPost['media'][0]['type'] === 'photo'
+    && $photoPost['media'][0]['url'] === '/api/v1/social/posts/' . $photoId . '/photo' && $photoPost['media'][0]['width'] === 1600);
+check('text post has no media', $post['media'] === []);
+
+$twoId = uuid();
+$a = $jpeg(800, 1200);
+$b = $jpeg(3200, 1600);
+$two = $svc->create($hana, $twoId, ['kind' => 'post', 'body' => '', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'photo']])], null, [$a, $b]);
+check('post with 2 photos stores 2 media', count($two['media']) === 2 && $two['media'][0]['position'] === 0 && $two['media'][1]['position'] === 1);
+check('media photo sizes', $two['media'][0]['width'] === 800 && $two['media'][1]['width'] === 1600 && $two['media'][1]['height'] === 800);
+check('media url', $two['media'][1]['url'] === '/api/v1/social/posts/' . $twoId . '/media/1' && $two['media'][1]['moment'] === null);
+$second = $svc->mediaFile($ben, $twoId, 1, false);
+check('media file served', $second !== null && is_file($second[0]) && $second[1] === 'image/jpeg' && getimagesize($second[0])[0] === 1600);
+check('media missing position', $svc->mediaFile($ben, $twoId, 5, false) === null);
+$before = $mediaCount();
+$again = $svc->create($hana, $twoId, ['kind' => 'post', 'body' => 'jiný', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a]);
+check('retry same uuid returns same post', $again['id'] === $two['id'] && $again['cursor'] === $two['cursor'] && $mediaCount() === $before);
+
+$posts = $postCount();
+$eleven = array_fill(0, 11, ['type' => 'photo']);
+$error = '';
+try {
+    $svc->create($hana, uuid(), ['kind' => 'post', 'body' => 'x', 'mediaMeta' => json_encode($eleven)], null, array_fill(0, 11, $a));
+} catch (InvalidArgumentException $e) {
+    $error = $e->getMessage();
+}
+check('11 media rejected', $error === 'Příspěvek může mít nejvýš 10 fotek a videí.' && $postCount() === $posts);
+
+$video = $mp4();
+$error = '';
+try {
+    $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'video', 'durationMs' => 61000]])], null, [$video]);
+} catch (InvalidArgumentException $e) {
+    $error = $e->getMessage();
+}
+check('video over 60 s rejected', $error === 'Video může mít nejvýš 60 sekund.');
+check('video without duration rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'video']])], null, [$video])));
+check('fake video rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'video', 'durationMs' => 5000]])], null, [$a])));
+check('missing file rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'photo']])], null, [$a])));
+check('unknown media type rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'gif']])], null, [$a])));
+
+$hanaMoment = uuid();
+$main->insert('moments', [
+    'user_id' => $hana, 'client_id' => $hanaMoment, 'match_client_id' => uuid(), 'kind' => 'oneEighty', 'comment' => '',
+    'match_title' => '501', 'match_started_at' => '2026-12-10 17:00:00', 'player_name' => 'Eva', 'leg' => 1,
+    'visit_in_leg' => 3, 'credited' => 180, 'remaining' => 141, 'darts' => '["T20","T20","T20"]', 'score' => 'Legy 0 : 0',
+    'duration_ms' => 5000, 'occurred_at' => '2026-12-10 17:05:00',
+]);
+$poster = $jpeg(2000, 1000);
+check('poster count mismatch rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'video', 'durationMs' => 5000, 'poster' => true]])], null, [$video], []))
+    && count($files($hana)) === 2);
+$mixedId = uuid();
+$mixed = $svc->create($hana, $mixedId, ['kind' => 'post', 'body' => 'Mix', 'mediaMeta' => json_encode([
+    ['type' => 'video', 'durationMs' => 12500, 'width' => 1080, 'height' => 1920, 'poster' => true],
+    ['type' => 'moment', 'momentId' => strtoupper($hanaMoment)],
+    ['type' => 'photo'],
+])], null, [$video, $a], [$poster]);
+check('video item', $mixed['media'][0]['type'] === 'video' && $mixed['media'][0]['durationMs'] === 12500 && $mixed['media'][0]['width'] === 1080
+    && $mixed['media'][0]['url'] === '/api/v1/social/posts/' . $mixedId . '/media/0');
+check('moment item', $mixed['media'][1]['type'] === 'moment' && $mixed['media'][1]['url'] === null && ($mixed['media'][1]['moment']['credited'] ?? 0) === 180);
+check('photo after moment', $mixed['media'][2]['type'] === 'photo' && $mixed['media'][2]['position'] === 2);
+$videoFile = $svc->mediaFile($ben, $mixedId, 0, false);
+check('video file served', $videoFile !== null && $videoFile[1] === 'video/mp4' && is_file($videoFile[0])
+    && str_contains($videoFile[0], '/storage/social/video/' . $hana . '/' . $mixedId . '-0-'));
+check('video poster url', $mixed['media'][0]['thumbUrl'] === '/api/v1/social/posts/' . $mixedId . '/media/0?thumb=1' && $mixed['media'][2]['thumbUrl'] === null);
+$posterFile = $svc->mediaFile($ben, $mixedId, 0, true);
+check('video poster served', $posterFile !== null && $posterFile[1] === 'image/jpeg' && is_file($posterFile[0]) && getimagesize($posterFile[0])[0] === 1600);
+check('moment without video has no file', $svc->mediaFile($ben, $mixedId, 1, false) === null);
+// Moment v příspěvku vidí i jiný hráč, který příspěvek vidí (Moment routy jsou jen pro majitele).
+$main->query('UPDATE moments SET video_path = ?, thumbnail_path = ? WHERE client_id = ?', ["storage/moments/{$hana}/m.mp4", "storage/moments/{$hana}/m.jpg", $hanaMoment]);
+$momentItem = $svc->show($ben, $mixedId)['media'][1];
+check('moment item urls', $momentItem['url'] === '/api/v1/social/posts/' . $mixedId . '/media/1' && $momentItem['thumbUrl'] === $momentItem['url'] . '?thumb=1');
+$momentVideo = $svc->mediaFile($ben, $mixedId, 1, false);
+$momentThumb = $svc->mediaFile($ben, $mixedId, 1, true);
+check('moment item served to viewer', $momentVideo !== null && $momentVideo[1] === 'video/mp4' && str_ends_with($momentVideo[0], "storage/moments/{$hana}/m.mp4")
+    && $momentThumb !== null && $momentThumb[1] === 'image/jpeg' && str_ends_with($momentThumb[0], "storage/moments/{$hana}/m.jpg"));
+$svc->privacy($hana, $mixedId, ['audience' => 'me']);
+check('hidden media not served', throws(fn () => $svc->mediaFile($ben, $mixedId, 0, false), SocialNotFound::class));
+check('hidden moment item not served', throws(fn () => $svc->mediaFile($ben, $mixedId, 1, false), SocialNotFound::class)
+    && throws(fn () => $svc->mediaFile($ben, $mixedId, 1, true), SocialNotFound::class));
+check('feed presents media', count($svc->authorFeed($hana, 'me', null)['posts'][0]['media']) === 3);
+
+$failId = uuid();
+check('bad moment rejected', throws(fn () => $svc->create($hana, $failId, ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'moment', 'momentId' => uuid()]])], null, [$a])));
+check('failed insert deletes files', (glob($root . '/storage/social/' . $hana . '/' . $failId . '-*') ?: []) === [] && $postCount() === $posts + 1);
+
+// Souběh: druhý pokus se stejným uuid narazí při vložení na unikátní klíč, protože první mezitím doběhl.
+$raceId = uuid();
+$racing = new class ($photos, new SocialService(new SocialRepository($social), new SocialPeople($main), $photos), $raceId, $hana, $a) extends \App\Social\SocialMediaStorage {
+    /** @var array<string, mixed>|null */
+    public ?array $winner = null;
+
+    public function __construct(SocialPhotoStorage $photos, private readonly SocialService $other, private readonly string $uuid, private readonly int $author, private readonly string $file)
+    {
+        parent::__construct($photos);
+    }
+
+    public function photo(int $userId, string $uuid, int $position, string $tmpFile): array
+    {
+        if ($this->winner === null) {
+            $this->winner = $this->other->create($this->author, $this->uuid, ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$this->file]);
+        }
+
+        return parent::photo($userId, $uuid, $position, $tmpFile);
+    }
+};
+$loser = (new SocialService(new SocialRepository($social), new SocialPeople($main), $photos, $racing))
+    ->create($hana, $raceId, ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a]);
+$winnerFile = $svc->mediaFile($hana, $raceId, 0, false);
+check('race returns existing post', $racing->winner !== null && $loser['id'] === $racing->winner['id'] && $loser['cursor'] === $racing->winner['cursor']);
+check('race keeps winner files', $winnerFile !== null && is_file($winnerFile[0])
+    && count(glob($root . '/storage/social/' . $hana . '/' . $raceId . '-*') ?: []) === 1 && $postCount() === $posts + 2);
+check('race needs same author', throws(fn () => (new SocialService(new SocialRepository($social), new SocialPeople($main), $photos))->create($ben, $raceId, ['kind' => 'post', 'body' => 'x'], null)));
+
+// Zmínky, hashtagy, lokalita, hledání hráčů
+check('text tags', SocialText::tags('Hra #Šipky! a #šipky #501') === ['šipky', '501']);
+check('text mentions', SocialText::mentions('ahoj @testik a mail@domena.cz @testik @AB') === ['testik']);
+$mentionCount = static fn (): int => (int) $social->pdo()->query('SELECT COUNT(*) FROM social_post_mentions')->fetchColumn();
+$m0 = $mentionCount();
+$noMention = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'ahoj @neexistuje'], null);
+check('unknown mention not stored', $mentionCount() === $m0 && $noMention['mentions'] === [] && $noMention['location'] === null && $noMention['editedAt'] === null);
+$withMention = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'hej @BEN, @ben a #Šipky', 'location' => ['name' => 'Hospoda U Šipky', 'lat' => 50.08, 'lng' => 14.42]], null);
+check('mention stored', $mentionCount() === $m0 + 1 && count($withMention['mentions']) === 1
+    && $withMention['mentions'][0]['publicId'] === str_pad('ben', 24, '0') && $withMention['mentions'][0]['handle'] === 'ben');
+check('location stored', $withMention['location'] === ['name' => 'Hospoda U Šipky', 'lat' => 50.08, 'lng' => 14.42]);
+$nameOnly = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'doma #501', 'location' => json_encode(['name' => 'Doma'])], null);
+check('location name only', $nameOnly['location'] === ['name' => 'Doma', 'lat' => null, 'lng' => null]);
+check('location name too long', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'x', 'location' => ['name' => str_repeat('a', 121)]], null)));
+check('location lat out of range', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'x', 'location' => ['name' => 'x', 'lat' => 91, 'lng' => 10]], null)));
+check('location needs both coords', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'x', 'location' => ['name' => 'x', 'lat' => 10]], null)));
+$accent = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'cvičím #šipky #sipky'], null);
+check('accent-only tag duplicates collapse', (int) $social->pdo()->query("SELECT COUNT(*) FROM social_post_tags t JOIN social_posts p ON p.id = t.post_id WHERE p.uuid = '{$accent['id']}'")->fetchColumn() === 1);
+check('tag feed accent-insensitive', in_array($accent['id'], array_column($svc->tagFeed($ben, 'sipky', null)['posts'], 'id'), true));
+$secret = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'soukromé #Šipky', 'audience' => 'me'], null);
+$tagged = $svc->tagFeed($ben, '#Šipky', null);
+$taggedIds = array_column($tagged['posts'], 'id');
+check('tag feed has tagged post', in_array($withMention['id'], $taggedIds, true) && !in_array($nameOnly['id'], $taggedIds, true));
+check('tag feed respects audience', !in_array($secret['id'], $taggedIds, true));
+check('tag feed author sees own private', in_array($secret['id'], array_column($svc->tagFeed($anna, 'šipky', null)['posts'], 'id'), true));
+check('tag feed unknown tag empty', $svc->tagFeed($ben, 'nic-takoveho', null)['posts'] === []);
+$testik = $user('testik');
+$tester = $user('tester');
+$main->insert('users', ['public_id' => str_pad('tesblock', 24, '0'), 'username' => 'tesblock', 'email' => 'tesblock@test.invalid', 'password_hash' => 'x', 'first_name' => 'B', 'last_name' => 'T', 'status' => 'blocked']);
+$stranger = $user('testzed');
+$svc->follow($anna, str_pad('testik', 24, '0'), true);
+$svc->follow($tester, str_pad('anna', 24, '0'), true);
+$found = array_column($svc->searchUsers($anna, 'tes'), 'username');
+check('search ranks followed, then followers, then others', $found === ['testik', 'tester', 'testzed']);
+check('search skips blocked', !in_array('tesblock', $found, true));
+check('search excludes me', !in_array('anna', array_column($svc->searchUsers($anna, 'ann'), 'username'), true));
+$followed = array_column($svc->searchUsers($anna, ''), 'username');
+check('search empty q returns following', in_array('testik', $followed, true) && !in_array('tester', $followed, true) && !in_array('anna', $followed, true));
+check('search with leading @', array_column($svc->searchUsers($anna, '@testi'), 'username') === ['testik']);
+check('text mention before dot', SocialText::mentions('díky @testik.') === ['testik']);
+check('search treats % literally', $svc->searchUsers($anna, '%') === []);
+
+$ed = $svc->create($anna, uuid(), ['kind' => 'post', 'body' => 'trénink #staryTag @ben'], null);
+check('editable listed on own post', $ed['editable'] === ['body', 'location', 'audience', 'comments'] && $ed['editedAt'] === null);
+check('editable hidden on foreign post', !array_key_exists('editable', $svc->show($ben, $ed['id'])));
+$e1 = $svc->edit($anna, $ed['id'], ['body' => 'nový #novyTag']);
+check('edit own post body', $e1['body'] === 'nový #novyTag' && $e1['editedAt'] !== null && $e1['mentions'] === []);
+check('edit recomputes tags', !in_array($ed['id'], array_column($svc->tagFeed($ben, 'staryTag', null)['posts'], 'id'), true)
+    && in_array($ed['id'], array_column($svc->tagFeed($ben, 'novyTag', null)['posts'], 'id'), true));
+check('edit foreign post', throws(fn () => $svc->edit($ben, $ed['id'], ['body' => 'cizí']), SocialNotFound::class));
+check('edit unknown post', throws(fn () => $svc->edit($anna, uuid(), ['body' => 'x']), SocialNotFound::class));
+check('edit empty body refused', throws(fn () => $svc->edit($anna, $ed['id'], ['body' => '  '])));
+check('edit body too long', throws(fn () => $svc->edit($anna, $ed['id'], ['body' => str_repeat('a', 2001)])));
+$ed2 = $svc->create($anna, uuid(), ['kind' => 'post', 'body' => 'beze změny'], null);
+$e2 = $svc->edit($anna, $ed2['id'], ['audience' => 'friends', 'comments' => 'off']);
+check('privacy edit is not marked edited', $e2['editedAt'] === null && $e2['audience'] === 'friends' && $e2['commentPolicy'] === 'off');
+check('same body is not marked edited', $svc->edit($anna, $ed2['id'], ['body' => 'beze změny'])['editedAt'] === null);
+$e3 = $svc->edit($anna, $ed2['id'], ['location' => ['name' => 'Klub', 'lat' => 50.1, 'lng' => 14.4]]);
+check('edit sets location', $e3['location'] === ['name' => 'Klub', 'lat' => 50.1, 'lng' => 14.4] && $e3['editedAt'] !== null && $e3['body'] === 'beze změny');
+$e4 = $svc->edit($anna, $ed2['id'], ['location' => null]);
+check('edit removes location', $e4['location'] === null);
+check('edit bad audience refused', throws(fn () => $svc->edit($anna, $ed2['id'], ['audience' => 'xx'])));
+$pe = $svc->create($anna, uuid(), $poll(['options' => ['a', 'b']]), null);
+check('edit poll body before vote', $svc->edit($anna, $pe['id'], ['body' => 'Jiná otázka?'])['body'] === 'Jiná otázka?');
+$pv = $svc->create($anna, uuid(), $poll(['options' => ['a', 'b']]), null);
+$svc->vote($ben, $pv['id'], [$pv['poll']['options'][0]['id']]);
+check('poll editable shrinks after vote', $svc->show($anna, $pv['id'])['editable'] === ['location', 'audience', 'comments']);
+check('edit poll body after vote', throws(fn () => $svc->edit($anna, $pv['id'], ['body' => 'Změna?']), InvalidArgumentException::class)
+    && !throws(fn () => $svc->edit($anna, $pv['id'], ['audience' => 'everyone']), InvalidArgumentException::class));
+try {
+    $svc->edit($anna, $pv['id'], ['body' => 'Změna?']);
+    check('edit poll body after vote message', false);
+} catch (SocialNotFound) {
+    check('edit poll body after vote message', false);
+} catch (InvalidArgumentException $ex) {
+    check('edit poll body after vote message', $ex->getMessage() === 'Tohle už po zveřejnění upravit nejde.');
+}
+// Souběh: rozhodnutí "jde upravit" je zastaralé, protože hlas přišel až po kontrole; zápis ho pod zámkem odmítne.
+$pr = $svc->create($anna, uuid(), $poll(['options' => ['a', 'b']]), null);
+$prId = (int) $pr['cursor'];
+$repoRace = new SocialRepository($social);
+$svc->vote($ben, $pr['id'], [$pr['poll']['options'][0]['id']]);
+check('stale edit decision rejected under lock', throws(fn () => $repoRace->updatePost($prId, ['body' => 'Podvod?'], ['mentions' => [], 'tags' => []], true, true), InvalidArgumentException::class)
+    && $svc->show($anna, $pr['id'])['body'] === $pr['body']);
+check('edit poll location after vote', $svc->edit($anna, $pv['id'], ['location' => ['name' => 'Bar']])['location']['name'] === 'Bar');
+
+// Kompatibilita: starší aplikace dostane nové druhy ve tvaru, který zná.
+$old = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldText = $old->show($hana, $textPostId);
+check('old client: text post is text', $oldText['kind'] === 'text' && $oldText['body'] === 'Jen text' && !array_key_exists('media', $oldText));
+$onePhoto = $svc->create($hana, $onePhotoId = uuid(), ['kind' => 'post', 'body' => 'Jedna', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a]);
+$oldOne = $old->show($hana, $onePhotoId);
+check('old client: one photo is photo kind', $oldOne['kind'] === 'photo' && $oldOne['body'] === 'Jedna' && $oldOne['photo']['width'] === 800 && !array_key_exists('media', $oldOne));
+$oldPhotoFile = $old->media($ben, $onePhotoId, 'photo');
+check('old client: /photo serves first media photo', $oldPhotoFile !== null && is_file($oldPhotoFile[0]) && getimagesize($oldPhotoFile[0])[0] === 800);
+$oldTwo = $old->show($hana, $twoId);
+check('old client: two photos is photo with hint', $oldTwo['kind'] === 'photo' && str_ends_with($oldTwo['body'], '+ další v novějším Dartiqo') && $oldTwo['photo']['width'] === 800);
+$oldMixed = $old->show($hana, $mixedId);
+check('old client: mixed media is photo with hint', $oldMixed['kind'] === 'photo' && str_ends_with($oldMixed['body'], "\n\n+ další v novějším Dartiqo") && $oldMixed['photo']['width'] === 800);
+$videoOnlyId = uuid();
+$svc->create($hana, $videoOnlyId, ['kind' => 'post', 'body' => 'Klip', 'mediaMeta' => json_encode([['type' => 'video', 'durationMs' => 5000]])], null, [$video]);
+$oldVideo = $old->show($hana, $videoOnlyId);
+check('old client: video only is placeholder', $oldVideo['kind'] === 'text' && $oldVideo['body'] === "Tenhle příspěvek potřebuje novější Dartiqo.\n\nKlip" && $oldVideo['photo'] === null);
+check('old client: /photo of video post is empty', $old->media($ben, $videoOnlyId, 'photo') === null);
+$svc->delete($hana, $videoOnlyId);
+$svc->delete($hana, $onePhotoId);
+$feedKinds = array_unique(array_column($old->feed($hana, 'all', null)['posts'], 'kind'));
+check('old client feed has only legacy kinds', $feedKinds !== [] && array_diff($feedKinds, SocialPostTypes::LEGACY) === []);
+$new = $svc->show($hana, $twoId);
+check('new client gets post with full media', $new['kind'] === 'post' && count($new['media']) === 2);
+$headerOnly = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$headerOnly->setClientKinds([' Post ', 'zzz']);
+check('kinds header is trimmed and lowercased', $headerOnly->show($hana, $twoId)['kind'] === 'post');
+// Neznámý druh v DB nesmí shodit celý feed.
+$zzzBefore = array_column($svc->feed($hana, 'all', null)['posts'], 'id');
+$zzzId = uuid();
+$social->insert('social_posts', ['uuid' => $zzzId, 'author_id' => $hana, 'kind' => 'zzz', 'body' => 'Z budoucnosti']);
+$zzzFeed = $svc->feed($hana, 'all', null)['posts'];
+$zzz = array_values(array_filter($zzzFeed, static fn (array $p): bool => $p['id'] === $zzzId))[0] ?? null;
+check('unknown kind row presented as placeholder', $zzz !== null && $zzz['kind'] === 'text' && $zzz['body'] === "Tenhle příspěvek potřebuje novější Dartiqo.\n\nZ budoucnosti");
+check('unknown kind does not break feed', count($zzzFeed) === min(count($zzzBefore) + 1, SocialService::PAGE) && count($zzzBefore) > 1
+    && array_slice(array_column($zzzFeed, 'id'), 1, 5) === array_slice($zzzBefore, 0, 5));
+$social->query('DELETE FROM social_posts WHERE uuid = ?', [$zzzId]);
+
+$stored = $files($hana);
+check('media files on disk', count($stored) === 6);
+foreach ([$textPostId, $twoId, $mixedId, $raceId] as $id) {
+    $svc->delete($hana, $id);
+}
+check('delete removes media files', $files($hana) === []);
+foreach ([$a, $b, $video, $poster] as $file) {
+    @unlink($file);
+}
+@rmdir($root . '/storage/social/' . $hana);
+@rmdir($root . '/storage/social/video/' . $hana);
+@rmdir($root . '/storage/social/video');
+
+// Vlákna komentářů a lajky komentářů
+$threadPost = uuid();
+$svc->create($anna, $threadPost, ['kind' => 'text', 'body' => 'Vlákno'], null);
+$rootComment = uuid();
+$svc->comment($ben, $threadPost, $rootComment, 'Hlavní');
+$r1 = uuid();
+$reply = $svc->comment($dana, $threadPost, $r1, '@ben souhlas', $rootComment);
+check('reply points to root', $reply['parentId'] === $rootComment && $reply['likes'] === 0 && $reply['liked'] === false);
+$r2 = uuid();
+check('reply to reply goes under root', $svc->comment($anna, $threadPost, $r2, '@dana díky', $r1)['parentId'] === $rootComment);
+check('reply counts as comment', $svc->show($ben, $threadPost)['comments'] === 3);
+$listed = $svc->comments($ben, $threadPost);
+check('thread listed', array_column($listed, 'id') === [$rootComment, $r1, $r2] && $listed[0]['parentId'] === null && $listed[2]['parentId'] === $rootComment);
+check('reply to missing comment refused', throws(fn () => $svc->comment($ben, $threadPost, uuid(), 'x', uuid())));
+$other = uuid();
+$svc->create($anna, $other, ['kind' => 'text', 'body' => 'Jiný'], null);
+check('reply across posts refused', throws(fn () => $svc->comment($ben, $other, uuid(), 'x', $rootComment)));
+check('comment like', $svc->likeComment($dana, $rootComment, true) === ['likes' => 1, 'liked' => true]);
+check('comment like idempotent', $svc->likeComment($dana, $rootComment, true)['likes'] === 1 && $svc->likeComment($anna, $rootComment, true)['likes'] === 2);
+$byDana = $svc->comments($dana, $threadPost);
+check('liked flag per viewer', $byDana[0]['liked'] === true && $byDana[0]['likes'] === 2 && $svc->comments($ben, $threadPost)[0]['liked'] === false);
+check('comment unlike', $svc->likeComment($dana, $rootComment, false) === ['likes' => 1, 'liked' => false]);
+check('like missing comment refused', throws(fn () => $svc->likeComment($dana, uuid(), true), SocialNotFound::class));
+$svc->deleteComment($anna, $rootComment);
+check('deleting root removes replies', $svc->comments($ben, $threadPost) === [] && $svc->show($ben, $threadPost)['comments'] === 0);
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));

@@ -140,6 +140,8 @@ $router->get('/api/v1/moments/{id}/thumbnail', [MomentController::class, 'thumbn
 // Dartiqo Social (vlastní DB dartiqo_social)
 $router->get('/api/v1/social/feed', [SocialController::class, 'feed']);
 $router->get('/api/v1/social/live', [SocialController::class, 'live']);
+$router->get('/api/v1/social/users/search', [SocialController::class, 'searchUsers']);
+$router->get('/api/v1/social/tags/{tag}/posts', [SocialController::class, 'tagPosts']);
 $router->get('/api/v1/social/users/{publicId}/posts', [SocialController::class, 'userPosts']);
 $router->get('/api/v1/social/users/{publicId}/profile', [SocialController::class, 'profile']);
 $router->get('/api/v1/social/users/{publicId}/replies', [SocialController::class, 'replies']);
@@ -153,6 +155,7 @@ $router->post('/api/v1/social/posts/{id}', [SocialController::class, 'store']);
 $router->post('/api/v1/social/posts/{id}/delete', [SocialController::class, 'destroy']);
 $router->post('/api/v1/social/posts/{id}/like', [SocialController::class, 'like']);
 $router->post('/api/v1/social/posts/{id}/privacy', [SocialController::class, 'privacy']);
+$router->post('/api/v1/social/posts/{id}/edit', [SocialController::class, 'edit']);
 $router->get('/api/v1/social/settings', [SocialController::class, 'settings']);
 $router->post('/api/v1/social/settings', [SocialController::class, 'saveSettings']);
 $router->post('/api/v1/social/posts/{id}/unlike', [SocialController::class, 'unlike']);
@@ -169,9 +172,12 @@ $router->get('/api/v1/social/posts/{id}/comments', [SocialController::class, 'co
 $router->post('/api/v1/social/posts/{id}/comments', [SocialController::class, 'addComment']);
 $router->post('/api/v1/social/posts/{id}/report', [SocialController::class, 'report']);
 $router->get('/api/v1/social/posts/{id}/photo', [SocialController::class, 'photo']);
+$router->get('/api/v1/social/posts/{id}/media/{position}', [SocialController::class, 'media']);
 $router->get('/api/v1/social/posts/{id}/video', [SocialController::class, 'video']);
 $router->get('/api/v1/social/posts/{id}/thumbnail', [SocialController::class, 'thumbnail']);
 $router->post('/api/v1/social/comments/{id}/delete', [SocialController::class, 'deleteComment']);
+$router->post('/api/v1/social/comments/{id}/like', [SocialController::class, 'likeComment']);
+$router->post('/api/v1/social/comments/{id}/unlike', [SocialController::class, 'unlikeComment']);
 
 $router->get('/api/v1/careers', [ApiCareerController::class, 'index']);
 $router->post('/api/v1/careers', [ApiCareerController::class, 'store']);

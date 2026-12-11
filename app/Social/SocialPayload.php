@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Social;
 
+use App\Social\Types\SocialPostTypes;
 use InvalidArgumentException;
 
 /** Kontrola toho, co aplikace posílá do Dartiqo Social. */
 final class SocialPayload
 {
-    public const KINDS = ['text', 'moment', 'photo', 'match', 'poll'];
     /** Pro koho je příspěvek: všichni, jen kamarádi, jen autor. */
     public const AUDIENCES = ['everyone', 'friends', 'me'];
     /** Kdo smí komentovat. Autor může vždy. */
@@ -24,6 +24,10 @@ final class SocialPayload
     public const REPORT_REASONS = ['spam', 'abuse', 'inappropriate', 'other'];
     public const MAX_BODY = 2000;
     public const MAX_COMMENT = 1000;
+    /** Nejvíc fotek, videí a Momentů v jednom příspěvku. */
+    public const MAX_MEDIA = 10;
+    /** Nejdelší video v příspěvku (ms). */
+    public const MAX_VIDEO_MS = 60000;
 
     public static function isUuid(string $value): bool
     {
@@ -36,59 +40,89 @@ final class SocialPayload
      * @param array<string, mixed> $input
      * audience a comments jsou null, když je aplikace neposlala (pak platí výchozí nastavení hráče).
      *
-     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>, audience: ?string, comments: ?string}
+     * Data, která vrátí validate() druhu (moment_id, match, poll, media …), projdou celá.
+     *
+     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>, media: list<array<string, mixed>>, audience: ?string, comments: ?string, location: ?array{name: string, lat: ?float, lng: ?float}}
      */
     public static function post(array $input): array
     {
         $kind = (string) ($input['kind'] ?? '');
-        if (!in_array($kind, self::KINDS, true)) {
-            throw new InvalidArgumentException('Neznámý druh příspěvku.');
-        }
+        $type = SocialPostTypes::get($kind);
         $body = self::text($input['body'] ?? '', self::MAX_BODY, 'Text příspěvku');
-        if ($kind === 'text' && $body === '') {
-            throw new InvalidArgumentException('Napiš text příspěvku.');
-        }
-        if ($kind === 'poll' && $body === '') {
-            throw new InvalidArgumentException('Napiš otázku ankety.');
-        }
-
-        $momentId = null;
-        if ($kind === 'moment') {
-            $momentId = strtolower((string) ($input['momentId'] ?? ''));
-            if (!self::isUuid($momentId)) {
-                throw new InvalidArgumentException('Chybí Moment ke sdílení.');
-            }
-        }
-
-        $match = null;
-        if ($kind === 'match') {
-            $raw = $input['match'] ?? null;
-            if (is_string($raw)) {
-                $raw = json_decode($raw, true);
-            }
-            if (!is_array($raw)) {
-                throw new InvalidArgumentException('Chybí údaje zápasu.');
-            }
-            $match = self::match($raw);
-        }
-
-        $poll = null;
-        if ($kind === 'poll') {
-            $raw = $input['poll'] ?? null;
-            if (is_string($raw)) {
-                $raw = json_decode($raw, true);
-            }
-            if (!is_array($raw)) {
-                throw new InvalidArgumentException('Chybí odpovědi ankety.');
-            }
-            $poll = self::poll($raw);
-        }
+        // Druh ověří svá data; společná pole zůstávají tady.
+        $typed = $type->validate($input, $body) + ['moment_id' => null, 'match' => null, 'poll' => null, 'media' => []];
 
         return [
-            'kind' => $kind, 'body' => $body, 'moment_id' => $momentId, 'match' => $match, 'poll' => $poll,
+            'kind' => $kind, 'body' => $body,
             'audience' => isset($input['audience']) ? self::audience($input['audience']) : null,
             'comments' => isset($input['comments']) ? self::commentPolicy($input['comments']) : null,
-        ];
+            'location' => self::location($input['location'] ?? null),
+        ] + $typed;
+    }
+
+    /** Nový text upravovaného příspěvku (stejná pravidla jako při vytvoření). */
+    public static function body(mixed $value): string
+    {
+        return self::text($value, self::MAX_BODY, 'Text příspěvku');
+    }
+
+    /**
+     * Popis médií standardního příspěvku (mediaMeta) ve stejném pořadí, v jakém je hráč seřadil.
+     * Soubory fotek a videí jdou zvlášť (media[]) ve stejném pořadí; Moment soubor nemá.
+     *
+     * Video může mít poster: true; náhled pak přijde v posters[] v pořadí takových videí.
+     *
+     * @return list<array{type: string, moment_id: ?string, duration_ms: ?int, width: ?int, height: ?int, poster: bool}>
+     */
+    public static function media(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $raw = $raw === '' ? [] : json_decode($raw, true);
+        }
+        if ($raw === null) {
+            return [];
+        }
+        if (!is_array($raw) || !array_is_list($raw)) {
+            throw new InvalidArgumentException('Neplatný seznam fotek a videí.');
+        }
+        if (count($raw) > self::MAX_MEDIA) {
+            throw new InvalidArgumentException('Příspěvek může mít nejvýš 10 fotek a videí.');
+        }
+        $items = [];
+        foreach ($raw as $item) {
+            $type = is_array($item) ? ($item['type'] ?? null) : null;
+            if (!in_array($type, ['photo', 'video', 'moment'], true)) {
+                throw new InvalidArgumentException('Neznámý druh média.');
+            }
+            $momentId = null;
+            $duration = null;
+            if ($type === 'moment') {
+                $momentId = strtolower((string) ($item['momentId'] ?? ''));
+                if (!self::isUuid($momentId)) {
+                    throw new InvalidArgumentException('Chybí Moment ke sdílení.');
+                }
+            }
+            if ($type === 'video') {
+                if (!is_numeric($item['durationMs'] ?? null) || (int) $item['durationMs'] <= 0) {
+                    throw new InvalidArgumentException('U videa chybí délka.');
+                }
+                $duration = (int) $item['durationMs'];
+                if ($duration > self::MAX_VIDEO_MS) {
+                    throw new InvalidArgumentException('Video může mít nejvýš 60 sekund.');
+                }
+            }
+            $items[] = [
+                'type' => $type,
+                'moment_id' => $momentId,
+                'duration_ms' => $duration,
+                // Rozměry videa zná jen aplikace; u fotky je přepíše uložený JPEG.
+                'width' => $type === 'video' ? self::optionalInt($item['width'] ?? null, 1, 10000) : null,
+                'height' => $type === 'video' ? self::optionalInt($item['height'] ?? null, 1, 10000) : null,
+                'poster' => $type === 'video' && filter_var($item['poster'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            ];
+        }
+
+        return $items;
     }
 
     public const MAX_BIO = 160;
@@ -101,6 +135,43 @@ final class SocialPayload
         }
 
         return $text;
+    }
+
+    public const MAX_LOCATION = 120;
+
+    /**
+     * Lokalita příspěvku: název a volitelně souřadnice (obě, nebo žádná). JSON objekt nebo řetězec.
+     *
+     * @return array{name: string, lat: ?float, lng: ?float}|null
+     */
+    public static function location(mixed $raw): ?array
+    {
+        if (is_string($raw)) {
+            $raw = trim($raw) === '' ? null : json_decode($raw, true);
+        }
+        if ($raw === null) {
+            return null;
+        }
+        if (!is_array($raw) || array_is_list($raw)) {
+            throw new InvalidArgumentException('Neplatná lokalita.');
+        }
+        $name = is_string($raw['name'] ?? null) ? trim(preg_replace('/\s+/u', ' ', $raw['name']) ?? '') : '';
+        if ($name === '' || !mb_check_encoding($name, 'UTF-8')) {
+            throw new InvalidArgumentException('Lokalita musí mít název.');
+        }
+        if (mb_strlen($name) > self::MAX_LOCATION) {
+            throw new InvalidArgumentException('Název lokality může mít nejvýše ' . self::MAX_LOCATION . ' znaků.');
+        }
+        $lat = $raw['lat'] ?? null;
+        $lng = $raw['lng'] ?? null;
+        if ($lat === null && $lng === null) {
+            return ['name' => $name, 'lat' => null, 'lng' => null];
+        }
+        if (!is_numeric($lat) || !is_numeric($lng) || (float) $lat < -90 || (float) $lat > 90 || (float) $lng < -180 || (float) $lng > 180) {
+            throw new InvalidArgumentException('Souřadnice lokality jsou mimo rozsah.');
+        }
+
+        return ['name' => $name, 'lat' => round((float) $lat, 6), 'lng' => round((float) $lng, 6)];
     }
 
     public static function audience(mixed $value): string

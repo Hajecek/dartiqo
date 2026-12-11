@@ -131,6 +131,20 @@ final class SocialPeople
      */
     public function momentMedia(array $pairs): array
     {
+        return array_map(static fn (array $row): array => [
+            'video' => $row['video_path'] !== null,
+            'thumbnail' => $row['thumbnail_path'] !== null,
+        ], $this->moments($pairs));
+    }
+
+    /**
+     * Celé řádky Momentů (média standardního příspěvku). Smazaný Moment chybí.
+     *
+     * @param list<array{0: int, 1: string}> $pairs [user_id, client_id]
+     * @return array<string, array<string, mixed>> klíč "user:client"
+     */
+    public function moments(array $pairs): array
+    {
         if ($pairs === []) {
             return [];
         }
@@ -142,13 +156,74 @@ final class SocialPeople
             $params[] = $clientId;
         }
         $out = [];
-        foreach ($this->main->fetchAll('SELECT user_id, client_id, video_path, thumbnail_path FROM moments WHERE ' . implode(' OR ', $where), $params) as $row) {
-            $out[$row['user_id'] . ':' . $row['client_id']] = [
-                'video' => $row['video_path'] !== null,
-                'thumbnail' => $row['thumbnail_path'] !== null,
-            ];
+        foreach ($this->main->fetchAll('SELECT * FROM moments WHERE ' . implode(' OR ', $where), $params) as $row) {
+            $out[$row['user_id'] . ':' . $row['client_id']] = $row;
         }
 
         return $out;
+    }
+
+    /**
+     * Aktivní hráči podle handlů (username, bez ohledu na velikost písmen).
+     *
+     * @param list<string> $handles
+     * @return array<string, int> handle malými písmeny => id
+     */
+    public function byHandles(array $handles): array
+    {
+        $handles = array_values(array_unique(array_map('strtolower', $handles)));
+        if ($handles === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->main->fetchAll(
+            'SELECT id, username FROM users WHERE status = \'active\' AND username IN (' . implode(',', array_fill(0, count($handles), '?')) . ')',
+            $handles
+        ) as $row) {
+            $out[strtolower((string) $row['username'])] = (int) $row['id'];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Která z id jsou aktivní hráči.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public function activeAmong(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        return array_map('intval', array_column($this->main->fetchAll(
+            'SELECT id FROM users WHERE status = \'active\' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')',
+            array_values($ids)
+        ), 'id'));
+    }
+
+    /**
+     * Aktivní hráči, jejichž username (handle pro zmínky) začíná hledaným textem.
+     *
+     * @param list<int> $following koho sleduje divák
+     * @param list<int> $followers kdo sleduje diváka
+     * @return list<array<string, mixed>> řádky users
+     */
+    public function search(int $viewerId, string $q, array $following, array $followers, int $limit = 20): array
+    {
+        $like = addcslashes($q, '\\%_') . '%';
+        $in = static fn (array $ids): string => $ids === [] ? '(NULL)' : '(' . implode(',', array_fill(0, count($ids), '?')) . ')';
+
+        // Pořadí: sleduju, sleduje mě, ostatní; uvnitř skupiny podle username.
+        return $this->main->fetchAll(
+            'SELECT id, public_id, username, first_name, last_name, avatar_path, profile_revision
+             FROM users
+             WHERE status = \'active\' AND id <> ? AND username LIKE ?
+             ORDER BY CASE WHEN id IN ' . $in($following) . ' THEN 0 WHEN id IN ' . $in($followers) . ' THEN 1 ELSE 2 END, username
+             LIMIT ' . max(1, min(50, $limit)),
+            [$viewerId, $like, ...$following, ...$followers]
+        );
     }
 }
