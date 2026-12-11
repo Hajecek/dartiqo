@@ -24,9 +24,7 @@ final class QuizType extends VotingType
         if ($body === '') {
             throw new InvalidArgumentException('Napiš otázku kvízu.');
         }
-        if (mb_strlen($body) > SocialPayload::QUIZ_QUESTION_LENGTH) {
-            throw new InvalidArgumentException('Otázka kvízu může mít nejvýše ' . SocialPayload::QUIZ_QUESTION_LENGTH . ' znaků.');
-        }
+        $this->validateBody($body);
         $raw = $input['quiz'] ?? null;
         if (is_string($raw)) {
             $raw = json_decode($raw, true);
@@ -46,6 +44,13 @@ final class QuizType extends VotingType
             'correct' => $quiz['correct'],
             'explanation' => $quiz['explanation'],
         ]];
+    }
+
+    public function validateBody(string $body): void
+    {
+        if (mb_strlen($body) > SocialPayload::QUIZ_QUESTION_LENGTH) {
+            throw new InvalidArgumentException('Otázka kvízu může mít nejvýše ' . SocialPayload::QUIZ_QUESTION_LENGTH . ' znaků.');
+        }
     }
 
     public function beforeVote(array $data, int $viewerId, int $authorId, array $chosen): void

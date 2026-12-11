@@ -34,4 +34,8 @@ abstract class AbstractType implements SocialPostType
     {
         return $this->kind();
     }
+
+    public function validateBody(string $body): void
+    {
+    }
 }

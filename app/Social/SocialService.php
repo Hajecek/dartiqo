@@ -855,7 +855,8 @@ final class SocialService
         $id = (int) $post['id'];
         $voting = in_array($post['kind'], VotingType::KINDS, true);
         $polls = $voting ? $this->repo->polls([$id], $viewerId) : [];
-        $allowed = SocialPostTypes::get((string) $post['kind'])->editable($post, new PresentContext($viewerId, [], $polls));
+        $type = SocialPostTypes::get((string) $post['kind']);
+        $allowed = $type->editable($post, new PresentContext($viewerId, [], $polls));
         $fields = [];
         $links = null;
         $edited = false;
@@ -870,6 +871,7 @@ final class SocialService
             if ($body === '' && (in_array($post['kind'], ['text', ...VotingType::KINDS], true) || ($post['kind'] === 'post' && ($this->repo->media([$id])[$id] ?? []) === []))) {
                 throw new InvalidArgumentException('Napiš text příspěvku.');
             }
+            $type->validateBody($body);
             if ($body !== (string) $post['body']) {
                 $fields['body'] = $body;
                 $links = [

@@ -841,9 +841,11 @@ check('quiz shape', $shape(['options' => ['a'], 'correct' => 0]) === 'Kvíz pot�
     && $shape(['options' => ['a', 'b'], 'correct' => 0, 'explanation' => str_repeat('x', 281)]) === 'Vysvětlení je moc dlouhé.'
     && $shape(['options' => ['a', 'b'], 'correct' => 0, 'hours' => 5]) === 'Taková délka hlasování není.'
     && $shape(['options' => ['a', 'b'], 'correct' => 0], ' ') === 'Napiš otázku kvízu.'
-    && $shape(['options' => ['a', 'b'], 'correct' => 0], str_repeat('q', 301)) !== null);
+    && $shape(['options' => ['a', 'b'], 'correct' => 0], str_repeat('q', 301)) === 'Otázka kvízu může mít nejvýše 300 znaků.');
 $qOpen = $qz->create($anna, $qOpenId = uuid(), $quiz(['options' => ['a', 'b'], 'correct' => 0, 'hours' => null, 'explanation' => str_repeat('x', 280)]), null);
 $qTimed = $qz->create($anna, $qTimedId = uuid(), $quiz(['options' => ['a', 'b'], 'correct' => 1, 'hours' => 24]), null);
+check('quiz body edit limit', $message(fn () => $qz->edit($anna, $qOpenId, ['body' => str_repeat('q', 301)])) === 'Otázka kvízu může mít nejvýše 300 znaků.'
+    && $qz->edit($anna, $qOpenId, ['body' => str_repeat('q', 300)])['body'] === str_repeat('q', 300));
 check('quiz hours', $qOpen['poll']['closesAt'] === null && $qTimed['poll']['closesAt'] !== null);
 $social->query('UPDATE social_polls SET closes_at = ? WHERE post_id = ?', [gmdate('Y-m-d H:i:s', time() - 5), (int) $qTimed['cursor']]);
 $closedQ = $qz->show($dana, $qTimedId)['poll'];
