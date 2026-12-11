@@ -10,9 +10,11 @@ use RuntimeException;
 
 /**
  * Fotky a videa standardního příspěvku. Fotky jdou přes SocialPhotoStorage (čistý zmenšený JPEG),
- * videa se jen přesunou do storage/social/video. Jméno souboru nese pozici média v příspěvku.
+ * videa se jen přesunou do storage/social/video. Jméno souboru nese uuid příspěvku, pozici média
+ * a náhodnou část, takže dva souběžné pokusy se stejným uuid si soubory nepřepíšou ani nesmažou.
+ * Třída není final jen kvůli testu souběhu (tests/social/run.php).
  */
-final class SocialMediaStorage
+class SocialMediaStorage
 {
     public const VIDEO_DIR = SocialPhotoStorage::DIR . '/video';
     public const VIDEO_MIMES = ['video/mp4', 'video/quicktime'];
@@ -24,7 +26,13 @@ final class SocialMediaStorage
     /** @return array{path: string, width: int, height: int} */
     public function photo(int $userId, string $uuid, int $position, string $tmpFile): array
     {
-        return $this->photos->store($userId, $uuid . '-' . $position, $tmpFile);
+        return $this->photos->store($userId, $this->name($uuid, $position), $tmpFile);
+    }
+
+    /** Náhled videa (poster) jako zmenšený JPEG; vrátí relativní cestu. */
+    public function poster(int $userId, string $uuid, int $position, string $tmpFile): string
+    {
+        return $this->photos->store($userId, $this->name($uuid, $position) . '-poster', $tmpFile)['path'];
     }
 
     /** Uloží video (MP4/MOV) a vrátí relativní cestu. */
@@ -37,7 +45,7 @@ final class SocialMediaStorage
         if (!in_array($this->mime($tmpFile), self::VIDEO_MIMES, true)) {
             throw new InvalidArgumentException('Soubor není video MP4 ani MOV.');
         }
-        $relative = self::VIDEO_DIR . '/' . $userId . '/' . $uuid . '-' . $position . '.mp4';
+        $relative = self::VIDEO_DIR . '/' . $userId . '/' . $this->name($uuid, $position) . '.mp4';
         $target = $this->absolute($relative);
         $dir = dirname($target);
         if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
@@ -67,6 +75,11 @@ final class SocialMediaStorage
     public function delete(?string $relative): void
     {
         $this->photos->delete($relative);
+    }
+
+    private function name(string $uuid, int $position): string
+    {
+        return $uuid . '-' . $position . '-' . bin2hex(random_bytes(4));
     }
 
     private function mime(string $file): string

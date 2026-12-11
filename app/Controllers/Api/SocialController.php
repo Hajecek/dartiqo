@@ -112,7 +112,7 @@ final class SocialController extends ApiController
     /**
      * POST /social/posts/{id}: JSON, nebo multipart s polem photo u fotky.
      * Standardní příspěvek (kind post) posílá soubory v media[] a jejich popis v mediaMeta (JSON);
-     * soubory jdou v pořadí mediaMeta, Moment soubor nemá.
+     * soubory jdou v pořadí mediaMeta, Moment soubor nemá. Náhledy videí s poster: true jdou v posters[].
      */
     public function store(Request $request, array $params = []): void
     {
@@ -123,18 +123,19 @@ final class SocialController extends ApiController
         if (is_array($photo) && in_array($photo['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
             $this->json(['ok' => false, 'message' => 'Fotka je moc velká.'], 422);
         }
-        $media = $this->uploadedMedia();
-        $this->run(fn () => ['ok' => true, 'post' => $this->service()->create((int) $user['id'], $uuid, $request->all(), $tmp, $media)]);
+        $media = $this->uploadedFiles('media');
+        $posters = $this->uploadedFiles('posters');
+        $this->run(fn () => ['ok' => true, 'post' => $this->service()->create((int) $user['id'], $uuid, $request->all(), $tmp, $media, $posters)]);
     }
 
     /**
-     * Soubory z media[] (PHP je dává jako pole name/tmp_name/error/size).
+     * Soubory z pole field[] (PHP je dává jako pole name/tmp_name/error/size).
      *
      * @return list<string>
      */
-    private function uploadedMedia(): array
+    private function uploadedFiles(string $field): array
     {
-        $media = $_FILES['media'] ?? null;
+        $media = $_FILES[$field] ?? null;
         if (!is_array($media) || !is_array($media['tmp_name'] ?? null)) {
             return [];
         }

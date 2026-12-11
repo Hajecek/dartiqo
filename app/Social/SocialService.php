@@ -151,17 +151,14 @@ final class SocialService
      * @param array<string, mixed> $input
      * @param ?string $photoTmp nahraná fotka (u druhu photo povinná)
      * @param list<string> $mediaTmp fotky a videa standardního příspěvku v pořadí mediaMeta (bez Momentů)
+     * @param list<string> $posterTmp náhledy videí s poster: true, ve stejném pořadí
      * @return array<string, mixed>
      */
-    public function create(int $authorId, string $uuid, array $input, ?string $photoTmp, array $mediaTmp = []): array
+    public function create(int $authorId, string $uuid, array $input, ?string $photoTmp, array $mediaTmp = [], array $posterTmp = []): array
     {
         $existing = $this->repo->post($uuid);
         if ($existing !== null) {
-            if ((int) $existing['author_id'] !== $authorId) {
-                throw new InvalidArgumentException('Tohle id příspěvku už je obsazené.');
-            }
-
-            return $this->single($authorId, $existing);
+            return $this->existing($authorId, $existing);
         }
         $data = SocialPayload::post($input);
         if ($this->repo->postsByAuthorSince($authorId, gmdate('Y-m-d H:i:s', time() - 3600)) >= self::POSTS_PER_HOUR) {
@@ -178,9 +175,10 @@ final class SocialService
         $row['audience'] = $data['audience'] ?? $defaults['audience'];
         $row['comment_policy'] = $data['comments'] ?? $defaults['comments'];
         $type = SocialPostTypes::get($data['kind']);
-        $ctx = new CreateContext($this->repo, $this->people, $this->photos, $this->media, $authorId, $uuid, $photoTmp, $mediaTmp);
+        $ctx = new CreateContext($this->repo, $this->people, $this->photos, $this->media, $authorId, $uuid, $photoTmp, $mediaTmp, $posterTmp);
 
-        // Soubory se ukládají před transakcí; při jakékoli chybě se všechny smažou.
+        // Soubory se ukládají před transakcí; při jakékoli chybě se smažou soubory tohoto pokusu.
+        // Jména souborů nesou náhodnou část, takže souběžný pokus se stejným uuid cizí soubory nesmaže.
         try {
             $type->fill($row, $data, $ctx);
             $this->repo->createPost($row, static fn (int $postId) => $type->afterInsert($postId, $data, $ctx));
@@ -189,10 +187,30 @@ final class SocialService
             foreach ($ctx->stored as $path) {
                 $this->media->delete($path);
             }
+            // Souběžný pokus se stejným uuid byl rychlejší: vrátí se jeho příspěvek.
+            $existing = $e instanceof \PDOException && (string) $e->getCode() === '23000' ? $this->repo->post($uuid) : null;
+            if ($existing !== null) {
+                return $this->existing($authorId, $existing);
+            }
             throw $e;
         }
 
         return $this->single($authorId, (array) $this->repo->post($uuid));
+    }
+
+    /**
+     * Příspěvek s tímto uuid už je uložený (opakovaný pokus): vrátí ho, pokud je autorův.
+     *
+     * @param array<string, mixed> $existing
+     * @return array<string, mixed>
+     */
+    private function existing(int $authorId, array $existing): array
+    {
+        if ((int) $existing['author_id'] !== $authorId) {
+            throw new InvalidArgumentException('Tohle id příspěvku už je obsazené.');
+        }
+
+        return $this->single($authorId, $existing);
     }
 
     /** @return array<string, mixed> */
@@ -386,7 +404,8 @@ final class SocialService
     }
 
     /**
-     * Fotka nebo video standardního příspěvku na dané pozici (s $thumb náhled). Moment soubor nemá.
+     * Fotka nebo video standardního příspěvku na dané pozici (s $thumb náhled).
+     * Moment vydá video nebo náhled autorova Momentu (jako starý druh moment v media()).
      *
      * @return array{0: string, 1: string}|null [absolutní cesta, MIME]
      */
@@ -396,6 +415,12 @@ final class SocialService
         foreach ($this->repo->media([(int) $post['id']])[(int) $post['id']] ?? [] as $item) {
             if ((int) $item['position'] !== $position) {
                 continue;
+            }
+            if ($item['type'] === 'moment') {
+                $moment = $this->people->moment((int) $post['author_id'], (string) $item['moment_client_id']);
+                $path = $moment[$thumb ? 'thumbnail_path' : 'video_path'] ?? null;
+
+                return $path === null ? null : [(new \App\Services\MomentStorage())->absolute((string) $path), $thumb ? 'image/jpeg' : 'video/mp4'];
             }
             $path = $thumb ? $item['thumb_path'] : $item['path'];
             if ($path === null) {
@@ -866,9 +891,9 @@ final class SocialService
                 'width' => $m['width'] === null ? null : (int) $m['width'],
                 'height' => $m['height'] === null ? null : (int) $m['height'],
                 'durationMs' => $m['duration_ms'] === null ? null : (int) $m['duration_ms'],
-                // Moment aplikace přehraje přes jeho vlastní adresy.
-                'url' => $m['path'] === null ? null : $url,
-                'thumbUrl' => $m['thumb_path'] === null ? null : $url . '?thumb=1',
+                // Moment se vydává ze souborů autorova Momentu přes tutéž adresu.
+                'url' => $m['path'] !== null || ($moment['video_path'] ?? null) !== null ? $url : null,
+                'thumbUrl' => $m['thumb_path'] !== null || ($moment['thumbnail_path'] ?? null) !== null ? $url . '?thumb=1' : null,
                 'moment' => $moment === null ? null : MomentRepository::present($moment),
             ];
         }, $items);

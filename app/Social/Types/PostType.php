@@ -36,6 +36,11 @@ final class PostType extends AbstractType
         if ($needed !== count($files)) {
             throw new InvalidArgumentException('Počet nahraných souborů nesedí s fotkami a videi příspěvku.');
         }
+        $posters = array_values($ctx->posterTmp);
+        if (count(array_filter($data['media'], static fn (array $m): bool => $m['poster'])) !== count($posters)) {
+            throw new InvalidArgumentException('Počet náhledů nesedí s videi příspěvku.');
+        }
+        $nextPoster = 0;
         $next = 0;
         foreach ($data['media'] as $position => $item) {
             $media = [
@@ -63,6 +68,10 @@ final class PostType extends AbstractType
             } else {
                 $media['path'] = $ctx->media->video($ctx->authorId, $ctx->uuid, $position, $files[$next++]);
                 $ctx->stored[] = $media['path'];
+                if ($item['poster']) {
+                    $media['thumb_path'] = $ctx->media->poster($ctx->authorId, $ctx->uuid, $position, $posters[$nextPoster++]);
+                    $ctx->stored[] = $media['thumb_path'];
+                }
             }
             $ctx->mediaRows[] = $media;
         }

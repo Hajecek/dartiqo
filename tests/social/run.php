@@ -518,35 +518,79 @@ $main->insert('moments', [
     'visit_in_leg' => 3, 'credited' => 180, 'remaining' => 141, 'darts' => '["T20","T20","T20"]', 'score' => 'Legy 0 : 0',
     'duration_ms' => 5000, 'occurred_at' => '2026-12-10 17:05:00',
 ]);
+$poster = $jpeg(2000, 1000);
+check('poster count mismatch rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'video', 'durationMs' => 5000, 'poster' => true]])], null, [$video], []))
+    && count($files($hana)) === 2);
 $mixedId = uuid();
 $mixed = $svc->create($hana, $mixedId, ['kind' => 'post', 'body' => 'Mix', 'mediaMeta' => json_encode([
-    ['type' => 'video', 'durationMs' => 12500, 'width' => 1080, 'height' => 1920],
+    ['type' => 'video', 'durationMs' => 12500, 'width' => 1080, 'height' => 1920, 'poster' => true],
     ['type' => 'moment', 'momentId' => strtoupper($hanaMoment)],
     ['type' => 'photo'],
-])], null, [$video, $a]);
+])], null, [$video, $a], [$poster]);
 check('video item', $mixed['media'][0]['type'] === 'video' && $mixed['media'][0]['durationMs'] === 12500 && $mixed['media'][0]['width'] === 1080
     && $mixed['media'][0]['url'] === '/api/v1/social/posts/' . $mixedId . '/media/0');
 check('moment item', $mixed['media'][1]['type'] === 'moment' && $mixed['media'][1]['url'] === null && ($mixed['media'][1]['moment']['credited'] ?? 0) === 180);
 check('photo after moment', $mixed['media'][2]['type'] === 'photo' && $mixed['media'][2]['position'] === 2);
 $videoFile = $svc->mediaFile($ben, $mixedId, 0, false);
-check('video file served', $videoFile !== null && $videoFile[1] === 'video/mp4' && str_contains($videoFile[0], '/storage/social/video/' . $hana . '/' . $mixedId . '-0.mp4'));
-check('moment item has no file', $svc->mediaFile($ben, $mixedId, 1, false) === null);
-check('no thumb yet', $svc->mediaFile($ben, $mixedId, 0, true) === null);
+check('video file served', $videoFile !== null && $videoFile[1] === 'video/mp4' && is_file($videoFile[0])
+    && str_contains($videoFile[0], '/storage/social/video/' . $hana . '/' . $mixedId . '-0-'));
+check('video poster url', $mixed['media'][0]['thumbUrl'] === '/api/v1/social/posts/' . $mixedId . '/media/0?thumb=1' && $mixed['media'][2]['thumbUrl'] === null);
+$posterFile = $svc->mediaFile($ben, $mixedId, 0, true);
+check('video poster served', $posterFile !== null && $posterFile[1] === 'image/jpeg' && is_file($posterFile[0]) && getimagesize($posterFile[0])[0] === 1600);
+check('moment without video has no file', $svc->mediaFile($ben, $mixedId, 1, false) === null);
+// Moment v příspěvku vidí i jiný hráč, který příspěvek vidí (Moment routy jsou jen pro majitele).
+$main->query('UPDATE moments SET video_path = ?, thumbnail_path = ? WHERE client_id = ?', ["storage/moments/{$hana}/m.mp4", "storage/moments/{$hana}/m.jpg", $hanaMoment]);
+$momentItem = $svc->show($ben, $mixedId)['media'][1];
+check('moment item urls', $momentItem['url'] === '/api/v1/social/posts/' . $mixedId . '/media/1' && $momentItem['thumbUrl'] === $momentItem['url'] . '?thumb=1');
+$momentVideo = $svc->mediaFile($ben, $mixedId, 1, false);
+$momentThumb = $svc->mediaFile($ben, $mixedId, 1, true);
+check('moment item served to viewer', $momentVideo !== null && $momentVideo[1] === 'video/mp4' && str_ends_with($momentVideo[0], "storage/moments/{$hana}/m.mp4")
+    && $momentThumb !== null && $momentThumb[1] === 'image/jpeg' && str_ends_with($momentThumb[0], "storage/moments/{$hana}/m.jpg"));
 $svc->privacy($hana, $mixedId, ['audience' => 'me']);
 check('hidden media not served', throws(fn () => $svc->mediaFile($ben, $mixedId, 0, false), SocialNotFound::class));
+check('hidden moment item not served', throws(fn () => $svc->mediaFile($ben, $mixedId, 1, false), SocialNotFound::class)
+    && throws(fn () => $svc->mediaFile($ben, $mixedId, 1, true), SocialNotFound::class));
 check('feed presents media', count($svc->authorFeed($hana, 'me', null)['posts'][0]['media']) === 3);
 
 $failId = uuid();
 check('bad moment rejected', throws(fn () => $svc->create($hana, $failId, ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'moment', 'momentId' => uuid()]])], null, [$a])));
-check('failed insert deletes files', !is_file($root . '/storage/social/' . $hana . '/' . $failId . '-0.jpg') && $postCount() === $posts + 1);
+check('failed insert deletes files', (glob($root . '/storage/social/' . $hana . '/' . $failId . '-*') ?: []) === [] && $postCount() === $posts + 1);
+
+// Souběh: druhý pokus se stejným uuid narazí při vložení na unikátní klíč, protože první mezitím doběhl.
+$raceId = uuid();
+$racing = new class ($photos, new SocialService(new SocialRepository($social), new SocialPeople($main), $photos), $raceId, $hana, $a) extends \App\Social\SocialMediaStorage {
+    /** @var array<string, mixed>|null */
+    public ?array $winner = null;
+
+    public function __construct(SocialPhotoStorage $photos, private readonly SocialService $other, private readonly string $uuid, private readonly int $author, private readonly string $file)
+    {
+        parent::__construct($photos);
+    }
+
+    public function photo(int $userId, string $uuid, int $position, string $tmpFile): array
+    {
+        if ($this->winner === null) {
+            $this->winner = $this->other->create($this->author, $this->uuid, ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$this->file]);
+        }
+
+        return parent::photo($userId, $uuid, $position, $tmpFile);
+    }
+};
+$loser = (new SocialService(new SocialRepository($social), new SocialPeople($main), $photos, $racing))
+    ->create($hana, $raceId, ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a]);
+$winnerFile = $svc->mediaFile($hana, $raceId, 0, false);
+check('race returns existing post', $racing->winner !== null && $loser['id'] === $racing->winner['id'] && $loser['cursor'] === $racing->winner['cursor']);
+check('race keeps winner files', $winnerFile !== null && is_file($winnerFile[0])
+    && count(glob($root . '/storage/social/' . $hana . '/' . $raceId . '-*') ?: []) === 1 && $postCount() === $posts + 2);
+check('race needs same author', throws(fn () => (new SocialService(new SocialRepository($social), new SocialPeople($main), $photos))->create($ben, $raceId, ['kind' => 'post', 'body' => 'x'], null)));
 
 $stored = $files($hana);
-check('media files on disk', count($stored) === 4);
-foreach ([$textPostId, $twoId, $mixedId] as $id) {
+check('media files on disk', count($stored) === 6);
+foreach ([$textPostId, $twoId, $mixedId, $raceId] as $id) {
     $svc->delete($hana, $id);
 }
 check('delete removes media files', $files($hana) === []);
-foreach ([$a, $b, $video] as $file) {
+foreach ([$a, $b, $video, $poster] as $file) {
     @unlink($file);
 }
 @rmdir($root . '/storage/social/' . $hana);

@@ -19,6 +19,7 @@ final class CreateContext
 
     /**
      * @param list<string> $mediaTmp nahrané soubory fotek a videí (media[]) v pořadí mediaMeta bez Momentů
+     * @param list<string> $posterTmp náhledy videí (posters[]) v pořadí videí s poster: true
      */
     public function __construct(
         public readonly SocialRepository $repo,
@@ -29,6 +30,7 @@ final class CreateContext
         public readonly string $uuid,
         public readonly ?string $photoTmp,
         public readonly array $mediaTmp = [],
+        public readonly array $posterTmp = [],
     ) {
     }
 }

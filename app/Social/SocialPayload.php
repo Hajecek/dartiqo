@@ -63,7 +63,9 @@ final class SocialPayload
      * Popis médií standardního příspěvku (mediaMeta) ve stejném pořadí, v jakém je hráč seřadil.
      * Soubory fotek a videí jdou zvlášť (media[]) ve stejném pořadí; Moment soubor nemá.
      *
-     * @return list<array{type: string, moment_id: ?string, duration_ms: ?int, width: ?int, height: ?int}>
+     * Video může mít poster: true; náhled pak přijde v posters[] v pořadí takových videí.
+     *
+     * @return list<array{type: string, moment_id: ?string, duration_ms: ?int, width: ?int, height: ?int, poster: bool}>
      */
     public static function media(mixed $raw): array
     {
@@ -109,6 +111,7 @@ final class SocialPayload
                 // Rozměry videa zná jen aplikace; u fotky je přepíše uložený JPEG.
                 'width' => $type === 'video' ? self::optionalInt($item['width'] ?? null, 1, 10000) : null,
                 'height' => $type === 'video' ? self::optionalInt($item['height'] ?? null, 1, 10000) : null,
+                'poster' => $type === 'video' && filter_var($item['poster'] ?? false, FILTER_VALIDATE_BOOLEAN),
             ];
         }
 
