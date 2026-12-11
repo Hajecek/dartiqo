@@ -587,6 +587,8 @@ final class SocialService
             $chosen[(int) $id] = (int) $id;
         }
         $chosen = array_values($chosen);
+        // Pravidla druhu (autor kvízu nehlasuje …) mají přednost před obecnými hláškami ankety.
+        $type->beforeVote($data, $viewerId, (int) $post['author_id'], $chosen);
         $multiple = (bool) $data['poll']['multiple'];
         if (!$multiple && count($chosen) > 1) {
             throw new InvalidArgumentException('V téhle anketě jde vybrat jen jedna odpověď.');
@@ -601,7 +603,6 @@ final class SocialService
         if ($chosen === [] && $mine === []) {
             throw new InvalidArgumentException('Vyber odpověď.');
         }
-        $type->beforeVote($data, $viewerId, (int) $post['author_id'], $chosen);
         if ($mine !== $sorted) {
             $this->repo->vote($postId, $viewerId, $chosen);
         }
@@ -625,6 +626,10 @@ final class SocialService
         }
         if ((bool) $data['poll']['anonymous']) {
             throw new InvalidArgumentException('Anketa je anonymní.');
+        }
+        $type = SocialPostTypes::get((string) $post['kind']);
+        if ($type instanceof VotingType && !$type->canSeeVoters($data, $viewerId, (int) $post['author_id'])) {
+            throw new InvalidArgumentException('Výsledky uvidíš po své odpovědi.');
         }
         $votes = $this->repo->pollVoters($postId);
         $hidden = array_flip($this->people->hiddenAuthors($viewerId));

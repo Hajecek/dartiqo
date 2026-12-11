@@ -48,6 +48,16 @@ abstract class VotingType extends AbstractType
     }
 
     /**
+     * Smí divák vidět, kdo pro co hlasoval? Výchozí ano (anonymitu hlídá SocialService).
+     *
+     * @param array{poll: array<string, mixed>, options: list<array<string, mixed>>, mine: list<int>} $data
+     */
+    public function canSeeVoters(array $data, int $viewerId, int $authorId): bool
+    {
+        return true;
+    }
+
+    /**
      * Hlasování v podobě SocialPoll ve Swiftu.
      *
      * @param array{poll: array<string, mixed>, options: list<array<string, mixed>>, mine: list<int>} $data

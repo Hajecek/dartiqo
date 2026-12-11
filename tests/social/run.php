@@ -784,6 +784,79 @@ check('poll option media and correct answer stored', $stored['poll']['mode'] ===
     && (int) $stored['poll']['correct_option_id'] === (int) $stored['options'][1]['id'] && $stored['poll']['explanation'] === 'Proto.');
 $svc->delete($anna, $host['id']);
 
+// Kvíz: správná odpověď a vysvětlení jen pro autora, hlasujícího a po konci.
+$qz = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$qz->setClientKinds(['post', 'quiz']);
+$message = static function (callable $fn): ?string {
+    try {
+        $fn();
+    } catch (InvalidArgumentException $e) {
+        return $e->getMessage();
+    }
+
+    return null;
+};
+$quiz = static fn (array $q, string $body = 'Kolik je max checkout?'): array => ['kind' => 'quiz', 'body' => $body, 'quiz' => $q];
+$explain = 'Protože T20 T20 Bull dává přesně 170.';
+$qPost = $qz->create($anna, $qId = uuid(), $quiz(['options' => ['160', '170', '180'], 'correct' => 1, 'explanation' => $explain]), null);
+$qOpts = array_column($qPost['poll']['options'], 'id');
+check('quiz stored', $qPost['kind'] === 'quiz' && $qPost['poll']['mode'] === 'quiz' && count($qOpts) === 3
+    && $qPost['poll']['correctOptionId'] === $qOpts[1] && $qPost['poll']['explanation'] === $explain && $qPost['poll']['resultsHidden'] === false
+    && $qPost['poll']['multiple'] === false && $qPost['poll']['anonymous'] === false && $qPost['poll']['changeable'] === false
+    && $qPost['poll']['closesAt'] === null && $qPost['poll']['closed'] === false);
+$qJsonPost = $qz->create($anna, $qJson = uuid(), ['kind' => 'quiz', 'body' => 'JSON?', 'quiz' => json_encode(['options' => ['a', 'b'], 'correct' => 0])], null);
+check('quiz accepts JSON string', $qJsonPost['poll']['correctOptionId'] === $qJsonPost['poll']['options'][0]['id']);
+$qz->delete($anna, $qJson);
+// Někdo jiný už hlasoval, ať je co skrývat.
+$qz->vote($ben, $qId, [$qOpts[1]]);
+$hiddenOk = static fn (?array $p): bool => $p !== null && $p['correctOptionId'] === null && $p['explanation'] === null && $p['resultsHidden'] === true
+    && array_column($p['options'], 'votes') === [0, 0, 0] && $p['voters'] === 1 && $p['myVotes'] === [];
+$feedRaw = $qz->feed($dana, 'all', null);
+$inFeed = array_values(array_filter($feedRaw['posts'], static fn (array $p): bool => $p['id'] === $qId))[0]['poll'] ?? null;
+$profile = array_values(array_filter($qz->authorFeed($dana, str_pad('anna', 24, '0'), null)['posts'], static fn (array $p): bool => $p['id'] === $qId))[0]['poll'] ?? null;
+$edited = $qz->edit($anna, $qId, ['location' => ['name' => 'Hospoda']]);
+check('quiz hides answer from feed, detail and edit', $hiddenOk($inFeed) && $hiddenOk($qz->show($dana, $qId)['poll']) && $hiddenOk($profile)
+    && !str_contains(json_encode($feedRaw, JSON_UNESCAPED_UNICODE), $explain) && !str_contains(json_encode($feedRaw), 'correct_option_id')
+    && $edited['poll']['correctOptionId'] === $qOpts[1] && $edited['poll']['resultsHidden'] === false
+    && !array_key_exists('correct_option_id', $edited['poll']) && array_column($edited['poll']['options'], 'votes') === [0, 1, 0]);
+$voted = $qz->vote($dana, $qId, [$qOpts[0]]);
+$after = array_values(array_filter($qz->feed($dana, 'all', null)['posts'], static fn (array $p): bool => $p['id'] === $qId))[0]['poll'] ?? null;
+check('quiz vote reveals', $voted['poll']['correctOptionId'] === $qOpts[1] && $voted['poll']['explanation'] === $explain
+    && $voted['poll']['resultsHidden'] === false && array_column($voted['poll']['options'], 'votes') === [1, 1, 0]
+    && $after !== null && $after['correctOptionId'] === $qOpts[1] && $after['explanation'] === $explain && $after['myVotes'] === [$qOpts[0]]);
+check('quiz author cannot vote', $message(fn () => $qz->vote($anna, $qId, [$qOpts[1]])) === 'Ve vlastním kvízu nehlasuješ.');
+check('quiz one answer', $message(fn () => $qz->vote($cyril, $qId, [$qOpts[0], $qOpts[1]])) === 'Vyber jednu odpověď.');
+check('quiz vote locked', throws(fn () => $qz->vote($dana, $qId, [$qOpts[1]])) && throws(fn () => $qz->vote($dana, $qId, []))
+    && $qz->show($dana, $qId)['poll']['myVotes'] === [$qOpts[0]]);
+$qVoters = $qz->pollVoters($dana, $qId);
+check('quiz voters hidden before answer', $message(fn () => $qz->pollVoters($cyril, $qId)) === 'Výsledky uvidíš po své odpovědi.'
+    && count($qz->pollVoters($anna, $qId)) === 3 && count($qVoters[0]['voters']) === 1);
+$shape = static fn (array $q, string $body = 'Otázka?'): ?string => $message(fn () => $qz->create($anna, uuid(), $quiz($q, $body), null));
+check('quiz shape', $shape(['options' => ['a'], 'correct' => 0]) === 'Kvíz potřebuje 2 až 4 odpovědi.'
+    && $shape(['options' => ['a', 'b', 'c', 'd', 'e'], 'correct' => 0]) === 'Kvíz potřebuje 2 až 4 odpovědi.'
+    && $shape(['options' => ['D20', 'd20'], 'correct' => 0]) === 'Dvě odpovědi jsou stejné.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 2]) === 'Označ správnou odpověď.'
+    && $shape(['options' => ['a', 'b'], 'correct' => -1]) === 'Označ správnou odpověď.'
+    && $shape(['options' => ['a', 'b']]) === 'Označ správnou odpověď.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 0, 'explanation' => str_repeat('x', 281)]) === 'Vysvětlení je moc dlouhé.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 0, 'hours' => 5]) === 'Taková délka hlasování není.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 0], ' ') === 'Napiš otázku kvízu.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 0], str_repeat('q', 301)) !== null);
+$qOpen = $qz->create($anna, $qOpenId = uuid(), $quiz(['options' => ['a', 'b'], 'correct' => 0, 'hours' => null, 'explanation' => str_repeat('x', 280)]), null);
+$qTimed = $qz->create($anna, $qTimedId = uuid(), $quiz(['options' => ['a', 'b'], 'correct' => 1, 'hours' => 24]), null);
+check('quiz hours', $qOpen['poll']['closesAt'] === null && $qTimed['poll']['closesAt'] !== null);
+$social->query('UPDATE social_polls SET closes_at = ? WHERE post_id = ?', [gmdate('Y-m-d H:i:s', time() - 5), (int) $qTimed['cursor']]);
+$closedQ = $qz->show($dana, $qTimedId)['poll'];
+check('quiz closed reveals', $closedQ['closed'] === true && $closedQ['correctOptionId'] === $qTimed['poll']['options'][1]['id'] && $closedQ['resultsHidden'] === false
+    && count($qz->pollVoters($dana, $qTimedId)) === 2);
+$oldQ = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldQuiz = $oldQ->show($dana, $qId);
+check('old client sees quiz as placeholder', $oldQuiz['kind'] === 'text' && $oldQuiz['body'] === "Tenhle příspěvek potřebuje novější Dartiqo.\n\nKolik je max checkout?"
+    && ($oldQuiz['poll'] ?? null) === null && !str_contains(json_encode($oldQuiz, JSON_UNESCAPED_UNICODE), $explain));
+foreach ([$qId, $qOpenId, $qTimedId] as $id) {
+    $qz->delete($anna, $id);
+}
+
 // Kompatibilita: starší aplikace dostane nové druhy ve tvaru, který zná.
 $old = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
 $oldText = $old->show($hana, $textPostId);
