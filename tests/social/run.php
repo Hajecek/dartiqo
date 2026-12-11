@@ -28,7 +28,10 @@ use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
 use App\Social\SocialPayload;
 use App\Social\SocialPhotoStorage;
+use App\Social\SocialMediaStorage;
+use App\Social\Stories\StoryLayers;
 use App\Social\Stories\StoryRepository;
+use App\Social\Types\CreateContext;
 use App\Social\SocialQuotaExceeded;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
@@ -1808,6 +1811,34 @@ check('repo reaction stored', ($storyRepo->viewsOf($ben, [$sid])[$sid]['reaction
 check('repo claim cleanup once', $storyRepo->claimCleanup($nowS, 600) === true && $storyRepo->claimCleanup($nowS, 600) === false);
 $storyRepo->delete($sid);
 check('repo delete cascades views', (int) $social->pdo()->query("SELECT COUNT(*) FROM social_story_views WHERE story_id = {$sid}")->fetchColumn() === 0);
+
+// Vrstvy Story
+$ctxFor = fn (int $who) => new CreateContext(new SocialRepository($social), new SocialPeople($main), $photos, new SocialMediaStorage($photos), $who, uuid(), null, [], [], null);
+$layer = fn (string $type, array $data = [], array $style = [], array $extra = []) => ['id' => uuid(), 'type' => $type, 'v' => 1, 'x' => 0.5, 'y' => 0.5, 'scale' => 1, 'rotation' => 0, 'z' => 1, 'data' => $data, 'style' => $style] + $extra;
+$text = $layer('text', ['text' => 'Ahoj'], ['font' => 'bold', 'color' => '#FFD60A', 'background' => 'solid', 'align' => 'center', 'size' => 64, 'width' => 900]);
+$ok = StoryLayers::validate(json_encode([$text]), $anna, new SocialPeople($main), $ctxFor($anna));
+check('layers text kept', $ok[0]['data']['text'] === 'Ahoj' && $ok[0]['style']['font'] === 'bold' && $ok[0]['x'] === 0.5);
+check('layers unknown type', throws(fn () => StoryLayers::validate([$layer('gif')], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers bad version', throws(fn () => StoryLayers::validate([['v' => 2] + $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers x out of range', throws(fn () => StoryLayers::validate([['x' => 1.2] + $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers x string', throws(fn () => StoryLayers::validate([['x' => 'a'] + $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers layers not list', throws(fn () => StoryLayers::validate('{"a":1}', $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers data missing', throws(fn () => StoryLayers::validate([['data' => 'x'] + $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers empty text', throws(fn () => StoryLayers::validate([$layer('text', ['text' => '  '], $text['style'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers bad font', throws(fn () => StoryLayers::validate([$layer('text', ['text' => 'x'], ['font' => 'comic'] + $text['style'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers max 30', throws(fn () => StoryLayers::validate(array_map(fn () => $layer('emoji', ['emoji' => '🎯']), range(1, 31)), $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers max 10 dartiqo', throws(fn () => StoryLayers::validate(array_map(fn () => $layer('playWithMe', [], ['variant' => 'dark']), range(1, 11)), $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers emoji one grapheme', throws(fn () => StoryLayers::validate([$layer('emoji', ['emoji' => '🎯🎯'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers hashtag lowercased', StoryLayers::validate([$layer('hashtag', ['tag' => 'Darts180'], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna))[0]['data']['tag'] === 'darts180');
+check('layers mention unknown', throws(fn () => StoryLayers::validate([$layer('mention', ['publicId' => str_repeat('z', 24)], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+$m = StoryLayers::validate([$layer('mention', ['publicId' => str_pad('ben', 24, '0')], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna));
+check('layers mention stores user id', $m[0]['data']['userId'] === $ben);
+check('layers mention self', throws(fn () => StoryLayers::validate([$layer('mention', ['publicId' => str_pad('anna', 24, '0')], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+$pres = StoryLayers::present($m, [$ben => ['username' => 'ben']]);
+check('layers present mention', $pres[0]['data'] === ['username' => 'ben'] && StoryLayers::present($m, []) === []);
+check('layers record bounds', throws(fn () => StoryLayers::validate([$layer('record', ['key' => 'match-average', 'title' => 'Průměr', 'value' => '181'], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers record ok', StoryLayers::validate([$layer('record', ['key' => 'match-average', 'title' => 'Průměr', 'value' => '87.5'], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))[0]['data']['source'] === 'record');
+check('layers duplicate id', throws(fn () => StoryLayers::validate([$text, $text], $anna, new SocialPeople($main), $ctxFor($anna))));
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));
