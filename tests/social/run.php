@@ -1361,7 +1361,7 @@ $lastOwner = $ownerVisits($lostLog)[4];
 $forged = $lostLog;
 $forged['visits'][$lastOwner] = ['score' => 179, 'after' => $lostLog['visits'][$lastOwner]['before'] - 179, 'enteredAsTotal' => true] + $forged['visits'][$lastOwner];
 check('audit rejects score 179', $audit->trusted($forged, 0) === false);
-$forged['visits'][$lastOwner] = ['score' => 180, 'after' => $lostLog['visits'][$lastOwner]['before'] - 180] + $forged['visits'][$lastOwner];
+$forged['visits'][$lastOwner] = ['score' => 180, 'after' => $lostLog['visits'][$lastOwner]['before'] - 180, 'darts' => ['T20', 'T20', 'T20']] + $forged['visits'][$lastOwner];
 check('audit accepts entered total 180', $audit->trusted($forged, 0) === true);
 $forged = $lostLog;
 $second = $ownerVisits($lostLog)[1];
@@ -1398,6 +1398,37 @@ check('audit valid with bust', $audit->trusted($reader->finished($auditUser, $bu
 $cricket = $reader->finished($auditUser, $upload($auditUser, ['status' => 'finished', 'config' => ['mode' => 'cricket'], 'players' => [['id' => uuid(), 'kind' => 'owner'], ['id' => uuid(), 'kind' => 'guest']],
     'visits' => [['player' => 0, 'leg' => 1, 'darts' => [['s' => 20, 'm' => 3]], 'score' => 0]], 'winner' => 0, 'finishedAt' => gmdate('c', time() - 60)]))['log'];
 check('audit non-x01 trusted', $audit->trusted($cricket, 0) === true);
+$forged = $wonLog;
+foreach ($ownerVisits($wonLog) as $n => $i) {
+    $forged['visits'][$i] = ['darts' => [['T20', 'T20', 'S20', 'D12'][$n] ?? 'T20'], 'enteredAsTotal' => true] + $forged['visits'][$i];
+}
+check('audit rejects one dart total visits', $audit->trusted($forged, 0) === false);
+$reviewer = $wonLog;
+$reviewer['visits'] = [
+    ['n' => 1, 'set' => 1, 'leg' => 1, 'player' => 0, 'darts' => ['T20'], 'score' => 180, 'before' => 501, 'after' => 321, 'enteredAsTotal' => true],
+    ['n' => 2, 'set' => 1, 'leg' => 1, 'player' => 0, 'darts' => ['T20'], 'score' => 180, 'before' => 321, 'after' => 141, 'enteredAsTotal' => true],
+    ['n' => 3, 'set' => 1, 'leg' => 1, 'player' => 0, 'darts' => ['D12'], 'score' => 141, 'before' => 141, 'after' => 0, 'checkout' => true, 'enteredAsTotal' => true],
+];
+check('audit rejects review forge (one dart totals)', $audit->trusted($reviewer, 0) === false);
+$short = $lostLog;
+$first = $ownerVisits($lostLog)[0];
+$short['visits'][$first]['darts'] = ['T20'];
+check('audit rejects one dart non-checkout visit', $audit->trusted($short, 0) === false);
+// Zadání součtem jako v aplikaci: cesta doplněná MISS, zavření s méně šipkami, bust MISS šipkami.
+$totalId = $upload($auditUser, ['status' => 'finished', 'config' => ['mode' => 'x01', 'startingScore' => 501, 'outRule' => 'double', 'entry' => 'total'],
+    'players' => [['id' => uuid(), 'kind' => 'owner'], ['id' => uuid(), 'kind' => 'guest']],
+    'visits' => [
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 20, 'm' => 3], ['s' => 20, 'm' => 3]], 'score' => 120, 'remaining' => 381, 'total' => true],
+        ['player' => 1, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 501, 'total' => true],
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 20, 'm' => 3], ['s' => 20, 'm' => 3], ['s' => 20, 'm' => 3]], 'score' => 180, 'remaining' => 201, 'total' => true],
+        ['player' => 1, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 501, 'total' => true],
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 201, 'bust' => true, 'total' => true],
+        ['player' => 1, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 501, 'total' => true],
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 20, 'm' => 3], ['s' => 20, 'm' => 3]], 'score' => 120, 'remaining' => 81, 'total' => true],
+        ['player' => 1, 'leg' => 1, 'darts' => [['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1], ['s' => 0, 'm' => 1]], 'score' => 0, 'remaining' => 501, 'total' => true],
+        ['player' => 0, 'leg' => 1, 'darts' => [['s' => 15, 'm' => 3], ['s' => 12, 'm' => 1], ['s' => 12, 'm' => 2]], 'score' => 81, 'remaining' => 0, 'checkout' => true, 'total' => true],
+    ], 'winner' => 0, 'finishedAt' => gmdate('c', time() - 60)]);
+check('audit legit total entry trusted', $audit->trusted($reader->finished($auditUser, $totalId)['log'], 0) === true);
 
 // challenge records average
 $pa = $fresh();

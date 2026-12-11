@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Social;
 
 /**
- * Kontrola lokálního zápasu před započítáním do výzvy. Statistiky počítá server z návštěv,
- * takže stačí ověřit, že návštěvy hráče dávají smysl: skóre, šipky, řetěz zbývajících bodů a zavření.
+ * Kontrola lokálního zápasu před započítáním do výzvy. Statistiky počítá server z návštěv
+ * (průměr = body / počet šipek, šipky na leg z počtu šipek), takže stačí ověřit návštěvy hráče:
+ * skóre, šipky (počet i součet), řetěz zbývajících bodů mezi návštěvami a zavření.
  * Režimy mimo X01 nemají co kontrolovat (výhru tam hlídá ChallengeRecorder přes result).
  */
 final class MatchAudit
@@ -79,6 +80,8 @@ final class MatchAudit
         }
         $bust = ($visit['bust'] ?? false) === true;
         $checkout = ($visit['checkout'] ?? false) === true;
+        // U nahraného logu MatchStats dopočítá before ze zbytku a skóre, takže tohle jen hlídá tvar
+        // (bust bez bodů, nezakázaný zbytek). Skutečnou ochranou je řetěz výše a součet šipek níže.
         if ($bust) {
             if ($score !== 0 || $after !== $before || $checkout) {
                 return false;
@@ -98,13 +101,17 @@ final class MatchAudit
             }
             $points[] = $dart;
         }
-        if (count($points) > 3) {
+        // Aplikace uloží kratší návštěvu jen při bustu nebo zavření; jinak má vždy 3 šipky
+        // (i zadání součtem doplní MISS). Kratší návštěva by uměle zvedla průměr.
+        $count = count($points);
+        if ($count < 1 || $count > 3 || (!$bust && !$checkout && $count !== 3)) {
             return false;
         }
-        if (!$bust && $points !== [] && ($visit['enteredAsTotal'] ?? false) !== true && self::credited($points, $doubleIn && $before === $start) !== $score) {
+        // Součet šipek platí i pro zadání součtem: aplikace ukládá skutečnou cestu doplněnou MISS.
+        if (!$bust && self::credited($points, $doubleIn && $before === $start) !== $score) {
             return false;
         }
-        if ($checkout && $points !== []) {
+        if ($checkout) {
             $closing = $points[count($points) - 1];
             $allowed = match ($outRule) {
                 'double' => $closing[1] === 2,
