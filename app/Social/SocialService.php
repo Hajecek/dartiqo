@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Social;
 
+use App\Repositories\MomentRepository;
+use App\Repositories\UserRepository;
 use App\Social\Types\CreateContext;
 use App\Social\Types\PollType;
 use App\Social\Types\PresentContext;
@@ -23,11 +25,18 @@ final class SocialService
     /** Emoji, které jde dát místo lajku. ❤️ je klasický lajk. */
     public const EMOJIS = ['❤️', '🎯', '🔥', '💪', '🏆', '😮'];
 
+    private readonly SocialMediaStorage $media;
+
+    /** @var list<string>|null */
+    private ?array $clientKinds = null;
+
     public function __construct(
         private readonly SocialRepository $repo,
         private readonly SocialPeople $people,
         private readonly SocialPhotoStorage $photos,
+        ?SocialMediaStorage $media = null,
     ) {
+        $this->media = $media ?? new SocialMediaStorage($photos);
     }
 
     /**
@@ -39,6 +48,54 @@ final class SocialService
         $only = $scope === 'friends' ? $this->circle($viewerId) : null;
 
         return $this->page($viewerId, $this->repo->feed($viewerId, $only, $this->people->hiddenAuthors($viewerId), $before, self::PAGE, friends: $this->people->friendIds($viewerId)));
+    }
+
+    /**
+     * Příspěvky s hashtagem; stejný tvar a viditelnost jako feed.
+     *
+     * @return array{posts: list<array<string, mixed>>, nextCursor: ?int}
+     */
+    public function tagFeed(int $viewerId, string $tag, ?int $before): array
+    {
+        $tag = mb_strtolower(ltrim(trim($tag), '#'));
+        if ($tag === '' || mb_strlen($tag) > 40) {
+            return ['posts' => [], 'nextCursor' => null];
+        }
+
+        return $this->page($viewerId, $this->repo->feed($viewerId, null, $this->people->hiddenAuthors($viewerId), $before, self::PAGE, friends: $this->people->friendIds($viewerId), tag: $tag));
+    }
+
+    public const SEARCH_MAX = 20;
+
+    /**
+     * Hledání hráčů (zmínky): nejdřív koho sleduju, pak kdo sleduje mě, pak ostatní.
+     * Prázdný dotaz vrátí sledované.
+     *
+     * @return list<array<string, mixed>> hráči jako autoři ve feedu
+     */
+    public function searchUsers(int $viewerId, string $q): array
+    {
+        $q = ltrim(trim($q), '@');
+        $following = $this->repo->followingIds($viewerId);
+        if ($q === '') {
+            $active = array_flip($this->people->activeAmong($following));
+            $ids = array_slice(array_values(array_filter($following, static fn (int $id): bool => isset($active[$id]))), 0, self::SEARCH_MAX);
+            $users = $this->people->users($ids);
+
+            return array_values(array_filter(array_map(static fn (int $id): ?array => $users[$id] ?? null, $ids)));
+        }
+        if (mb_strlen($q) > 30) {
+            return [];
+        }
+        $rows = $this->people->search($viewerId, $q, $following, $this->repo->followList($viewerId, true), self::SEARCH_MAX);
+        $out = [];
+        foreach ($rows as $row) {
+            $user = UserRepository::toDirectory($row);
+            unset($user['id']);
+            $out[] = $user;
+        }
+
+        return $out;
     }
 
     /** Kolik načtených příspěvků jde obnovit jedním dotazem. */
@@ -145,17 +202,15 @@ final class SocialService
      *
      * @param array<string, mixed> $input
      * @param ?string $photoTmp nahraná fotka (u druhu photo povinná)
+     * @param list<string> $mediaTmp fotky a videa standardního příspěvku v pořadí mediaMeta (bez Momentů)
+     * @param list<string> $posterTmp náhledy videí s poster: true, ve stejném pořadí
      * @return array<string, mixed>
      */
-    public function create(int $authorId, string $uuid, array $input, ?string $photoTmp): array
+    public function create(int $authorId, string $uuid, array $input, ?string $photoTmp, array $mediaTmp = [], array $posterTmp = []): array
     {
         $existing = $this->repo->post($uuid);
         if ($existing !== null) {
-            if ((int) $existing['author_id'] !== $authorId) {
-                throw new InvalidArgumentException('Tohle id příspěvku už je obsazené.');
-            }
-
-            return $this->single($authorId, $existing);
+            return $this->existing($authorId, $existing);
         }
         $data = SocialPayload::post($input);
         if ($this->repo->postsByAuthorSince($authorId, gmdate('Y-m-d H:i:s', time() - 3600)) >= self::POSTS_PER_HOUR) {
@@ -171,18 +226,55 @@ final class SocialService
         $defaults = $this->repo->settings($authorId);
         $row['audience'] = $data['audience'] ?? $defaults['audience'];
         $row['comment_policy'] = $data['comments'] ?? $defaults['comments'];
+        $location = $data['location'];
+        $row += [
+            'location_name' => $location['name'] ?? null,
+            'location_lat' => $location['lat'] ?? null,
+            'location_lng' => $location['lng'] ?? null,
+        ];
+        // Zmínit jde jen existující aktivní hráče a ne sebe.
+        $mentioned = array_values(array_diff($this->people->byHandles(SocialText::mentions($data['body'])), [$authorId]));
+        $tags = SocialText::tags($data['body']);
         $type = SocialPostTypes::get($data['kind']);
-        $ctx = new CreateContext($this->repo, $this->people, $this->photos, $authorId, $uuid, $photoTmp);
-        $type->fill($row, $data, $ctx);
+        $ctx = new CreateContext($this->repo, $this->people, $this->photos, $this->media, $authorId, $uuid, $photoTmp, $mediaTmp, $posterTmp);
 
+        // Soubory se ukládají před transakcí; při jakékoli chybě se smažou soubory tohoto pokusu.
+        // Jména souborů nesou náhodnou část, takže souběžný pokus se stejným uuid cizí soubory nesmaže.
         try {
-            $this->repo->createPost($row, static fn (int $postId) => $type->afterInsert($postId, $data, $ctx));
+            $type->fill($row, $data, $ctx);
+            $this->repo->createPost($row, function (int $postId) use ($type, $data, $ctx, $mentioned, $tags): void {
+                $type->afterInsert($postId, $data, $ctx);
+                $this->repo->insertMentionsAndTags($postId, $mentioned, $tags);
+            });
         } catch (\Throwable $e) {
             $this->photos->delete($row['photo_path'] ?? null);
+            foreach ($ctx->stored as $path) {
+                $this->media->delete($path);
+            }
+            // Souběžný pokus se stejným uuid byl rychlejší: vrátí se jeho příspěvek.
+            $existing = $e instanceof \PDOException && (string) $e->getCode() === '23000' ? $this->repo->post($uuid) : null;
+            if ($existing !== null) {
+                return $this->existing($authorId, $existing);
+            }
             throw $e;
         }
 
         return $this->single($authorId, (array) $this->repo->post($uuid));
+    }
+
+    /**
+     * Příspěvek s tímto uuid už je uložený (opakovaný pokus): vrátí ho, pokud je autorův.
+     *
+     * @param array<string, mixed> $existing
+     * @return array<string, mixed>
+     */
+    private function existing(int $authorId, array $existing): array
+    {
+        if ((int) $existing['author_id'] !== $authorId) {
+            throw new InvalidArgumentException('Tohle id příspěvku už je obsazené.');
+        }
+
+        return $this->single($authorId, $existing);
     }
 
     /** @return array<string, mixed> */
@@ -201,8 +293,13 @@ final class SocialService
             throw new InvalidArgumentException('Smazat můžeš jen svůj příspěvek.');
         }
         $reactionPhotos = $this->repo->reactionPhotos((int) $post['id']);
+        $media = $this->repo->media([(int) $post['id']])[(int) $post['id']] ?? [];
         $this->repo->deletePost((int) $post['id']);
         $this->photos->delete($post['photo_path']);
+        foreach ($media as $item) {
+            $this->media->delete($item['path']);
+            $this->media->delete($item['thumb_path']);
+        }
         foreach ($reactionPhotos as $path) {
             $this->photos->delete($path);
         }
@@ -391,7 +488,17 @@ final class SocialService
     {
         $post = $this->visiblePost($viewerId, $uuid);
         if ($what === 'photo') {
-            return $post['photo_path'] === null ? null : [$this->photos->absolute((string) $post['photo_path']), 'image/jpeg'];
+            if ($post['photo_path'] !== null) {
+                return [$this->photos->absolute((string) $post['photo_path']), 'image/jpeg'];
+            }
+            // Starší aplikace čte první fotku nového příspěvku jako jeho jedinou fotku.
+            foreach ($this->repo->media([(int) $post['id']])[(int) $post['id']] ?? [] as $item) {
+                if ($item['type'] === 'photo' && $item['path'] !== null) {
+                    return [$this->media->absolute((string) $item['path']), 'image/jpeg'];
+                }
+            }
+
+            return null;
         }
         if ($post['moment_client_id'] === null) {
             return null;
@@ -403,6 +510,37 @@ final class SocialService
         }
 
         return [(new \App\Services\MomentStorage())->absolute((string) $moment[$column]), $what === 'video' ? 'video/mp4' : 'image/jpeg'];
+    }
+
+    /**
+     * Fotka nebo video standardního příspěvku na dané pozici (s $thumb náhled).
+     * Moment vydá video nebo náhled autorova Momentu (jako starý druh moment v media()).
+     *
+     * @return array{0: string, 1: string}|null [absolutní cesta, MIME]
+     */
+    public function mediaFile(int $viewerId, string $uuid, int $position, bool $thumb): ?array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        foreach ($this->repo->media([(int) $post['id']])[(int) $post['id']] ?? [] as $item) {
+            if ((int) $item['position'] !== $position) {
+                continue;
+            }
+            if ($item['type'] === 'moment') {
+                $moment = $this->people->moment((int) $post['author_id'], (string) $item['moment_client_id']);
+                $path = $moment[$thumb ? 'thumbnail_path' : 'video_path'] ?? null;
+
+                return $path === null ? null : [(new \App\Services\MomentStorage())->absolute((string) $path), $thumb ? 'image/jpeg' : 'video/mp4'];
+            }
+            $path = $thumb ? $item['thumb_path'] : $item['path'];
+            if ($path === null) {
+                return null;
+            }
+            $file = $this->media->absolute((string) $path);
+
+            return [$file, $item['type'] === 'video' && !$thumb ? $this->media->videoMime($file) : 'image/jpeg'];
+        }
+
+        return null;
     }
 
     /**
@@ -681,6 +819,71 @@ final class SocialService
     }
 
     /**
+     * Úprava vlastního příspěvku: text, lokalita, publikum, komentáře (jen co druh teď dovolí).
+     * Klíč location s null lokalitu smaže, chybějící klíč ji nechá.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function edit(int $viewerId, string $uuid, array $input): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        if ((int) $post['author_id'] !== $viewerId || $post['status'] !== 'visible') {
+            throw new SocialNotFound('Příspěvek neexistuje nebo ho nevidíš.');
+        }
+        $id = (int) $post['id'];
+        $polls = $post['kind'] === 'poll' ? $this->repo->polls([$id], $viewerId) : [];
+        $allowed = SocialPostTypes::get((string) $post['kind'])->editable($post, new PresentContext($viewerId, [], $polls));
+        $fields = [];
+        $links = null;
+        $edited = false;
+        $touched = static fn (string $key): bool => array_key_exists($key, $input);
+        foreach (['body' => 'body', 'location' => 'location', 'audience' => 'audience', 'comments' => 'comments'] as $key => $field) {
+            if ($touched($key) && !in_array($field, $allowed, true)) {
+                throw new InvalidArgumentException('Tohle už po zveřejnění upravit nejde.');
+            }
+        }
+        if ($touched('body')) {
+            $body = SocialPayload::body($input['body']);
+            if ($body === '' && (in_array($post['kind'], ['text', 'poll'], true) || ($post['kind'] === 'post' && ($this->repo->media([$id])[$id] ?? []) === []))) {
+                throw new InvalidArgumentException('Napiš text příspěvku.');
+            }
+            if ($body !== (string) $post['body']) {
+                $fields['body'] = $body;
+                $links = [
+                    'mentions' => array_values(array_diff($this->people->byHandles(SocialText::mentions($body)), [$viewerId])),
+                    'tags' => SocialText::tags($body),
+                ];
+                $edited = true;
+            }
+        }
+        if ($touched('location')) {
+            $location = SocialPayload::location($input['location']);
+            $new = [
+                'location_name' => $location['name'] ?? null,
+                'location_lat' => $location['lat'] ?? null,
+                'location_lng' => $location['lng'] ?? null,
+            ];
+            $same = $new['location_name'] === ($post['location_name'] ?? null)
+                && ($new['location_lat'] === null ? null : round((float) $new['location_lat'], 6)) === (($post['location_lat'] ?? null) === null ? null : round((float) $post['location_lat'], 6))
+                && ($new['location_lng'] === null ? null : round((float) $new['location_lng'], 6)) === (($post['location_lng'] ?? null) === null ? null : round((float) $post['location_lng'], 6));
+            if (!$same) {
+                $fields += $new;
+                $edited = true;
+            }
+        }
+        if ($touched('audience') && $input['audience'] !== null) {
+            $fields['audience'] = SocialPayload::audience($input['audience']);
+        }
+        if ($touched('comments') && $input['comments'] !== null) {
+            $fields['comment_policy'] = SocialPayload::commentPolicy($input['comments']);
+        }
+        $this->repo->updatePost($id, $fields, $links, $edited, $post['kind'] === 'poll' && isset($fields['body']));
+
+        return $this->single($viewerId, (array) $this->repo->post($uuid));
+    }
+
+    /**
      * Moje nastavení soukromí; privateProfile je z hlavního účtu (mění se přes /me).
      *
      * @return array{audience: string, comments: string, reposts: bool, privateProfile: bool}
@@ -762,22 +965,118 @@ final class SocialService
             }
         }
         $media = $this->people->momentMedia($pairs);
+        $postMedia = $this->repo->media($ids);
+        $momentPairs = [];
+        foreach ($rows as $r) {
+            foreach ($postMedia[(int) $r['id']] ?? [] as $item) {
+                if ($item['moment_client_id'] !== null) {
+                    $momentPairs[] = [(int) $r['author_id'], (string) $item['moment_client_id']];
+                }
+            }
+        }
+        $moments = $this->people->moments($momentPairs);
         $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'poll'));
         $polls = $this->repo->polls(array_values($pollIds), $viewerId);
+        $mentionIds = $this->repo->mentions($ids);
+        $mentioned = $this->people->users(array_merge([], ...array_values($mentionIds)));
         $blocked = $this->repo->repostsBlocked(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['author_id'], $rows))));
-        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $polls, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [])
-            + [
+        $posts = array_map(function (array $r) use ($viewerId, $authors, $media, $polls, $reactions, $emojis, $postMedia, $moments, $mentionIds, $mentioned, $blocked): array {
+            $items = $postMedia[(int) $r['id']] ?? [];
+            [$shown, $photo] = $this->forClient($r, $items);
+            $out = $this->presentPost($viewerId, $shown, $authors, $media, $polls, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? []);
+            if ($photo !== null) {
+                $out['photo'] = $photo;
+            }
+            if ($shown['kind'] === $r['kind'] && $this->clientKnows((string) $r['kind'])) {
+                $out += ['media' => self::presentMedia($r, $items, $moments)];
+            }
+
+            return $out + [
+                'mentions' => self::presentMentions($mentionIds[(int) $r['id']] ?? [], $mentioned),
+                'location' => ($r['location_name'] ?? null) === null ? null : [
+                    'name' => (string) $r['location_name'],
+                    'lat' => ($r['location_lat'] ?? null) === null ? null : (float) $r['location_lat'],
+                    'lng' => ($r['location_lng'] ?? null) === null ? null : (float) $r['location_lng'],
+                ],
+                'editedAt' => ($r['edited_at'] ?? null) === null ? null : self::iso((string) $r['edited_at']),
                 'audience' => (string) ($r['audience'] ?? 'everyone'),
                 'commentPolicy' => (string) ($r['comment_policy'] ?? 'everyone'),
                 'canComment' => $this->canComment($viewerId, $r),
                 'canRepost' => (int) $r['author_id'] !== $viewerId && $this->canRepost($r, $blocked),
-            ], $rows);
+            ];
+        }, $rows);
         $last = end($rows);
 
         return [
             'posts' => $posts,
             'nextCursor' => count($rows) >= self::PAGE && $last !== false ? (int) $last['id'] : null,
         ];
+    }
+
+    /** Druhy, které klient hlásí hlavičkou X-Social-Kinds. Null znamená jen staré druhy. */
+    public function setClientKinds(?array $kinds): void
+    {
+        $this->clientKinds = $kinds === null || $kinds === [] ? null : array_values(array_unique(array_merge(SocialPostTypes::LEGACY, array_map(
+            static fn (mixed $k): string => strtolower(trim((string) $k)),
+            $kinds
+        ))));
+    }
+
+    private function clientKnows(string $kind): bool
+    {
+        return in_array($kind, $this->clientKinds ?? SocialPostTypes::LEGACY, true);
+    }
+
+    /**
+     * Řádek příspěvku v podobě, kterou klient zná. Neznámý druh nebo druh, který klient nehlásí,
+     * se zúží na legacy (text, případně první fotka), jinak na zástupný text.
+     *
+     * @param array<string, mixed> $r
+     * @param list<array<string, mixed>> $items řádky social_post_media
+     * @return array{0: array<string, mixed>, 1: ?array{width: int, height: int}} řádek k vykreslení a pole photo
+     */
+    private function forClient(array $r, array $items): array
+    {
+        $kind = (string) $r['kind'];
+        try {
+            $type = SocialPostTypes::get($kind);
+        } catch (InvalidArgumentException) {
+            return [self::placeholder($r), null];
+        }
+        if ($this->clientKnows($kind)) {
+            return [$r, null];
+        }
+        $legacy = $type->legacy($r, $items);
+        if ($legacy !== 'text' || $kind !== 'post') {
+            return [$legacy !== null && in_array($legacy, SocialPostTypes::LEGACY, true) && $legacy !== 'text' ? ['kind' => $legacy] + $r : self::placeholder($r), null];
+        }
+        if ($items === []) {
+            return [['kind' => 'text'] + $r, null];
+        }
+        $first = null;
+        foreach ($items as $item) {
+            if ($item['type'] === 'photo') {
+                $first = $item;
+                break;
+            }
+        }
+        if ($first === null) {
+            return [self::placeholder($r), null];
+        }
+        $body = (string) $r['body'];
+        if (count($items) > 1) {
+            $body .= "\n\n+ další v novějším Dartiqo";
+        }
+
+        return [['kind' => 'photo', 'body' => $body] + $r, ['width' => (int) $first['width'], 'height' => (int) $first['height']]];
+    }
+
+    /** @param array<string, mixed> $r */
+    private static function placeholder(array $r): array
+    {
+        $text = (string) ($r['body'] ?? '');
+
+        return ['kind' => 'text', 'body' => 'Tenhle příspěvek potřebuje novější Dartiqo.' . ($text === '' ? '' : "\n\n" . $text)] + $r;
     }
 
     /**
@@ -815,12 +1114,66 @@ final class SocialService
             'reactions' => array_values(array_filter(array_map(static fn (array $x): ?array => isset($authors[$x['user_id']])
                 ? ['author' => $authors[$x['user_id']], 'photoKey' => basename($x['photo_path'], '.jpg')]
                 : null, $reactions))),
-        ] + SocialPostTypes::get((string) $r['kind'])->present($r, new PresentContext($viewerId, $media, $polls)) + [
+        ] + ($authorId === $viewerId ? ['editable' => SocialPostTypes::get((string) $r['kind'])->editable($r, new PresentContext($viewerId, $media, $polls))] : [])
+          + SocialPostTypes::get((string) $r['kind'])->present($r, new PresentContext($viewerId, $media, $polls)) + [
             'moment' => null,
             'match' => null,
             'photo' => null,
             'poll' => null,
         ];
+    }
+
+    /**
+     * @param list<int> $ids
+     * @param array<int, array<string, mixed>> $users
+     * @return list<array{handle: string, publicId: string}>
+     */
+    private static function presentMentions(array $ids, array $users): array
+    {
+        $out = [];
+        foreach ($ids as $id) {
+            if (isset($users[$id])) {
+                $out[] = ['handle' => strtolower((string) $users[$id]['username']), 'publicId' => $users[$id]['publicId']];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Pole media příspěvku. Starý příspěvek s fotkou má jednu položku s adresou dnešní /photo routy.
+     *
+     * @param array<string, mixed> $r
+     * @param list<array<string, mixed>> $items řádky social_post_media
+     * @param array<string, array<string, mixed>> $moments řádky Momentů (klíč autor:clientId)
+     * @return list<array<string, mixed>>
+     */
+    private static function presentMedia(array $r, array $items, array $moments): array
+    {
+        $base = '/api/v1/social/posts/' . $r['uuid'];
+        if ($items === [] && ($r['photo_path'] ?? null) !== null) {
+            return [[
+                'position' => 0, 'type' => 'photo', 'width' => (int) $r['photo_width'], 'height' => (int) $r['photo_height'],
+                'durationMs' => null, 'url' => $base . '/photo', 'thumbUrl' => null, 'moment' => null,
+            ]];
+        }
+
+        return array_map(static function (array $m) use ($r, $base, $moments): array {
+            $url = $base . '/media/' . $m['position'];
+            $moment = $m['moment_client_id'] === null ? null : ($moments[$r['author_id'] . ':' . $m['moment_client_id']] ?? null);
+
+            return [
+                'position' => (int) $m['position'],
+                'type' => (string) $m['type'],
+                'width' => $m['width'] === null ? null : (int) $m['width'],
+                'height' => $m['height'] === null ? null : (int) $m['height'],
+                'durationMs' => $m['duration_ms'] === null ? null : (int) $m['duration_ms'],
+                // Moment se vydává ze souborů autorova Momentu přes tutéž adresu.
+                'url' => $m['path'] !== null || ($moment['video_path'] ?? null) !== null ? $url : null,
+                'thumbUrl' => $m['thumb_path'] !== null || ($moment['thumbnail_path'] ?? null) !== null ? $url . '?thumb=1' : null,
+                'moment' => $moment === null ? null : MomentRepository::present($moment),
+            ];
+        }, $items);
     }
 
     /**

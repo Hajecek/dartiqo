@@ -36,6 +36,77 @@ final class SocialRepository
         });
     }
 
+    /**
+     * Uloží úpravu příspěvku; nový text přepočítá zmínky a hashtagy, vše v jedné transakci.
+     *
+     * @param array<string, mixed> $fields sloupce k přepsání
+     * @param ?array{mentions: list<int>, tags: list<string>} $links nové zmínky a tagy (jen při změně textu)
+     * @param bool $lockedByVotes u ankety: uvnitř transakce se pod zámkem řádku ankety znovu ověří, že ještě nikdo nehlasoval
+     */
+    public function updatePost(int $postId, array $fields, ?array $links, bool $markEdited, bool $lockedByVotes = false): void
+    {
+        $this->db->transaction(function () use ($postId, $fields, $links, $markEdited, $lockedByVotes): void {
+            if ($lockedByVotes) {
+                // Stejný zámek bere vote(), takže hlas a úprava textu se řadí za sebou.
+                $poll = $this->db->fetch('SELECT voter_count FROM social_polls WHERE post_id = ? FOR UPDATE', [$postId]);
+                if ($poll !== null && (int) $poll['voter_count'] > 0) {
+                    throw new \InvalidArgumentException('Tohle už po zveřejnění upravit nejde.');
+                }
+            }
+            $set = array_map(static fn (string $c): string => "{$c} = ?", array_keys($fields));
+            if ($markEdited) {
+                $set[] = 'edited_at = UTC_TIMESTAMP()';
+            }
+            if ($set !== []) {
+                $this->db->query('UPDATE social_posts SET ' . implode(', ', $set) . ' WHERE id = ?', [...array_values($fields), $postId]);
+            }
+            if ($links !== null) {
+                $this->db->query('DELETE FROM social_post_mentions WHERE post_id = ?', [$postId]);
+                $this->db->query('DELETE FROM social_post_tags WHERE post_id = ?', [$postId]);
+                $this->insertMentionsAndTags($postId, $links['mentions'], $links['tags']);
+            }
+        });
+    }
+
+    /**
+     * Zmínky a hashtagy příspěvku (volá se uvnitř transakce příspěvku).
+     *
+     * @param list<int> $userIds
+     * @param list<string> $tags
+     */
+    public function insertMentionsAndTags(int $postId, array $userIds, array $tags): void
+    {
+        // INSERT IGNORE: kolace je bez ohledu na diakritiku, takže #šipky a #sipky je jeden tag (platí první zápis).
+        foreach (array_unique($userIds) as $userId) {
+            $this->db->query('INSERT IGNORE INTO social_post_mentions (post_id, user_id) VALUES (?, ?)', [$postId, $userId]);
+        }
+        foreach (array_unique($tags) as $tag) {
+            $this->db->query('INSERT IGNORE INTO social_post_tags (post_id, tag) VALUES (?, ?)', [$postId, $tag]);
+        }
+    }
+
+    /**
+     * Zmíněni hráči (user_id) podle příspěvků.
+     *
+     * @param list<int> $postIds
+     * @return array<int, list<int>>
+     */
+    public function mentions(array $postIds): array
+    {
+        if ($postIds === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->db->fetchAll(
+            'SELECT post_id, user_id FROM social_post_mentions WHERE post_id IN (' . implode(',', array_fill(0, count($postIds), '?')) . ') ORDER BY post_id, user_id',
+            $postIds
+        ) as $row) {
+            $out[(int) $row['post_id']][] = (int) $row['user_id'];
+        }
+
+        return $out;
+    }
+
     /** @param array{options: list<string>, hours: int, multiple: bool, anonymous: bool, changeable: bool} $poll */
     public function insertPoll(int $postId, array $poll): void
     {
@@ -49,6 +120,34 @@ final class SocialRepository
         foreach ($poll['options'] as $position => $label) {
             $this->db->insert('social_poll_options', ['post_id' => $postId, 'position' => $position, 'label' => $label]);
         }
+    }
+
+    /** @param list<array<string, mixed>> $items řádky social_post_media bez post_id */
+    public function insertMedia(int $postId, array $items): void
+    {
+        foreach ($items as $item) {
+            $this->db->insert('social_post_media', ['post_id' => $postId] + $item);
+        }
+    }
+
+    /**
+     * Média příspěvků seřazená podle pozice.
+     *
+     * @param list<int> $postIds
+     * @return array<int, list<array<string, mixed>>>
+     */
+    public function media(array $postIds): array
+    {
+        if ($postIds === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($postIds), '?'));
+        $out = [];
+        foreach ($this->db->fetchAll("SELECT * FROM social_post_media WHERE post_id IN ({$in}) ORDER BY post_id, position", $postIds) as $row) {
+            $out[(int) $row['post_id']][] = $row;
+        }
+
+        return $out;
     }
 
     /**
@@ -295,11 +394,12 @@ final class SocialRepository
      *
      * @param list<int>|null $onlyAuthors jen tihle autoři (null = všichni)
      * @param list<int> $exceptAuthors tyhle autory vynechat
+     * @param ?string $tag jen příspěvky s tímto hashtagem (malými písmeny, bez #)
      * @param ?int $after jen novější než tenhle kurzor (živá aktualizace)
      * @param list<string>|null $uuids jen tyhle příspěvky (obnova načtených)
      * @return list<array<string, mixed>>
      */
-    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false, ?int $after = null, ?array $uuids = null, array $friends = [], ?int $repostedBy = null): array
+    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false, ?int $after = null, ?array $uuids = null, array $friends = [], ?int $repostedBy = null, ?string $tag = null): array
     {
         $where = ['(p.status = \'visible\' OR p.author_id = ?)'];
         // První tři ? patří do LEFT JOINů, další do WHERE.
@@ -331,6 +431,10 @@ final class SocialRepository
             // Záložka Reposty na profilu: co hráč sdílel.
             $where[] = 'p.id IN (SELECT post_id FROM social_reposts WHERE user_id = ?)';
             $params[] = $repostedBy;
+        }
+        if ($tag !== null) {
+            $where[] = 'p.id IN (SELECT post_id FROM social_post_tags WHERE tag = ?)';
+            $params[] = $tag;
         }
         if ($exceptAuthors !== []) {
             $where[] = 'p.author_id NOT IN (' . implode(',', array_fill(0, count($exceptAuthors), '?')) . ')';

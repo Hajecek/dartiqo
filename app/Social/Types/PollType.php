@@ -42,6 +42,14 @@ final class PollType extends AbstractType
         return ['poll' => $data === null ? null : self::presentData($data)];
     }
 
+    /** Do prvního hlasu jde upravit všechno, potom jen lokalita, publikum a komentáře. */
+    public function editable(array $row, PresentContext $ctx): array
+    {
+        $voters = (int) ($ctx->polls[(int) $row['id']]['poll']['voter_count'] ?? 0);
+
+        return $voters > 0 ? ['location', 'audience', 'comments'] : parent::editable($row, $ctx);
+    }
+
     /**
      * Anketa v podobě SocialPoll ve Swiftu.
      *

@@ -27,7 +27,7 @@ abstract class AbstractType implements SocialPostType
 
     public function editable(array $row, PresentContext $ctx): array
     {
-        return [];
+        return ['body', 'location', 'audience', 'comments'];
     }
 
     public function legacy(array $row, array $media): ?string

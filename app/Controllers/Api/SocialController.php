@@ -53,6 +53,20 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true] + $this->service()->authorFeed((int) $user['id'], (string) ($params['publicId'] ?? ''), $this->cursor($request), $tab));
     }
 
+    /** GET /social/users/search?q= : hledání hráčů pro zmínky (sledovaní první). */
+    public function searchUsers(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'users' => $this->service()->searchUsers((int) $user['id'], (string) $request->input('q'))]);
+    }
+
+    /** GET /social/tags/{tag}/posts?before= */
+    public function tagPosts(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->tagFeed((int) $user['id'], rawurldecode((string) ($params['tag'] ?? '')), $this->cursor($request)));
+    }
+
     /** GET /social/users/{publicId}/profile: hlavička profilu (počty, sledování, bio). */
     public function profile(Request $request, array $params = []): void
     {
@@ -109,7 +123,11 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true, 'post' => $this->service()->show((int) $user['id'], $this->uuid($params))]);
     }
 
-    /** POST /social/posts/{id}: JSON, nebo multipart s polem photo u fotky. */
+    /**
+     * POST /social/posts/{id}: JSON, nebo multipart s polem photo u fotky.
+     * Standardní příspěvek (kind post) posílá soubory v media[] a jejich popis v mediaMeta (JSON);
+     * soubory jdou v pořadí mediaMeta, Moment soubor nemá. Náhledy videí s poster: true jdou v posters[].
+     */
     public function store(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
@@ -119,7 +137,35 @@ final class SocialController extends ApiController
         if (is_array($photo) && in_array($photo['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
             $this->json(['ok' => false, 'message' => 'Fotka je moc velká.'], 422);
         }
-        $this->run(fn () => ['ok' => true, 'post' => $this->service()->create((int) $user['id'], $uuid, $request->all(), $tmp)]);
+        $media = $this->uploadedFiles('media');
+        $posters = $this->uploadedFiles('posters');
+        $this->run(fn () => ['ok' => true, 'post' => $this->service()->create((int) $user['id'], $uuid, $request->all(), $tmp, $media, $posters)]);
+    }
+
+    /**
+     * Soubory z pole field[] (PHP je dává jako pole name/tmp_name/error/size).
+     *
+     * @return list<string>
+     */
+    private function uploadedFiles(string $field): array
+    {
+        $media = $_FILES[$field] ?? null;
+        if (!is_array($media) || !is_array($media['tmp_name'] ?? null)) {
+            return [];
+        }
+        $files = [];
+        foreach ($media['tmp_name'] as $index => $tmpName) {
+            $error = (int) ($media['error'][$index] ?? UPLOAD_ERR_NO_FILE);
+            if (in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+                $this->json(['ok' => false, 'message' => 'Fotka nebo video je moc velké.'], 422);
+            }
+            if ($error !== UPLOAD_ERR_OK) {
+                $this->json(['ok' => false, 'message' => 'Fotku nebo video se nepodařilo nahrát.'], 422);
+            }
+            $files[] = (string) $tmpName;
+        }
+
+        return $files;
     }
 
     public function destroy(Request $request, array $params = []): void
@@ -137,6 +183,13 @@ final class SocialController extends ApiController
     {
         $user = $this->requireUser($request);
         $this->run(fn () => ['ok' => true, 'post' => $this->service()->privacy((int) $user['id'], $this->uuid($params), $request->all())]);
+    }
+
+    /** POST /social/posts/{id}/edit  {"body"?, "location"? (null smaže), "audience"?, "comments"?} */
+    public function edit(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'post' => $this->service()->edit((int) $user['id'], $this->uuid($params), $request->all())]);
     }
 
     /** GET /social/settings: výchozí publikum, komentáře a sdílení mých příspěvků. */
@@ -311,6 +364,25 @@ final class SocialController extends ApiController
         $this->serve($request, $params, 'thumbnail');
     }
 
+    /** GET /social/posts/{id}/media/{position}[?thumb=1]: fotka nebo video standardního příspěvku. */
+    public function media(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $position = (string) ($params['position'] ?? '');
+        if (!ctype_digit($position) || (int) $position >= SocialPayload::MAX_MEDIA) {
+            $this->json(['ok' => false, 'message' => 'Neplatná pozice.'], 422);
+        }
+        try {
+            $file = $this->service()->mediaFile((int) $user['id'], $this->uuid($params), (int) $position, $request->input('thumb') === '1');
+        } catch (SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        }
+        if ($file === null || !is_file($file[0])) {
+            $this->json(['ok' => false, 'message' => 'Soubor příspěvku tu není.'], 404);
+        }
+        FileResponse::send($request, $file[0], $file[1]);
+    }
+
     /** @param 'photo'|'video'|'thumbnail' $what */
     private function serve(Request $request, array $params, string $what): never
     {
@@ -340,7 +412,11 @@ final class SocialController extends ApiController
 
     private function service(): SocialService
     {
-        return new SocialService(new SocialRepository(social_db()), new SocialPeople(db()), new SocialPhotoStorage());
+        $service = new SocialService(new SocialRepository(social_db()), new SocialPeople(db()), new SocialPhotoStorage());
+        $kinds = array_filter(array_map('trim', explode(',', strtolower((new Request())->header('X-Social-Kinds')))), static fn (string $k): bool => $k !== '');
+        $service->setClientKinds($kinds === [] ? null : array_values($kinds));
+
+        return $service;
     }
 
     private function cursor(Request $request): ?int
