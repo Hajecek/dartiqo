@@ -10,6 +10,7 @@ use App\Social\SocialNotFound;
 use App\Social\SocialPayload;
 use App\Social\SocialPeople;
 use App\Social\SocialPhotoStorage;
+use App\Social\SocialQuotaExceeded;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
 use InvalidArgumentException;
@@ -132,6 +133,15 @@ final class SocialController extends ApiController
     {
         $user = $this->requireUser($request);
         $uuid = $this->uuid($params);
+        if (SocialPayload::bodyTooLarge(
+            (string) ($_SERVER['CONTENT_TYPE'] ?? ''),
+            (int) ($_SERVER['CONTENT_LENGTH'] ?? 0),
+            $_POST === [],
+            $_FILES === [],
+            (string) ini_get('post_max_size')
+        )) {
+            $this->json(['ok' => false, 'message' => SocialPayload::TOO_LARGE_MESSAGE], 413);
+        }
         $photo = $_FILES['photo'] ?? null;
         $tmp = is_array($photo) && ($photo['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK ? (string) $photo['tmp_name'] : null;
         if (is_array($photo) && in_array($photo['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
@@ -405,6 +415,8 @@ final class SocialController extends ApiController
             $this->json($action());
         } catch (SocialNotFound $e) {
             $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        } catch (SocialQuotaExceeded $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 429);
         } catch (InvalidArgumentException $e) {
             $this->json(['ok' => false, 'message' => $e->getMessage()], 422);
         }

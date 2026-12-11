@@ -52,6 +52,7 @@ final class PostType extends AbstractType
                 'width' => $item['width'],
                 'height' => $item['height'],
                 'duration_ms' => $item['duration_ms'],
+                'size_bytes' => null,
             ];
             if ($item['type'] === 'moment') {
                 $moment = $ctx->people->moment($ctx->authorId, (string) $item['moment_id']);
@@ -73,8 +74,16 @@ final class PostType extends AbstractType
                     $ctx->stored[] = $media['thumb_path'];
                 }
             }
+            if ($media['path'] !== null) {
+                $media['size_bytes'] = self::size($ctx, $media['path']) + self::size($ctx, $media['thumb_path']);
+            }
             $ctx->mediaRows[] = $media;
         }
+    }
+
+    private static function size(CreateContext $ctx, ?string $relative): int
+    {
+        return $relative === null ? 0 : max(0, (int) @filesize($ctx->media->absolute($relative)));
     }
 
     public function afterInsert(int $postId, array $data, CreateContext $ctx): void

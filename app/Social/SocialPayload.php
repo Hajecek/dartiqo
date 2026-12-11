@@ -28,6 +28,43 @@ final class SocialPayload
     public const MAX_MEDIA = 10;
     /** Nejdelší video v příspěvku (ms). */
     public const MAX_VIDEO_MS = 60000;
+    /** Nejvíc bajtů fotek, videí a náhledů v jednom příspěvku (dohromady). */
+    public const MAX_TOTAL_MEDIA_BYTES = 35 * 1024 * 1024;
+    /** Nejvíc bajtů médií, které hráč uloží za posledních 24 hodin. */
+    public const DAILY_MEDIA_BYTES = 300 * 1024 * 1024;
+    public const TOO_LARGE_MESSAGE = 'Příspěvek je moc velký. Fotky a videa můžou mít dohromady nejvýš 35 MB.';
+    public const DAILY_LIMIT_MESSAGE = 'Dnes už jsi nahrál moc videí a fotek. Zkus to zítra.';
+
+    /**
+     * Tělo požadavku přesáhlo post_max_size: PHP pak vyprázdní $_POST i $_FILES a příspěvek
+     * by skončil matoucí chybou o neznámém druhu. Pozná to podle Content-Length, nebo podle
+     * multipartu, ze kterého nezbylo nic.
+     */
+    public static function bodyTooLarge(string $contentType, int $contentLength, bool $postEmpty, bool $filesEmpty, string $postMaxSize): bool
+    {
+        $limit = self::iniBytes($postMaxSize);
+        if ($limit > 0 && $contentLength > $limit) {
+            return true;
+        }
+
+        return str_starts_with(strtolower(trim($contentType)), 'multipart/form-data') && $postEmpty && $filesEmpty;
+    }
+
+    /** Hodnota z php.ini typu "40M" v bajtech (0 = bez limitu). */
+    public static function iniBytes(string $value): int
+    {
+        $value = trim($value);
+        if ($value === '' || !preg_match('/^(\d+)\s*([kmg]?)$/i', $value, $m)) {
+            return 0;
+        }
+
+        return (int) $m[1] * match (strtolower($m[2])) {
+            'g' => 1024 ** 3,
+            'm' => 1024 ** 2,
+            'k' => 1024,
+            default => 1,
+        };
+    }
 
     public static function isUuid(string $value): bool
     {
