@@ -114,6 +114,7 @@ $main->insert('friendships', ['user_low' => min($anna, $cyril), 'user_high' => m
 
 $photos = new SocialPhotoStorage();
 $svc = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$svc->setClientKinds(['post']);
 
 // Registr druhů
 check('registry knows post', SocialPostTypes::get('post')->kind() === 'post');
@@ -670,6 +671,44 @@ $svc->vote($ben, $pr['id'], [$pr['poll']['options'][0]['id']]);
 check('stale edit decision rejected under lock', throws(fn () => $repoRace->updatePost($prId, ['body' => 'Podvod?'], ['mentions' => [], 'tags' => []], true, true), InvalidArgumentException::class)
     && $svc->show($anna, $pr['id'])['body'] === $pr['body']);
 check('edit poll location after vote', $svc->edit($anna, $pv['id'], ['location' => ['name' => 'Bar']])['location']['name'] === 'Bar');
+
+// Kompatibilita: starší aplikace dostane nové druhy ve tvaru, který zná.
+$old = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldText = $old->show($hana, $textPostId);
+check('old client: text post is text', $oldText['kind'] === 'text' && $oldText['body'] === 'Jen text' && !array_key_exists('media', $oldText));
+$onePhoto = $svc->create($hana, $onePhotoId = uuid(), ['kind' => 'post', 'body' => 'Jedna', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a]);
+$oldOne = $old->show($hana, $onePhotoId);
+check('old client: one photo is photo kind', $oldOne['kind'] === 'photo' && $oldOne['body'] === 'Jedna' && $oldOne['photo']['width'] === 800 && !array_key_exists('media', $oldOne));
+$oldPhotoFile = $old->media($ben, $onePhotoId, 'photo');
+check('old client: /photo serves first media photo', $oldPhotoFile !== null && is_file($oldPhotoFile[0]) && getimagesize($oldPhotoFile[0])[0] === 800);
+$oldTwo = $old->show($hana, $twoId);
+check('old client: two photos is photo with hint', $oldTwo['kind'] === 'photo' && str_ends_with($oldTwo['body'], '+ další v novějším Dartiqo') && $oldTwo['photo']['width'] === 800);
+$oldMixed = $old->show($hana, $mixedId);
+check('old client: mixed media is photo with hint', $oldMixed['kind'] === 'photo' && str_ends_with($oldMixed['body'], "\n\n+ další v novějším Dartiqo") && $oldMixed['photo']['width'] === 800);
+$videoOnlyId = uuid();
+$svc->create($hana, $videoOnlyId, ['kind' => 'post', 'body' => 'Klip', 'mediaMeta' => json_encode([['type' => 'video', 'durationMs' => 5000]])], null, [$video]);
+$oldVideo = $old->show($hana, $videoOnlyId);
+check('old client: video only is placeholder', $oldVideo['kind'] === 'text' && $oldVideo['body'] === "Tenhle příspěvek potřebuje novější Dartiqo.\n\nKlip" && $oldVideo['photo'] === null);
+check('old client: /photo of video post is empty', $old->media($ben, $videoOnlyId, 'photo') === null);
+$svc->delete($hana, $videoOnlyId);
+$svc->delete($hana, $onePhotoId);
+$feedKinds = array_unique(array_column($old->feed($hana, 'all', null)['posts'], 'kind'));
+check('old client feed has only legacy kinds', $feedKinds !== [] && array_diff($feedKinds, SocialPostTypes::LEGACY) === []);
+$new = $svc->show($hana, $twoId);
+check('new client gets post with full media', $new['kind'] === 'post' && count($new['media']) === 2);
+$headerOnly = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$headerOnly->setClientKinds([' Post ', 'zzz']);
+check('kinds header is trimmed and lowercased', $headerOnly->show($hana, $twoId)['kind'] === 'post');
+// Neznámý druh v DB nesmí shodit celý feed.
+$zzzBefore = array_column($svc->feed($hana, 'all', null)['posts'], 'id');
+$zzzId = uuid();
+$social->insert('social_posts', ['uuid' => $zzzId, 'author_id' => $hana, 'kind' => 'zzz', 'body' => 'Z budoucnosti']);
+$zzzFeed = $svc->feed($hana, 'all', null)['posts'];
+$zzz = array_values(array_filter($zzzFeed, static fn (array $p): bool => $p['id'] === $zzzId))[0] ?? null;
+check('unknown kind row presented as placeholder', $zzz !== null && $zzz['kind'] === 'text' && $zzz['body'] === "Tenhle příspěvek potřebuje novější Dartiqo.\n\nZ budoucnosti");
+check('unknown kind does not break feed', count($zzzFeed) === min(count($zzzBefore) + 1, SocialService::PAGE) && count($zzzBefore) > 1
+    && array_slice(array_column($zzzFeed, 'id'), 1, 5) === array_slice($zzzBefore, 0, 5));
+$social->query('DELETE FROM social_posts WHERE uuid = ?', [$zzzId]);
 
 $stored = $files($hana);
 check('media files on disk', count($stored) === 6);

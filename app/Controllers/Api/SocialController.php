@@ -397,7 +397,11 @@ final class SocialController extends ApiController
 
     private function service(): SocialService
     {
-        return new SocialService(new SocialRepository(social_db()), new SocialPeople(db()), new SocialPhotoStorage());
+        $service = new SocialService(new SocialRepository(social_db()), new SocialPeople(db()), new SocialPhotoStorage());
+        $kinds = array_filter(array_map('trim', explode(',', strtolower((new Request())->header('X-Social-Kinds')))), static fn (string $k): bool => $k !== '');
+        $service->setClientKinds($kinds === [] ? null : array_values($kinds));
+
+        return $service;
     }
 
     private function cursor(Request $request): ?int

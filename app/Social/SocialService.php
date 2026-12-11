@@ -27,6 +27,9 @@ final class SocialService
 
     private readonly SocialMediaStorage $media;
 
+    /** @var list<string>|null */
+    private ?array $clientKinds = null;
+
     public function __construct(
         private readonly SocialRepository $repo,
         private readonly SocialPeople $people,
@@ -450,7 +453,17 @@ final class SocialService
     {
         $post = $this->visiblePost($viewerId, $uuid);
         if ($what === 'photo') {
-            return $post['photo_path'] === null ? null : [$this->photos->absolute((string) $post['photo_path']), 'image/jpeg'];
+            if ($post['photo_path'] !== null) {
+                return [$this->photos->absolute((string) $post['photo_path']), 'image/jpeg'];
+            }
+            // Starší aplikace čte první fotku nového příspěvku jako jeho jedinou fotku.
+            foreach ($this->repo->media([(int) $post['id']])[(int) $post['id']] ?? [] as $item) {
+                if ($item['type'] === 'photo' && $item['path'] !== null) {
+                    return [$this->media->absolute((string) $item['path']), 'image/jpeg'];
+                }
+            }
+
+            return null;
         }
         if ($post['moment_client_id'] === null) {
             return null;
@@ -932,9 +945,18 @@ final class SocialService
         $mentionIds = $this->repo->mentions($ids);
         $mentioned = $this->people->users(array_merge([], ...array_values($mentionIds)));
         $blocked = $this->repo->repostsBlocked(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['author_id'], $rows))));
-        $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $polls, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [])
-            + ['media' => self::presentMedia($r, $postMedia[(int) $r['id']] ?? [], $moments)]
-            + [
+        $posts = array_map(function (array $r) use ($viewerId, $authors, $media, $polls, $reactions, $emojis, $postMedia, $moments, $mentionIds, $mentioned, $blocked): array {
+            $items = $postMedia[(int) $r['id']] ?? [];
+            [$shown, $photo] = $this->forClient($r, $items);
+            $out = $this->presentPost($viewerId, $shown, $authors, $media, $polls, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? []);
+            if ($photo !== null) {
+                $out['photo'] = $photo;
+            }
+            if ($shown['kind'] === $r['kind'] && $this->clientKnows((string) $r['kind'])) {
+                $out += ['media' => self::presentMedia($r, $items, $moments)];
+            }
+
+            return $out + [
                 'mentions' => self::presentMentions($mentionIds[(int) $r['id']] ?? [], $mentioned),
                 'location' => ($r['location_name'] ?? null) === null ? null : [
                     'name' => (string) $r['location_name'],
@@ -946,13 +968,80 @@ final class SocialService
                 'commentPolicy' => (string) ($r['comment_policy'] ?? 'everyone'),
                 'canComment' => $this->canComment($viewerId, $r),
                 'canRepost' => (int) $r['author_id'] !== $viewerId && $this->canRepost($r, $blocked),
-            ], $rows);
+            ];
+        }, $rows);
         $last = end($rows);
 
         return [
             'posts' => $posts,
             'nextCursor' => count($rows) >= self::PAGE && $last !== false ? (int) $last['id'] : null,
         ];
+    }
+
+    /** Druhy, které klient hlásí hlavičkou X-Social-Kinds. Null znamená jen staré druhy. */
+    public function setClientKinds(?array $kinds): void
+    {
+        $this->clientKinds = $kinds === null || $kinds === [] ? null : array_values(array_unique(array_merge(SocialPostTypes::LEGACY, array_map(
+            static fn (mixed $k): string => strtolower(trim((string) $k)),
+            $kinds
+        ))));
+    }
+
+    private function clientKnows(string $kind): bool
+    {
+        return in_array($kind, $this->clientKinds ?? SocialPostTypes::LEGACY, true);
+    }
+
+    /**
+     * Řádek příspěvku v podobě, kterou klient zná. Neznámý druh nebo druh, který klient nehlásí,
+     * se zúží na legacy (text, případně první fotka), jinak na zástupný text.
+     *
+     * @param array<string, mixed> $r
+     * @param list<array<string, mixed>> $items řádky social_post_media
+     * @return array{0: array<string, mixed>, 1: ?array{width: int, height: int}} řádek k vykreslení a pole photo
+     */
+    private function forClient(array $r, array $items): array
+    {
+        $kind = (string) $r['kind'];
+        try {
+            $type = SocialPostTypes::get($kind);
+        } catch (InvalidArgumentException) {
+            return [self::placeholder($r), null];
+        }
+        if ($this->clientKnows($kind)) {
+            return [$r, null];
+        }
+        $legacy = $type->legacy($r, $items);
+        if ($legacy !== 'text' || $kind !== 'post') {
+            return [$legacy !== null && in_array($legacy, SocialPostTypes::LEGACY, true) && $legacy !== 'text' ? ['kind' => $legacy] + $r : self::placeholder($r), null];
+        }
+        if ($items === []) {
+            return [['kind' => 'text'] + $r, null];
+        }
+        $first = null;
+        foreach ($items as $item) {
+            if ($item['type'] === 'photo') {
+                $first = $item;
+                break;
+            }
+        }
+        if ($first === null) {
+            return [self::placeholder($r), null];
+        }
+        $body = (string) $r['body'];
+        if (count($items) > 1) {
+            $body .= "\n\n+ další v novějším Dartiqo";
+        }
+
+        return [['kind' => 'photo', 'body' => $body] + $r, ['width' => (int) $first['width'], 'height' => (int) $first['height']]];
+    }
+
+    /** @param array<string, mixed> $r */
+    private static function placeholder(array $r): array
+    {
+        $text = (string) ($r['body'] ?? '');
+
+        return ['kind' => 'text', 'body' => 'Tenhle příspěvek potřebuje novější Dartiqo.' . ($text === '' ? '' : "\n\n" . $text)] + $r;
     }
 
     /**
