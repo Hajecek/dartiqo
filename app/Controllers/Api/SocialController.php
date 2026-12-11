@@ -7,6 +7,7 @@ namespace App\Controllers\Api;
 use App\Core\Request;
 use App\Services\FileResponse;
 use App\Social\SocialCareerAchievements;
+use App\Social\SocialMediaStorage;
 use App\Social\SocialMatchReader;
 use App\Social\SocialNotFound;
 use App\Social\SocialPayload;
@@ -15,6 +16,9 @@ use App\Social\SocialPhotoStorage;
 use App\Social\SocialQuotaExceeded;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
+use App\Social\Stories\StoryCleaner;
+use App\Social\Stories\StoryRepository;
+use App\Social\Stories\StoryService;
 use InvalidArgumentException;
 
 /** Dartiqo Social: příspěvky v DB dartiqo_social, hráči a Moments z hlavní DB. */
@@ -452,6 +456,93 @@ final class SocialController extends ApiController
         FileResponse::send($request, $file[0], $file[1]);
     }
 
+    /** GET /social/stories: řada příběhů (autoři s nezhlédnutými napřed). */
+    public function stories(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->storyService()->tray((int) $user['id']));
+    }
+
+    /** POST /social/stories/{id}: multipart (pole příběhu, soubory media a poster). */
+    public function storeStory(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $uuid = $this->uuid($params);
+        if (SocialPayload::bodyTooLarge(
+            (string) ($_SERVER['CONTENT_TYPE'] ?? ''),
+            (int) ($_SERVER['CONTENT_LENGTH'] ?? 0),
+            $_POST === [],
+            $_FILES === [],
+            (string) ini_get('post_max_size')
+        )) {
+            $this->json(['ok' => false, 'message' => SocialPayload::TOO_LARGE_MESSAGE], 413);
+        }
+        $tmps = [];
+        foreach (['media', 'poster'] as $field) {
+            $file = $_FILES[$field] ?? null;
+            if (is_array($file) && in_array($file['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+                $this->json(['ok' => false, 'message' => 'Fotka nebo video je moc velké.'], 422);
+            }
+            $tmps[$field] = is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK ? (string) $file['tmp_name'] : null;
+        }
+        $this->run(fn () => ['ok' => true, 'story' => $this->storyService()->create((int) $user['id'], $uuid, $request->all(), $tmps['media'], $tmps['poster'])]);
+    }
+
+    /** POST /social/stories/{id}/view */
+    public function viewStory(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(function () use ($user, $params): array {
+            $this->storyService()->view((int) $user['id'], $this->uuid($params));
+
+            return ['ok' => true];
+        });
+    }
+
+    /** POST /social/stories/{id}/react  {"emoji"} */
+    public function reactStory(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(function () use ($user, $params, $request): array {
+            $this->storyService()->react((int) $user['id'], $this->uuid($params), $request->input('emoji'));
+
+            return ['ok' => true];
+        });
+    }
+
+    /** GET /social/stories/{id}/viewers: jen autor příběhu. */
+    public function storyViewers(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'viewers' => $this->storyService()->viewers((int) $user['id'], $this->uuid($params))]);
+    }
+
+    /** POST /social/stories/{id}/delete */
+    public function destroyStory(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(function () use ($user, $params): array {
+            $this->storyService()->delete((int) $user['id'], $this->uuid($params));
+
+            return ['ok' => true];
+        });
+    }
+
+    /** GET /social/stories/{id}/media[?poster=1]: foto nebo video příběhu (gradient souboru nemá). */
+    public function storyMedia(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        try {
+            $file = $this->storyService()->mediaFile((int) $user['id'], $this->uuid($params), $request->input('poster') === '1');
+        } catch (SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        }
+        if ($file === null || !is_file($file[0])) {
+            $this->json(['ok' => false, 'message' => 'Soubor příběhu tu není.'], 404);
+        }
+        FileResponse::send($request, $file[0], $file[1]);
+    }
+
     /** @param 'photo'|'video'|'thumbnail' $what */
     private function serve(Request $request, array $params, string $what): never
     {
@@ -488,6 +579,22 @@ final class SocialController extends ApiController
         $service->setClientKinds($kinds === [] ? null : array_values($kinds));
 
         return $service;
+    }
+
+    private function storyService(): StoryService
+    {
+        $photos = new SocialPhotoStorage();
+        $stories = new StoryRepository(social_db());
+
+        return new StoryService(
+            $stories,
+            new SocialRepository(social_db()),
+            new SocialPeople(db()),
+            $photos,
+            null,
+            new SocialCareerAchievements(career_db()),
+            new StoryCleaner($stories, new SocialMediaStorage($photos))
+        );
     }
 
     private function cursor(Request $request): ?int
