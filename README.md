@@ -25,7 +25,7 @@ Samostatná DB `dartiqo_carreer`, vlastní migrace a importér referenčních da
 
 Samostatná DB Dartiqo Social, migrace: `php scripts/social-migrate.php`.
 
-Prošlé Stories (řádky i soubory) se mažou při vytvoření Story a při načtení tray (nejvýše jednou za 10 minut). Pro jistotu přidej cron:
+Prošlé Stories (řádky i soubory) se mažou při vytvoření Story a při načtení tray (nejvýše jednou za 10 minut). Pro jistotu přidej cron, a to pod uživatelem webserveru (např. `sudo -u daemon php /cesta/scripts/social-stories-cleanup.php` nebo crontab tohoto uživatele). Soubory Stories patří webserveru; pod jiným uživatelem se nemusí dát smazat, řádek pak zůstane a úklid to zaloguje.
 
 ```
 */15 * * * * php /cesta/scripts/social-stories-cleanup.php

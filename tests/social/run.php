@@ -1836,8 +1836,13 @@ check('layers mention unknown', throws(fn () => StoryLayers::validate([$layer('m
 $m = StoryLayers::validate([$layer('mention', ['publicId' => str_pad('ben', 24, '0')], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna));
 check('layers mention stores user id', $m[0]['data']['userId'] === $ben);
 check('layers mention self', throws(fn () => StoryLayers::validate([$layer('mention', ['publicId' => str_pad('anna', 24, '0')], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna))));
-$pres = StoryLayers::present($m, [$ben => ['username' => 'ben']]);
-check('layers present mention', $pres[0]['data'] === ['username' => 'ben'] && StoryLayers::present($m, []) === []);
+$pres = StoryLayers::present($m, [$ben => ['username' => 'ben', 'publicId' => str_pad('ben', 24, '0')]]);
+check('layers present mention', $pres[0]['data'] === ['username' => 'ben', 'publicId' => str_pad('ben', 24, '0')] && StoryLayers::present($m, []) === []);
+$emptyJson = json_encode(StoryLayers::present(array_map(fn ($l) => json_decode(json_encode($l), true), [$layer('emoji', ['emoji' => '🎯']), $layer('playWithMe', [], ['variant' => 'dark'])]), []));
+check('layers present empty objects', str_contains($emptyJson, '"style":{}') && str_contains($emptyJson, '"data":{}') && !str_contains($emptyJson, '[]'));
+foreach (['family' => '👨‍👩‍👧', 'flag' => '🏴󠁧󠁢󠁥󠁮󠁧󠁿'] as $name => $emo) {
+    check("layers emoji {$name} ok", StoryLayers::validate([$layer('emoji', ['emoji' => $emo])], $anna, new SocialPeople($main), $ctxFor($anna))[0]['data']['emoji'] === $emo);
+}
 check('layers record bounds', throws(fn () => StoryLayers::validate([$layer('record', ['key' => 'match-average', 'title' => 'Průměr', 'value' => '181'], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))));
 check('layers record ok', StoryLayers::validate([$layer('record', ['key' => 'match-average', 'title' => 'Průměr', 'value' => '87.5'], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))[0]['data']['source'] === 'record');
 check('layers career without lookup rejected', throws(fn () => StoryLayers::validate([$layer('achievement', ['source' => 'career', 'key' => 'first-win', 'title' => 'X', 'careerId' => str_repeat('a', 24)], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))));
@@ -1849,6 +1854,7 @@ $sLayers = json_encode([$text]);
 $gid = uuid();
 $g = $stories->create($anna, $gid, ['background' => 'gradient', 'gradient' => 'ocean', 'layers' => $sLayers], null, null);
 check('story gradient created', $g['id'] === $gid && $g['background']['kind'] === 'gradient' && $g['mine'] === true && $g['viewCount'] === 0);
+check('story media urls', $g['background']['mediaUrl'] === null && $g['background']['posterUrl'] === null);
 check('story expires in 24h', abs(strtotime($g['expiresAt']) - strtotime($g['createdAt']) - 86400) <= 1);
 check('same story uuid is idempotent', $stories->create($anna, $gid, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['background']['gradient'] === 'ocean');
 check('story uuid of other author refused', throws(fn () => $stories->create($ben, $gid, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)));
@@ -1860,6 +1866,7 @@ $svc->saveSettings($dana, ['audience' => 'everyone']);
 $tmpS = tempnam(sys_get_temp_dir(), 'sto');
 imagejpeg(imagecreatetruecolor(1080, 1920), $tmpS);
 $p = $stories->create($dana, uuid(), ['background' => 'photo', 'layers' => '[]'], $tmpS, null);
+check('story photo media url', $p['background']['mediaUrl'] === '/api/v1/social/stories/' . $p['id'] . '/media' && $p['background']['posterUrl'] === null);
 check('story photo scaled', $p['background']['kind'] === 'photo' && $p['background']['height'] === 1600);
 check('story photo needs file', throws(fn () => $stories->create($dana, uuid(), ['background' => 'photo', 'layers' => '[]'], null, null)));
 check('story video too long', throws(fn () => $stories->create($dana, uuid(), ['background' => 'video', 'durationMs' => 15001, 'layers' => '[]'], $tmpS, $tmpS)));
@@ -1903,7 +1910,10 @@ check('react own refused', throws(fn () => $stories->react($anna, $gid, '🎯'))
 $mentionStory = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => json_encode([$layer('mention', ['publicId' => str_pad('dana', 24, '0')], ['variant' => 'light'])])], null, null);
 check('mention of active user kept', count($storyIn($stories->tray($ben), $mentionStory['id'])['layers'] ?? []) === 1);
 $main->query("UPDATE users SET status = 'blocked' WHERE id = ?", [$dana]);
+check('create mention of active user has publicId', ($mentionStory['layers'][0]['data']['publicId'] ?? null) === str_pad('dana', 24, '0'));
 check('mention of inactive user dropped', ($storyIn($stories->tray($ben), $mentionStory['id'])['layers'] ?? null) === []);
+$retryId = $mentionStory['id'];
+check('create retry drops inactive mention too', $stories->create($anna, $retryId, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['layers'] === []);
 $main->query("UPDATE users SET status = 'active' WHERE id = ?", [$dana]);
 $social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - 1), $gid]);
 check('story view after expiry 404', throws(fn () => $stories->view($ben, $gid), SocialNotFound::class));
@@ -1935,6 +1945,26 @@ $old3 = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' 
 $social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - 60), $old3['id']]);
 $withCleaner->tray($ben);
 check('cleanup throttled to 10 minutes', $storyRepo->byUuid($old3['id']) !== null);
+
+// Úklid: soubor, který nejde smazat, nechá řádek a run() skončí
+$stuckTmp = tempnam(sys_get_temp_dir(), 'sto');
+imagejpeg(imagecreatetruecolor(100, 100), $stuckTmp);
+$stuck = $stories->create($anna, uuid(), ['background' => 'photo', 'layers' => '[]'], $stuckTmp, null);
+@unlink($stuckTmp);
+$stuckRow = $storyRepo->byUuid($stuck['id']);
+$stuckDir = dirname($photos->absolute((string) $stuckRow['media_path']));
+$social->query('UPDATE social_stories SET expires_at = ? WHERE id = ?', [gmdate('Y-m-d H:i:s', time() - 60), $stuckRow['id']]);
+$prevLog = ini_set('error_log', '/dev/null');
+chmod($stuckDir, 0555);
+try {
+    $cleaner->run(); // musí skončit i s nesmazatelným řádkem
+    check('cleaner keeps row when file stays', $storyRepo->byUuid($stuck['id']) !== null && is_file($photos->absolute((string) $stuckRow['media_path'])));
+} finally {
+    chmod($stuckDir, 0755);
+    ini_set('error_log', $prevLog === false ? '' : $prevLog);
+}
+check('cleaner retries later', $cleaner->run() >= 1 && $storyRepo->byUuid($stuck['id']) === null && !is_file($photos->absolute((string) $stuckRow['media_path'])));
+check('repo expired after cursor', $storyRepo->expired(gmdate('Y-m-d H:i:s', time() + 999999), 10, PHP_INT_MAX) === []);
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));

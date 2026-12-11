@@ -89,7 +89,7 @@ final class StoryLayers
     }
 
     /**
-     * Vrstvy pro čtenáře: zmínka dostane aktuální username, nedostupného hráče vynecháme; userId se nevrací.
+     * Vrstvy pro čtenáře: zmínka dostane aktuální username a publicId, nedostupného hráče vynecháme; userId se nevrací.
      *
      * @param list<array<string, mixed>> $layers
      * @param array<int, array<string, mixed>> $authorsById
@@ -104,7 +104,13 @@ final class StoryLayers
                 if (!is_array($author) || !isset($author['username'])) {
                     continue;
                 }
-                $layer['data'] = ['username' => $author['username']];
+                $layer['data'] = ['username' => $author['username'], 'publicId' => $author['publicId'] ?? null];
+            }
+            // Prázdné pole by se v JSON vypsalo jako [], klient čeká objekt {}.
+            foreach (['data', 'style'] as $key) {
+                if (($layer[$key] ?? []) === []) {
+                    $layer[$key] = new \stdClass();
+                }
             }
             $out[] = $layer;
         }
@@ -168,7 +174,7 @@ final class StoryLayers
                 return [['at' => $at], self::variant($style)];
             case 'emoji':
                 $emoji = $data['emoji'] ?? null;
-                if (!is_string($emoji) || strlen($emoji) > 16 || !self::singleGrapheme($emoji)) {
+                if (!is_string($emoji) || strlen($emoji) > 64 || !self::singleGrapheme($emoji)) {
                     throw self::invalid();
                 }
 

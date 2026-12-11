@@ -131,11 +131,11 @@ final class StoryRepository
     }
 
     /** @return list<array<string, mixed>> */
-    public function expired(string $now, int $limit): array
+    public function expired(string $now, int $limit, int $afterId = 0): array
     {
         return $this->db->fetchAll(
-            'SELECT * FROM social_stories WHERE expires_at <= ? ORDER BY id ASC LIMIT ' . max(1, $limit),
-            [$now]
+            'SELECT * FROM social_stories WHERE expires_at <= ? AND id > ? ORDER BY id ASC LIMIT ' . max(1, $limit),
+            [$now, $afterId]
         );
     }
 

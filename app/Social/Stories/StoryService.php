@@ -217,9 +217,12 @@ final class StoryService
         $byAuthor = [];
         foreach ($rows as $row) {
             $authorId = (int) $row['author_id'];
+            if (!isset($people[$authorId])) {
+                continue; // autor už nejde načíst: celou položku vynecháme, ať tray nemá prázdného autora
+            }
             $story = $this->present($viewerId, $row, $people, $views);
             if (!isset($byAuthor[$authorId])) {
-                $byAuthor[$authorId] = ['author' => $people[$authorId] ?? [], 'stories' => [], 'allSeen' => true, 'latestAt' => $story['createdAt'], 'mine' => $authorId === $viewerId];
+                $byAuthor[$authorId] = ['author' => $people[$authorId], 'stories' => [], 'allSeen' => true, 'latestAt' => $story['createdAt'], 'mine' => $authorId === $viewerId];
             }
             $byAuthor[$authorId]['stories'][] = $story;
             $byAuthor[$authorId]['allSeen'] = $byAuthor[$authorId]['allSeen'] && $story['seen'];
@@ -258,7 +261,6 @@ final class StoryService
         if ((int) $row['author_id'] === $viewerId) {
             throw new InvalidArgumentException('Na svoji Story reagovat nejde.');
         }
-        $this->stories->markViewed((int) $row['id'], $viewerId);
         $this->stories->react((int) $row['id'], $viewerId, $emoji);
     }
 
@@ -381,12 +383,17 @@ final class StoryService
             }
         }
 
-        return $this->present(
-            $viewerId,
-            $row,
-            $this->people->users(array_values(array_unique($ids))),
-            $this->stories->viewsOf($viewerId, [(int) $row['id']])
-        );
+        $ids = array_values(array_unique($ids));
+        $users = $this->people->users($ids);
+        // Stejně jako v tray: zmínka o neaktivním hráči vypadne.
+        $active = array_flip($this->people->activeAmong($ids));
+        foreach ($ids as $id) {
+            if ($id !== (int) $row['author_id'] && !isset($active[$id])) {
+                unset($users[$id]);
+            }
+        }
+
+        return $this->present($viewerId, $row, $users, $this->stories->viewsOf($viewerId, [(int) $row['id']]));
     }
 
     /**
@@ -399,9 +406,10 @@ final class StoryService
     {
         $id = (int) $row['id'];
         $mine = (int) $row['author_id'] === $viewerId;
+        $base = '/api/v1/social/stories/' . $row['uuid'];
         $out = [
             'id' => (string) $row['uuid'],
-            'author' => $authorsById[(int) $row['author_id']] ?? [],
+            'author' => $authorsById[(int) $row['author_id']] ?? new \stdClass(),
             'mine' => $mine,
             'createdAt' => self::iso((string) $row['created_at']),
             'expiresAt' => self::iso((string) $row['expires_at']),
@@ -413,6 +421,8 @@ final class StoryService
                 'height' => $row['height'] === null ? null : (int) $row['height'],
                 'durationMs' => $row['duration_ms'] === null ? null : (int) $row['duration_ms'],
                 'hasPoster' => $row['poster_path'] !== null,
+                'mediaUrl' => $row['media_path'] === null ? null : $base . '/media',
+                'posterUrl' => $row['poster_path'] === null ? null : $base . '/media?poster=1',
             ],
             'layers' => StoryLayers::present(self::decodeLayers($row), $authorsById),
             'seen' => $mine || isset($views[$id]),

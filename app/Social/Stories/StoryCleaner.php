@@ -19,19 +19,31 @@ final class StoryCleaner
     ) {
     }
 
-    /** Smaže všechny prošlé Stories, vrátí jejich počet. */
+    /** Smaže prošlé Stories (soubory i řádky), vrátí počet smazaných řádků. Řádek, jehož soubor nejde smazat, zůstane. */
     public function run(): int
     {
         $deleted = 0;
+        $afterId = 0;
         while (true) {
-            $rows = $this->stories->expired(gmdate('Y-m-d H:i:s'), self::BATCH);
+            $rows = $this->stories->expired(gmdate('Y-m-d H:i:s'), self::BATCH, $afterId);
             if ($rows === []) {
                 break;
             }
             foreach ($rows as $row) {
-                // Chybějící soubor nevadí, unlink je potichu ignoruje.
-                $this->media->delete($row['media_path'] ?? null);
-                $this->media->delete($row['poster_path'] ?? null);
+                $afterId = max($afterId, (int) $row['id']);
+                $paths = array_filter([$row['media_path'] ?? null, $row['poster_path'] ?? null], static fn ($p): bool => $p !== null && $p !== '');
+                $left = [];
+                foreach ($paths as $path) {
+                    // Chybějící soubor nevadí; delete je potichu ignoruje i selhání, proto kontrolujeme výsledek.
+                    $this->media->delete((string) $path);
+                    if (is_file($this->media->absolute((string) $path))) {
+                        $left[] = (string) $path;
+                    }
+                }
+                if ($left !== []) {
+                    error_log('Úklid Stories: soubor nejde smazat, řádek ' . (int) $row['id'] . ' zůstává: ' . implode(', ', $left));
+                    continue;
+                }
                 $this->stories->delete((int) $row['id']);
                 $deleted++;
             }
