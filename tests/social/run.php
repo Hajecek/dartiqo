@@ -1838,6 +1838,7 @@ $pres = StoryLayers::present($m, [$ben => ['username' => 'ben']]);
 check('layers present mention', $pres[0]['data'] === ['username' => 'ben'] && StoryLayers::present($m, []) === []);
 check('layers record bounds', throws(fn () => StoryLayers::validate([$layer('record', ['key' => 'match-average', 'title' => 'Průměr', 'value' => '181'], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))));
 check('layers record ok', StoryLayers::validate([$layer('record', ['key' => 'match-average', 'title' => 'Průměr', 'value' => '87.5'], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))[0]['data']['source'] === 'record');
+check('layers career without lookup rejected', throws(fn () => StoryLayers::validate([$layer('achievement', ['source' => 'career', 'key' => 'first-win', 'title' => 'X', 'careerId' => str_repeat('a', 24)], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))));
 check('layers duplicate id', throws(fn () => StoryLayers::validate([$text, $text], $anna, new SocialPeople($main), $ctxFor($anna))));
 
 $photos->delete(null);

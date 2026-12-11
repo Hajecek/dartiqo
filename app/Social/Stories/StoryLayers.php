@@ -11,7 +11,10 @@ use App\Social\Types\CreateContext;
 use App\Social\Types\SocialPostTypes;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use JsonException;
 use Throwable;
+use TypeError;
+use ValueError;
 
 /** Vrstvy Story (text a nálepky na plátně 1080 × 1920): ověření od klienta a podoba pro čtenáře. */
 final class StoryLayers
@@ -64,7 +67,8 @@ final class StoryLayers
                 [$data, $style] = self::content($type, $layer['data'], $layer['style'], $authorId, $people, $ctx);
             } catch (InvalidArgumentException $e) {
                 throw $e;
-            } catch (Throwable) {
+            } catch (TypeError | ValueError | JsonException) {
+                // Jen to, co může způsobit špatná data od klienta; chyby DB a infrastruktury projdou dál.
                 throw self::invalid();
             }
             $out[] = [
