@@ -12,8 +12,16 @@ final class SocialRepository
     /** Po tolika nahlášeních od různých hráčů se příspěvek nebo komentář skryje. */
     public const HIDE_AFTER_REPORTS = 3;
 
+    private ?SocialChallenges $challenges = null;
+
     public function __construct(private readonly Database $db)
     {
+    }
+
+    /** Výzvy: tabulky social_challenges*. */
+    public function challenges(): SocialChallenges
+    {
+        return $this->challenges ??= new SocialChallenges($this->db);
     }
 
     /**
@@ -42,10 +50,14 @@ final class SocialRepository
      * @param array<string, mixed> $fields sloupce k přepsání
      * @param ?array{mentions: list<int>, tags: list<string>} $links nové zmínky a tagy (jen při změně textu)
      * @param bool $lockedByVotes u ankety: uvnitř transakce se pod zámkem řádku ankety znovu ověří, že ještě nikdo nehlasoval
+     * @param bool $lockedByChallenge u výzvy: totéž pro účastníky (zámek řádku výzvy)
      */
-    public function updatePost(int $postId, array $fields, ?array $links, bool $markEdited, bool $lockedByVotes = false): void
+    public function updatePost(int $postId, array $fields, ?array $links, bool $markEdited, bool $lockedByVotes = false, bool $lockedByChallenge = false): void
     {
-        $this->db->transaction(function () use ($postId, $fields, $links, $markEdited, $lockedByVotes): void {
+        $this->db->transaction(function () use ($postId, $fields, $links, $markEdited, $lockedByVotes, $lockedByChallenge): void {
+            if ($lockedByChallenge && $this->challenges()->participantsLocked($postId) > 0) {
+                throw new \InvalidArgumentException('Tohle už po zveřejnění upravit nejde.');
+            }
             if ($lockedByVotes) {
                 // Stejný zámek bere vote(), takže hlas a úprava textu se řadí za sebou.
                 $poll = $this->db->fetch('SELECT voter_count FROM social_polls WHERE post_id = ? FOR UPDATE', [$postId]);

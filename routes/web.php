@@ -164,6 +164,8 @@ $router->post('/api/v1/social/posts/{id}/unrepost', [SocialController::class, 'u
 $router->post('/api/v1/social/posts/{id}/bookmark', [SocialController::class, 'bookmark']);
 $router->post('/api/v1/social/posts/{id}/unbookmark', [SocialController::class, 'unbookmark']);
 $router->post('/api/v1/social/posts/{id}/vote', [SocialController::class, 'vote']);
+$router->post('/api/v1/social/posts/{id}/challenge/join', [SocialController::class, 'joinChallenge']);
+$router->post('/api/v1/social/posts/{id}/challenge/leave', [SocialController::class, 'leaveChallenge']);
 $router->get('/api/v1/social/posts/{id}/poll/voters', [SocialController::class, 'pollVoters']);
 $router->get('/api/v1/social/bookmarks', [SocialController::class, 'bookmarks']);
 $router->get('/api/v1/social/posts/{id}/reactions', [SocialController::class, 'reactions']);

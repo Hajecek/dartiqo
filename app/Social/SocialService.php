@@ -614,6 +614,43 @@ final class SocialService
     }
 
     /**
+     * Zapojení do výzvy (jen kdo příspěvek vidí, jen před koncem). Opakované volání nic nemění.
+     *
+     * @return array{post: array<string, mixed>}
+     */
+    public function joinChallenge(int $viewerId, string $uuid): array
+    {
+        $post = $this->challengePost($viewerId, $uuid);
+        $this->repo->challenges()->join((int) $post['id'], $viewerId);
+
+        return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /**
+     * Odchod z výzvy před jejím koncem: smaže zapojení i započítané zápasy.
+     *
+     * @return array{post: array<string, mixed>}
+     */
+    public function leaveChallenge(int $viewerId, string $uuid): array
+    {
+        $post = $this->challengePost($viewerId, $uuid);
+        $this->repo->challenges()->leave((int) $post['id'], $viewerId);
+
+        return ['post' => $this->single($viewerId, (array) $this->repo->post($uuid))];
+    }
+
+    /** @return array<string, mixed> */
+    private function challengePost(int $viewerId, string $uuid): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        if ($post['kind'] !== 'challenge') {
+            throw new InvalidArgumentException('Tohle není výzva.');
+        }
+
+        return $post;
+    }
+
+    /**
      * Hlasování v podobě, kterou zná starší aplikace (This or That jako anketa): bez fotek možností
      * a s closesAt vždy jako text. Bez konce = vytvoření + 100 let, closed false.
      *
@@ -880,7 +917,9 @@ final class SocialService
         $voting = in_array($post['kind'], VotingType::KINDS, true);
         $polls = $voting ? $this->repo->polls([$id], $viewerId) : [];
         $type = SocialPostTypes::get((string) $post['kind']);
-        $allowed = $type->editable($post, new PresentContext($viewerId, [], $polls));
+        $isChallenge = $post['kind'] === 'challenge';
+        $challenges = $isChallenge ? $this->repo->challenges()->challenges([$id], $viewerId) : [];
+        $allowed = $type->editable($post, new PresentContext($viewerId, [], $polls, [], $challenges));
         $fields = [];
         $links = null;
         $edited = false;
@@ -926,7 +965,7 @@ final class SocialService
         if ($touched('comments') && $input['comments'] !== null) {
             $fields['comment_policy'] = SocialPayload::commentPolicy($input['comments']);
         }
-        $this->repo->updatePost($id, $fields, $links, $edited, $voting && isset($fields['body']));
+        $this->repo->updatePost($id, $fields, $links, $edited, $voting && isset($fields['body']), $isChallenge && isset($fields['body']));
 
         return $this->single($viewerId, (array) $this->repo->post($uuid));
     }
@@ -1025,13 +1064,22 @@ final class SocialService
         $moments = $this->people->moments($momentPairs);
         $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => in_array($r['kind'], VotingType::KINDS, true)));
         $polls = $this->repo->polls(array_values($pollIds), $viewerId);
+        $challengeIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'challenge'));
+        $challenges = $this->repo->challenges()->challenges(array_values($challengeIds), $viewerId);
+        $topIds = [];
+        foreach ($challenges as $c) {
+            foreach ($c['top'] as $line) {
+                $topIds[] = $line['user_id'];
+            }
+        }
+        $topUsers = $topIds === [] ? [] : $this->people->users($topIds);
         $mentionIds = $this->repo->mentions($ids);
         $mentioned = $this->people->users(array_merge([], ...array_values($mentionIds)));
         $blocked = $this->repo->repostsBlocked(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['author_id'], $rows))));
-        $posts = array_map(function (array $r) use ($viewerId, $authors, $media, $polls, $reactions, $emojis, $postMedia, $moments, $mentionIds, $mentioned, $blocked): array {
+        $posts = array_map(function (array $r) use ($viewerId, $authors, $media, $polls, $challenges, $topUsers, $reactions, $emojis, $postMedia, $moments, $mentionIds, $mentioned, $blocked): array {
             $items = $postMedia[(int) $r['id']] ?? [];
             [$shown, $photo] = $this->forClient($r, $items);
-            $out = $this->presentPost($viewerId, $shown, $authors, $media, $polls, $postMedia, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? []);
+            $out = $this->presentPost($viewerId, $shown, $authors, $media, $polls, $postMedia, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [], $challenges, $topUsers);
             if ($photo !== null) {
                 $out['photo'] = $photo;
             }
@@ -1140,10 +1188,10 @@ final class SocialService
      * @param list<array{user_id: int, photo_path: string}> $reactions
      * @return array<string, mixed>
      */
-    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $polls, array $postMedia, array $reactions = [], array $emojis = []): array
+    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $polls, array $postMedia, array $reactions = [], array $emojis = [], array $challenges = [], array $users = []): array
     {
         $authorId = (int) $r['author_id'];
-        $ctx = new PresentContext($viewerId, $media, $polls, $postMedia);
+        $ctx = new PresentContext($viewerId, $media, $polls, $postMedia, $challenges, $users);
 
         return [
             'id' => $r['uuid'],

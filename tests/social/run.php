@@ -1106,6 +1106,132 @@ $queries = (new \App\Career\CareerEngine($careerDb, $main))->queries;
 $apiRow = $queries->achievements(['id' => (int) $careerDb->fetch('SELECT id FROM career_saves WHERE public_id = ?', [$ownCid])['id']]);
 check('career api exposes key', count($apiRow) === 2 && in_array('title:42', array_column($apiRow, 'key'), true) && in_array('first_title', array_column($apiRow, 'key'), true));
 
+// Výzva (challenge)
+$host = $user('hostch');
+$fresh = static fn (): int => $user('ch' . bin2hex(random_bytes(4)));
+$chs = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$chs->setClientKinds(['post', 'challenge']);
+$chInput = static fn (array $c = [], string $body = 'Týden o průměr'): array => ['kind' => 'challenge', 'body' => $body, 'challenge' => $c + ['discipline' => 'average', 'days' => 7]];
+$chPost = $chs->create($host, uuid(), $chInput(['description' => 'Kdo dá nejvyšší průměr']), null);
+$c = $chPost['challenge'];
+check('challenge stored', $chPost['kind'] === 'challenge' && $c['discipline'] === 'average' && $c['format'] === 'leaderboard' && $c['goal'] === null
+    && $c['description'] === 'Kdo dá nejvyšší průměr' && $c['participants'] === 0 && $c['completed'] === 0 && $c['joined'] === false && $c['me'] === null
+    && $c['top'] === [] && $c['ended'] === false && $chPost['body'] === 'Týden o průměr');
+check('challenge times', preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/', $c['startsAt']) === 1
+    && strtotime($c['endsAt']) - strtotime($c['startsAt']) === 7 * 86400 && abs(strtotime($c['startsAt']) - time()) < 10);
+check('challenge accepts json string', $chs->create($host, uuid(), ['challenge' => json_encode(['discipline' => 'wins', 'days' => 3, 'goal' => 5])] + $chInput(), null)['challenge']['goal'] === 5);
+$chGoal = $chs->create($host, uuid(), $chInput(['discipline' => 'oneEighties', 'goal' => 20, 'days' => 14]), null)['challenge'];
+check('challenge default format goal', $chGoal['format'] === 'goal' && $chGoal['goal'] === 20);
+$chLeader = $chs->create($host, uuid(), $chInput(['format' => 'leaderboard', 'goal' => 999]), null)['challenge'];
+check('challenge leaderboard ignores goal', $chLeader['goal'] === null);
+check('challenge average goal one decimal', $chs->create($host, uuid(), $chInput(['format' => 'goal', 'goal' => 60.46]), null)['challenge']['goal'] === 60.5);
+$future = gmdate('Y-m-d\TH:i:s\Z', time() + 5 * 86400);
+check('challenge future start', abs(strtotime($chs->create($host, uuid(), $chInput(['startsAt' => $future]), null)['challenge']['startsAt']) - (time() + 5 * 86400)) < 5);
+
+// Tvar vstupu
+check('challenge empty title', $message(fn () => $chs->create($host, uuid(), $chInput([], '  '), null)) === 'Napiš název výzvy.');
+check('challenge long title', $message(fn () => $chs->create($host, uuid(), $chInput([], str_repeat('a', 101)), null)) === 'Název výzvy může mít nejvýše 100 znaků.');
+check('challenge title 100 ok', !throws(fn () => $chs->create($fresh(), uuid(), $chInput([], str_repeat('a', 100)), null)));
+check('challenge unknown discipline', $message(fn () => $chs->create($host, uuid(), $chInput(['discipline' => 'bull']), null)) === 'Taková disciplína ve výzvě není.');
+check('challenge missing input', $message(fn () => $chs->create($host, uuid(), ['kind' => 'challenge', 'body' => 'x'], null)) === 'Taková disciplína ve výzvě není.');
+check('challenge unknown format', $message(fn () => $chs->create($host, uuid(), $chInput(['format' => 'race']), null)) === 'Takový formát výzvy není.');
+check('challenge goal required', $message(fn () => $chs->create($host, uuid(), $chInput(['discipline' => 'wins', 'format' => 'goal']), null)) === 'Zadej cíl výzvy.');
+foreach (['average' => [20, 120], 'oneEighties' => [1, 500], 'checkout' => [2, 170], 'legDarts' => [9, 50], 'wins' => [1, 200]] as $discipline => [$lo, $hi]) {
+    check("challenge $discipline goal below range", $message(fn () => $chs->create($host, uuid(), $chInput(['discipline' => $discipline, 'format' => 'goal', 'goal' => $lo - 1]), null)) === 'Cíl je mimo povolený rozsah.');
+    check("challenge $discipline goal above range", $message(fn () => $chs->create($host, uuid(), $chInput(['discipline' => $discipline, 'format' => 'goal', 'goal' => $hi + 1]), null)) === 'Cíl je mimo povolený rozsah.');
+    check("challenge $discipline goal edges ok", !throws(fn () => $chs->create($fresh(), uuid(), $chInput(['discipline' => $discipline, 'format' => 'goal', 'goal' => $lo]), null))
+        && !throws(fn () => $chs->create($fresh(), uuid(), $chInput(['discipline' => $discipline, 'format' => 'goal', 'goal' => $hi]), null)));
+}
+check('challenge bad days', $message(fn () => $chs->create($host, uuid(), $chInput(['days' => 5]), null)) === 'Taková délka výzvy není.');
+check('challenge missing days', $message(fn () => $chs->create($host, uuid(), ['kind' => 'challenge', 'body' => 'x', 'challenge' => ['discipline' => 'average']], null)) === 'Taková délka výzvy není.');
+check('challenge start in 31 days', $message(fn () => $chs->create($host, uuid(), $chInput(['startsAt' => gmdate('Y-m-d\TH:i:s\Z', time() + 31 * 86400)]), null)) === 'Výzva může začít nejpozději za 30 dní.');
+check('challenge description 501', $message(fn () => $chs->create($host, uuid(), $chInput(['description' => str_repeat('a', 501)]), null)) === 'Popis může mít nejvýše 500 znaků.');
+check('challenge description 500 ok', !throws(fn () => $chs->create($fresh(), uuid(), $chInput(['description' => str_repeat('a', 500)]), null)));
+
+// Zapojení a odchod
+$joinId = $chs->create($host, uuid(), $chInput(), null)['id'];
+$joined = $chs->joinChallenge($ben, $joinId)['post']['challenge'];
+check('challenge join', $joined['participants'] === 1 && $joined['joined'] === true && $joined['me'] === ['value' => null, 'rank' => null, 'completedAt' => null]);
+check('challenge author sees not joined', $chs->show($host, $joinId)['challenge']['joined'] === false && $chs->show($host, $joinId)['challenge']['participants'] === 1);
+$again = $chs->joinChallenge($ben, $joinId)['post']['challenge'];
+check('challenge join twice no change', $again['participants'] === 1 && $again['joined'] === true);
+$left = $chs->leaveChallenge($ben, $joinId)['post']['challenge'];
+check('challenge leave', $left['participants'] === 0 && $left['joined'] === false && $left['me'] === null);
+check('challenge leave twice no change', $chs->leaveChallenge($ben, $joinId)['post']['challenge']['participants'] === 0);
+// Odchod smaže i zápasy a upraví completed_count
+$chsRepo = new SocialRepository($social);
+$joinPostId = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$joinId])['id'];
+$chs->joinChallenge($ben, $joinId);
+$social->query('UPDATE social_challenge_entries SET value = 90, reached_at = UTC_TIMESTAMP(), completed_at = UTC_TIMESTAMP() WHERE post_id = ? AND user_id = ?', [$joinPostId, $ben]);
+$social->query('UPDATE social_challenges SET completed_count = 1 WHERE post_id = ?', [$joinPostId]);
+$social->insert('social_challenge_matches', ['post_id' => $joinPostId, 'user_id' => $ben, 'match_uuid' => uuid(), 'value' => 90, 'finished_at' => gmdate('Y-m-d H:i:s')]);
+$chs->leaveChallenge($ben, $joinId);
+$counts = $social->fetch('SELECT participant_count, completed_count FROM social_challenges WHERE post_id = ?', [$joinPostId]);
+check('challenge leave clears matches and counts', (int) $counts['participant_count'] === 0 && (int) $counts['completed_count'] === 0
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_challenge_matches WHERE post_id = ?', [$joinPostId])['n'] === 0
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_challenge_entries WHERE post_id = ?', [$joinPostId])['n'] === 0);
+$friendsOnly = $chs->create($host, uuid(), $chInput() + ['audience' => 'friends'], null)['id'];
+check('challenge outside audience not found', throws(fn () => $chs->joinChallenge($ben, $friendsOnly), SocialNotFound::class));
+$onlyMe = $chs->create($host, uuid(), $chInput() + ['audience' => 'me'], null)['id'];
+check('challenge hidden audience not found', throws(fn () => $chs->joinChallenge($ben, $onlyMe), SocialNotFound::class));
+$plainId = $chs->create($host, uuid(), ['kind' => 'text', 'body' => 'Jen text'], null)['id'];
+check('challenge join non-challenge', $message(fn () => $chs->joinChallenge($ben, $plainId)) === 'Tohle není výzva.');
+
+// Top a me (hodnoty doplní zápasy; tady přímo v DB)
+$board = $chs->create($host, uuid(), $chInput(['discipline' => 'legDarts']), null)['id'];
+$boardId = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$board])['id'];
+foreach ([$host, $ben, $dana] as $u) {
+    $chs->joinChallenge($u, $board);
+}
+$set = static fn (int $u, ?float $v, ?string $at) => $social->query('UPDATE social_challenge_entries SET value = ?, reached_at = ? WHERE post_id = ? AND user_id = ?', [$v, $at, $boardId, $u]);
+$set($host, 18, '2026-12-02 10:00:00');
+$set($ben, 15, '2026-12-03 10:00:00');
+$set($dana, null, null);
+$top = $chs->show($dana, $board)['challenge'];
+check('challenge legDarts ranks ascending', array_column($top['top'], 'rank') === [1, 2] && array_column($top['top'], 'value') === [15.0, 18.0]
+    && $top['top'][0]['author']['username'] === 'ben' && $top['me'] === ['value' => null, 'rank' => null, 'completedAt' => null]);
+check('challenge me rank', $chs->show($host, $board)['challenge']['me']['rank'] === 2 && $chs->show($ben, $board)['challenge']['me']['rank'] === 1);
+$chOut = $chs->show($cyril, $board);
+check('challenge top for non-joined viewer', $chOut['challenge']['joined'] === false && count($chOut['challenge']['top']) === 2);
+check('challenge goal has no top', $chs->show($host, $chs->create($host, uuid(), $chInput(['discipline' => 'wins', 'goal' => 3]), null)['id'])['challenge']['top'] === []);
+$board2 = $chs->create($host, uuid(), $chInput(['discipline' => 'average']), null)['id'];
+$board2Id = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$board2])['id'];
+foreach ([$host, $ben] as $u) {
+    $chs->joinChallenge($u, $board2);
+}
+$social->query('UPDATE social_challenge_entries SET value = 70, reached_at = ? WHERE post_id = ? AND user_id = ?', ['2026-12-05 10:00:00', $board2Id, $host]);
+$social->query('UPDATE social_challenge_entries SET value = 70, reached_at = ? WHERE post_id = ? AND user_id = ?', ['2026-12-04 10:00:00', $board2Id, $ben]);
+$tie = $chs->show($host, $board2)['challenge'];
+check('challenge tie goes to earlier reached_at', $tie['top'][0]['author']['username'] === 'ben' && $tie['me']['rank'] === 2);
+check('challenge top lists leaderboard repo', array_column($chsRepo->challenges()->leaderboard($board2Id, 10), 'user_id') === [$ben, $host]);
+
+// Konec výzvy
+$endId = $chs->create($host, uuid(), $chInput(), null)['id'];
+$endPostId = (int) $social->fetch('SELECT id FROM social_posts WHERE uuid = ?', [$endId])['id'];
+$chs->joinChallenge($ben, $endId);
+$social->query("UPDATE social_challenges SET ends_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE post_id = ?", [$endPostId]);
+check('challenge ended rejects join', $message(fn () => $chs->joinChallenge($dana, $endId)) === 'Výzva už skončila.');
+check('challenge ended rejects leave', $message(fn () => $chs->leaveChallenge($ben, $endId)) === 'Výzva už skončila.');
+check('challenge ended flag', $chs->show($ben, $endId)['challenge']['ended'] === true && $chs->show($ben, $endId)['challenge']['joined'] === true);
+
+// Úpravy
+$editId = $chs->create($host, uuid(), $chInput(), null)['id'];
+check('challenge editable before participants', $chs->show($host, $editId)['editable'] === ['body', 'location', 'audience', 'comments']);
+check('challenge body edit before participants', $chs->edit($host, $editId, ['body' => 'Nový název'])['body'] === 'Nový název');
+check('challenge edit empty title', $message(fn () => $chs->edit($host, $editId, ['body' => ' '])) === 'Napiš název výzvy.');
+check('challenge edit long title', $message(fn () => $chs->edit($host, $editId, ['body' => str_repeat('a', 101)])) === 'Název výzvy může mít nejvýše 100 znaků.');
+$chs->joinChallenge($ben, $editId);
+check('challenge editable after participants', $chs->show($host, $editId)['editable'] === ['location', 'audience', 'comments']);
+check('challenge edit lock', throws(fn () => $chs->edit($host, $editId, ['body' => 'Jiný název'])));
+check('challenge location after participants', $chs->edit($host, $editId, ['location' => ['name' => 'Praha']])['location']['name'] === 'Praha');
+
+// Starý klient
+$oldCh = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldCh->setClientKinds(['post']);
+$oldChallenge = $oldCh->show($host, $editId);
+check('old client sees challenge as placeholder', $oldChallenge['kind'] === 'text' && $oldChallenge['body'] === "Tenhle příspěvek potřebuje novější Dartiqo.\n\nNový název"
+    && !array_key_exists('challenge', $oldChallenge));
+
 $photos->delete(null);
 @rmdir(dirname($photoFile));
 

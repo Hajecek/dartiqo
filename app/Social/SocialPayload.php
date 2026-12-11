@@ -28,6 +28,21 @@ final class SocialPayload
     public const QUIZ_QUESTION_LENGTH = 300;
     /** Otázka This or That (body). */
     public const THIS_OR_THAT_QUESTION_LENGTH = 300;
+    /** Název výzvy (body) má nejvýš tolik znaků. */
+    public const CHALLENGE_TITLE_LENGTH = 100;
+    public const CHALLENGE_DESCRIPTION_LENGTH = 500;
+    /** Délky výzvy ve dnech. */
+    public const CHALLENGE_DAYS = [1, 3, 7, 14, 30];
+    /** Nejdál dopředu (dny), kdy výzva smí začít. */
+    public const CHALLENGE_MAX_START_DAYS = 30;
+    /** Disciplíny výzev: [výchozí formát, nejmenší cíl, největší cíl]. */
+    public const CHALLENGE_DISCIPLINES = [
+        'average' => ['leaderboard', 20, 120],
+        'oneEighties' => ['goal', 1, 500],
+        'checkout' => ['leaderboard', 2, 170],
+        'legDarts' => ['leaderboard', 9, 50],
+        'wins' => ['goal', 1, 200],
+    ];
     public const REPORT_REASONS = ['spam', 'abuse', 'inappropriate', 'other'];
     public const MAX_BODY = 2000;
     public const MAX_COMMENT = 1000;
@@ -305,6 +320,70 @@ final class SocialPayload
             'correct' => $position,
             'explanation' => $explanation === '' ? null : $explanation,
             'hours' => $hours,
+        ];
+    }
+
+    /**
+     * Výzva {discipline, format?, goal?, startsAt?, days, description?}. U žebříčku se cíl ignoruje.
+     * Začátek je teď, nebo zvolený čas nejdál 30 dní dopředu (čas v minulosti se bere jako teď).
+     *
+     * @param array<string, mixed> $raw
+     * @return array{discipline: string, format: string, goal: ?float, starts_at: string, ends_at: string, description: ?string}
+     */
+    public static function challenge(array $raw): array
+    {
+        $discipline = $raw['discipline'] ?? null;
+        if (!is_string($discipline) || !isset(self::CHALLENGE_DISCIPLINES[$discipline])) {
+            throw new InvalidArgumentException('Taková disciplína ve výzvě není.');
+        }
+        [$defaultFormat, $min, $max] = self::CHALLENGE_DISCIPLINES[$discipline];
+        $format = $raw['format'] ?? $defaultFormat;
+        if (!in_array($format, ['leaderboard', 'goal'], true)) {
+            throw new InvalidArgumentException('Takový formát výzvy není.');
+        }
+        $goal = null;
+        if ($format === 'goal') {
+            $value = $raw['goal'] ?? null;
+            if ($value === null || $value === '' || is_bool($value)) {
+                throw new InvalidArgumentException('Zadej cíl výzvy.');
+            }
+            if (!is_numeric($value)) {
+                throw new InvalidArgumentException('Cíl je mimo povolený rozsah.');
+            }
+            $goal = round((float) $value, $discipline === 'average' ? 1 : 0);
+            if ($goal < $min || $goal > $max) {
+                throw new InvalidArgumentException('Cíl je mimo povolený rozsah.');
+            }
+        }
+        $now = time();
+        $start = $now;
+        $startsAt = $raw['startsAt'] ?? null;
+        if ($startsAt !== null && $startsAt !== '') {
+            $parsed = is_string($startsAt) ? strtotime($startsAt) : false;
+            if ($parsed === false) {
+                throw new InvalidArgumentException('Neplatný začátek výzvy.');
+            }
+            if ($parsed > $now + self::CHALLENGE_MAX_START_DAYS * 86400) {
+                throw new InvalidArgumentException('Výzva může začít nejpozději za 30 dní.');
+            }
+            $start = max($now, $parsed);
+        }
+        $days = filter_var($raw['days'] ?? null, FILTER_VALIDATE_INT);
+        if (!in_array($days, self::CHALLENGE_DAYS, true)) {
+            throw new InvalidArgumentException('Taková délka výzvy není.');
+        }
+        $description = self::text($raw['description'] ?? '', PHP_INT_MAX, 'Popis');
+        if (mb_strlen($description) > self::CHALLENGE_DESCRIPTION_LENGTH) {
+            throw new InvalidArgumentException('Popis může mít nejvýše 500 znaků.');
+        }
+
+        return [
+            'discipline' => $discipline,
+            'format' => $format,
+            'goal' => $goal,
+            'starts_at' => gmdate('Y-m-d H:i:s', $start),
+            'ends_at' => gmdate('Y-m-d H:i:s', $start + $days * 86400),
+            'description' => $description === '' ? null : $description,
         ];
     }
 
