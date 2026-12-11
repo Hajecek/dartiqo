@@ -28,6 +28,7 @@ use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
 use App\Social\SocialPayload;
 use App\Social\SocialPhotoStorage;
+use App\Social\Stories\StoryRepository;
 use App\Social\SocialQuotaExceeded;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
@@ -1791,6 +1792,22 @@ check('opponent lobby without reader refused', $message(fn () => $noReader->lobb
 $oldOpp = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
 $oldView = $oldOpp->show($op3, $accId);
 check('old client sees opponent as placeholder', $oldView['kind'] === 'text' && str_starts_with($oldView['body'], 'Tenhle příspěvek potřebuje novější Dartiqo.') && !array_key_exists('editable', $oldView));
+
+// Stories
+check('stories table', $hasTable('social_stories'));
+check('story views table', $hasTable('social_story_views'));
+check('maintenance row', (int) $social->pdo()->query("SELECT COUNT(*) FROM social_maintenance WHERE name = 'stories_cleanup'")->fetchColumn() === 1);
+$storyRepo = new StoryRepository($social);
+$nowS = gmdate('Y-m-d H:i:s');
+$sid = $storyRepo->create(['uuid' => uuid(), 'author_id' => $anna, 'background_kind' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]', 'audience' => 'everyone', 'bytes' => 0, 'created_at' => $nowS, 'expires_at' => gmdate('Y-m-d H:i:s', time() + 86400)]);
+check('repo active count', $storyRepo->activeCount($anna, $nowS) === 1);
+check('repo first view counts', $storyRepo->markViewed($sid, $ben) === true && $storyRepo->markViewed($sid, $ben) === false);
+check('repo view_count once', (int) $social->pdo()->query("SELECT view_count FROM social_stories WHERE id = {$sid}")->fetchColumn() === 1);
+$storyRepo->react($sid, $ben, '🔥');
+check('repo reaction stored', ($storyRepo->viewsOf($ben, [$sid])[$sid]['reaction'] ?? null) === '🔥');
+check('repo claim cleanup once', $storyRepo->claimCleanup($nowS, 600) === true && $storyRepo->claimCleanup($nowS, 600) === false);
+$storyRepo->delete($sid);
+check('repo delete cascades views', (int) $social->pdo()->query("SELECT COUNT(*) FROM social_story_views WHERE story_id = {$sid}")->fetchColumn() === 0);
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));
