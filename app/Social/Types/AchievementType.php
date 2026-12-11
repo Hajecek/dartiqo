@@ -40,7 +40,7 @@ final class AchievementType extends AbstractType
         $detail = self::text($raw['detail'] ?? null);
         $value = $raw['value'] ?? null;
         $date = $raw['date'] ?? null;
-        if (!is_string($key) || preg_match('/^[a-z0-9-]{1,120}$/', $key) !== 1
+        if (!is_string($key) || preg_match('/^[a-z0-9_:-]{1,120}$/', $key) !== 1
             || $title === '' || mb_strlen($title) > 80 || mb_strlen($detail) > 160
             || ($value !== null && (!is_string($value) || mb_strlen($value) > 24))
             || ($date !== null && !self::validDate($date))) {

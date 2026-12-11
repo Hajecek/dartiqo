@@ -864,12 +864,14 @@ $careerAch = static function (int $careerId, string $key, string $title = 'Mistr
 $ownCid = str_repeat('a', 24);
 $foreignCid = str_repeat('b', 24);
 $inactiveCid = str_repeat('c', 24);
-$careerAch($career($anna, $ownCid), 'title-2027');
-$careerAch($career($ben, $foreignCid), 'title-2027');
-$careerAch($career($anna, $inactiveCid, 'deleted'), 'title-2027');
+$ownCareerId = $career($anna, $ownCid);
+$careerAch($ownCareerId, 'title:42');
+$careerAch($ownCareerId, 'first_title', 'První titul');
+$careerAch($career($ben, $foreignCid), 'title:42');
+$careerAch($career($anna, $inactiveCid, 'deleted'), 'title:42');
 $careerSvc = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos, null, new SocialCareerAchievements($careerDb));
 $careerSvc->setClientKinds(['post', 'achievement']);
-$careerInput = static fn (string $cid, string $key = 'title-2027', string $title = 'Podvrh'): array => ['kind' => 'achievement', 'achievement' => [
+$careerInput = static fn (string $cid, string $key = 'title:42', string $title = 'Podvrh'): array => ['kind' => 'achievement', 'achievement' => [
     'source' => 'career', 'key' => $key, 'title' => $title, 'careerId' => $cid]];
 $careerPost = $careerSvc->create($anna, uuid(), $careerInput($ownCid), null);
 check('career achievement verified', $careerPost['kind'] === 'achievement' && $careerPost['achievement']['careerId'] === $ownCid);
@@ -887,13 +889,16 @@ $rejected = static function (callable $fn): bool {
 $withValue = $careerInput($ownCid);
 $withValue['achievement']['value'] = 'PODVRH';
 check('career achievement value dropped', $careerSvc->create($anna, uuid(), $withValue, null)['achievement']['value'] === null);
+check('career key with underscore ok', $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'first_title'), null)['achievement']['title'] === 'První titul');
+check('key with uppercase rejected', throws(fn () => $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'Title:42'), null)));
+check('key with space rejected', throws(fn () => $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'title 42'), null)));
 check('foreign career rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($foreignCid), null)));
 check('unknown key rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'nope'), null)));
 check('inactive career rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($inactiveCid), null)));
 check('career achievement without verifier rejected', $rejected(fn () => $ach->create($anna, uuid(), $careerInput($ownCid), null)));
 $queries = (new \App\Career\CareerEngine($careerDb, $main))->queries;
 $apiRow = $queries->achievements(['id' => (int) $careerDb->fetch('SELECT id FROM career_saves WHERE public_id = ?', [$ownCid])['id']]);
-check('career api exposes key', count($apiRow) === 1 && $apiRow[0]['key'] === 'title-2027' && $apiRow[0]['title'] === 'Mistr 2027');
+check('career api exposes key', count($apiRow) === 2 && in_array('title:42', array_column($apiRow, 'key'), true) && in_array('first_title', array_column($apiRow, 'key'), true));
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));
