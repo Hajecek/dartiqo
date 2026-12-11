@@ -743,6 +743,47 @@ check('stale edit decision rejected under lock', throws(fn () => $repoRace->upda
     && $svc->show($anna, $pr['id'])['body'] === $pr['body']);
 check('edit poll location after vote', $svc->edit($anna, $pv['id'], ['location' => ['name' => 'Bar']])['location']['name'] === 'Bar');
 
+// Společný základ hlasování (anketa, This or That, kvíz)
+$columns = static function (string $table) use ($social, $socialTest): array {
+    $out = [];
+    foreach ($social->fetchAll('SELECT COLUMN_NAME, IS_NULLABLE, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', [$socialTest, $table]) as $c) {
+        $out[$c['COLUMN_NAME']] = $c;
+    }
+
+    return $out;
+};
+$pollCols = $columns('social_polls');
+$optionCols = $columns('social_poll_options');
+check('migration adds voting modes', ($pollCols['mode']['COLUMN_TYPE'] ?? null) === "enum('poll','this_or_that','quiz')"
+    && isset($pollCols['correct_option_id'], $pollCols['explanation'], $optionCols['media_id'])
+    && ($pollCols['closes_at']['IS_NULLABLE'] ?? null) === 'YES');
+$fresh = $svc->create($anna, uuid(), $poll(['options' => ['a', 'b']]), null);
+check('poll keeps working', ($fresh['poll']['mode'] ?? null) === 'poll'
+    && array_map(static fn (array $o): array => [array_key_exists('photo', $o), $o['photo'] ?? null], $fresh['poll']['options']) === [[true, null], [true, null]]
+    && $social->fetch('SELECT mode FROM social_polls WHERE post_id = ?', [(int) $fresh['cursor']])['mode'] === 'poll');
+$social->query('UPDATE social_polls SET closes_at = NULL WHERE post_id = ?', [(int) $fresh['cursor']]);
+$open = $svc->show($ben, $fresh['id'])['poll'];
+$r = null;
+try {
+    $r = $svc->vote($ben, $fresh['id'], [$fresh['poll']['options'][1]['id']]);
+} catch (InvalidArgumentException) {
+}
+check('open-ended quiz accepts votes', $open['closesAt'] === null && $open['closed'] === false && $r !== null
+    && $r['poll']['closesAt'] === null && $r['poll']['closed'] === false && $r['poll']['voters'] === 1
+    && $svc->show($ben, $fresh['id'])['poll']['myVotes'] === [$fresh['poll']['options'][1]['id']]);
+$svc->delete($anna, $fresh['id']);
+// Možnost ukazuje na médium téhož příspěvku podle pozice, správná odpověď se ukládá podle indexu.
+$repoVote = new SocialRepository($social);
+$host = $svc->create($anna, uuid(), ['kind' => 'post', 'body' => 'host', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'photo']])], null, [$jpeg(400, 300), $jpeg(300, 400)]);
+$hostId = (int) $host['cursor'];
+$repoVote->insertPoll($hostId, ['mode' => 'this_or_that', 'options' => [['label' => 'A', 'media_position' => 1], ['label' => 'B', 'media_position' => null]], 'hours' => null, 'multiple' => false, 'anonymous' => false, 'changeable' => true, 'correct' => 1, 'explanation' => 'Proto.']);
+$stored = $repoVote->polls([$hostId], $ben)[$hostId];
+$mediaIds = array_column($repoVote->media([$hostId])[$hostId], 'id', 'position');
+check('poll option media and correct answer stored', $stored['poll']['mode'] === 'this_or_that' && $stored['poll']['closes_at'] === null
+    && (int) $stored['options'][0]['media_id'] === (int) $mediaIds[1] && $stored['options'][1]['media_id'] === null
+    && (int) $stored['poll']['correct_option_id'] === (int) $stored['options'][1]['id'] && $stored['poll']['explanation'] === 'Proto.');
+$svc->delete($anna, $host['id']);
+
 // Kompatibilita: starší aplikace dostane nové druhy ve tvaru, který zná.
 $old = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
 $oldText = $old->show($hana, $textPostId);

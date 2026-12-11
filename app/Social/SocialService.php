@@ -7,7 +7,7 @@ namespace App\Social;
 use App\Repositories\MomentRepository;
 use App\Repositories\UserRepository;
 use App\Social\Types\CreateContext;
-use App\Social\Types\PollType;
+use App\Social\Types\VotingType;
 use App\Social\Types\PresentContext;
 use App\Social\Types\SocialPostTypes;
 use InvalidArgumentException;
@@ -567,10 +567,12 @@ final class SocialService
         $post = $this->visiblePost($viewerId, $uuid);
         $postId = (int) $post['id'];
         $data = $this->repo->polls([$postId], $viewerId)[$postId] ?? null;
-        if ($data === null) {
+        $type = SocialPostTypes::get((string) $post['kind']);
+        if ($data === null || !$type instanceof VotingType) {
             throw new InvalidArgumentException('Tenhle příspěvek není anketa.');
         }
-        if (strtotime($data['poll']['closes_at'] . ' UTC') <= time()) {
+        // closes_at NULL = hlasování bez konce.
+        if ($data['poll']['closes_at'] !== null && strtotime($data['poll']['closes_at'] . ' UTC') <= time()) {
             throw new InvalidArgumentException('Hlasování už skončilo.');
         }
         if (!is_array($optionIds)) {
@@ -599,11 +601,13 @@ final class SocialService
         if ($chosen === [] && $mine === []) {
             throw new InvalidArgumentException('Vyber odpověď.');
         }
+        $type->beforeVote($data, $viewerId, (int) $post['author_id'], $chosen);
         if ($mine !== $sorted) {
             $this->repo->vote($postId, $viewerId, $chosen);
         }
+        $ctx = new PresentContext($viewerId, [], $this->repo->polls([$postId], $viewerId), $this->repo->media([$postId]));
 
-        return ['poll' => PollType::presentData($this->repo->polls([$postId], $viewerId)[$postId])];
+        return ['poll' => $type->presentPoll($ctx->polls[$postId], $ctx, $post)];
     }
 
     /**
@@ -844,7 +848,8 @@ final class SocialService
             throw new SocialNotFound('Příspěvek neexistuje nebo ho nevidíš.');
         }
         $id = (int) $post['id'];
-        $polls = $post['kind'] === 'poll' ? $this->repo->polls([$id], $viewerId) : [];
+        $voting = in_array($post['kind'], VotingType::KINDS, true);
+        $polls = $voting ? $this->repo->polls([$id], $viewerId) : [];
         $allowed = SocialPostTypes::get((string) $post['kind'])->editable($post, new PresentContext($viewerId, [], $polls));
         $fields = [];
         $links = null;
@@ -857,7 +862,7 @@ final class SocialService
         }
         if ($touched('body')) {
             $body = SocialPayload::body($input['body']);
-            if ($body === '' && (in_array($post['kind'], ['text', 'poll'], true) || ($post['kind'] === 'post' && ($this->repo->media([$id])[$id] ?? []) === []))) {
+            if ($body === '' && (in_array($post['kind'], ['text', ...VotingType::KINDS], true) || ($post['kind'] === 'post' && ($this->repo->media([$id])[$id] ?? []) === []))) {
                 throw new InvalidArgumentException('Napiš text příspěvku.');
             }
             if ($body !== (string) $post['body']) {
@@ -890,7 +895,7 @@ final class SocialService
         if ($touched('comments') && $input['comments'] !== null) {
             $fields['comment_policy'] = SocialPayload::commentPolicy($input['comments']);
         }
-        $this->repo->updatePost($id, $fields, $links, $edited, $post['kind'] === 'poll' && isset($fields['body']));
+        $this->repo->updatePost($id, $fields, $links, $edited, $voting && isset($fields['body']));
 
         return $this->single($viewerId, (array) $this->repo->post($uuid));
     }
@@ -987,7 +992,7 @@ final class SocialService
             }
         }
         $moments = $this->people->moments($momentPairs);
-        $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'poll'));
+        $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => in_array($r['kind'], VotingType::KINDS, true)));
         $polls = $this->repo->polls(array_values($pollIds), $viewerId);
         $mentionIds = $this->repo->mentions($ids);
         $mentioned = $this->people->users(array_merge([], ...array_values($mentionIds)));
@@ -995,7 +1000,7 @@ final class SocialService
         $posts = array_map(function (array $r) use ($viewerId, $authors, $media, $polls, $reactions, $emojis, $postMedia, $moments, $mentionIds, $mentioned, $blocked): array {
             $items = $postMedia[(int) $r['id']] ?? [];
             [$shown, $photo] = $this->forClient($r, $items);
-            $out = $this->presentPost($viewerId, $shown, $authors, $media, $polls, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? []);
+            $out = $this->presentPost($viewerId, $shown, $authors, $media, $polls, $postMedia, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? []);
             if ($photo !== null) {
                 $out['photo'] = $photo;
             }
@@ -1097,12 +1102,14 @@ final class SocialService
      * @param array<string, mixed> $r
      * @param array<int, array<string, mixed>> $authors
      * @param array<string, array{video: bool, thumbnail: bool}> $media
+     * @param array<int, list<array<string, mixed>>> $postMedia řádky social_post_media podle id příspěvku
      * @param list<array{user_id: int, photo_path: string}> $reactions
      * @return array<string, mixed>
      */
-    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $polls, array $reactions = [], array $emojis = []): array
+    private function presentPost(int $viewerId, array $r, array $authors, array $media, array $polls, array $postMedia, array $reactions = [], array $emojis = []): array
     {
         $authorId = (int) $r['author_id'];
+        $ctx = new PresentContext($viewerId, $media, $polls, $postMedia);
 
         return [
             'id' => $r['uuid'],
@@ -1126,8 +1133,8 @@ final class SocialService
             'reactions' => array_values(array_filter(array_map(static fn (array $x): ?array => isset($authors[$x['user_id']])
                 ? ['author' => $authors[$x['user_id']], 'photoKey' => basename($x['photo_path'], '.jpg')]
                 : null, $reactions))),
-        ] + ($authorId === $viewerId ? ['editable' => $r['status'] === 'visible' ? SocialPostTypes::get((string) $r['kind'])->editable($r, new PresentContext($viewerId, $media, $polls)) : []] : [])
-          + SocialPostTypes::get((string) $r['kind'])->present($r, new PresentContext($viewerId, $media, $polls)) + [
+        ] + ($authorId === $viewerId ? ['editable' => $r['status'] === 'visible' ? SocialPostTypes::get((string) $r['kind'])->editable($r, $ctx) : []] : [])
+          + SocialPostTypes::get((string) $r['kind'])->present($r, $ctx) + [
             'moment' => null,
             'match' => null,
             'photo' => null,
