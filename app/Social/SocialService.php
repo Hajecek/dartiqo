@@ -608,7 +608,31 @@ final class SocialService
         }
         $ctx = new PresentContext($viewerId, [], $this->repo->polls([$postId], $viewerId), $this->repo->media([$postId]));
 
-        return ['poll' => $type->presentPoll($ctx->polls[$postId], $ctx, $post)];
+        $poll = $type->presentPoll($ctx->polls[$postId], $ctx, $post);
+
+        return ['poll' => $this->clientKnows((string) $post['kind']) ? $poll : self::legacyPoll($poll, (string) $post['created_at'])];
+    }
+
+    /**
+     * Hlasování v podobě, kterou zná starší aplikace (This or That jako anketa): bez fotek možností
+     * a s closesAt vždy jako text. Bez konce = vytvoření + 100 let, closed false.
+     *
+     * @param array<string, mixed> $poll
+     * @return array<string, mixed>
+     */
+    private static function legacyPoll(array $poll, string $createdAt): array
+    {
+        $poll['options'] = array_map(static function (array $o): array {
+            unset($o['photo']);
+
+            return $o;
+        }, $poll['options']);
+        if ($poll['closesAt'] === null) {
+            $poll['closesAt'] = (new \DateTimeImmutable($createdAt, new \DateTimeZone('UTC')))->modify('+100 years')->format('Y-m-d\TH:i:s\Z');
+            $poll['closed'] = false;
+        }
+
+        return $poll;
     }
 
     /**
@@ -1010,6 +1034,9 @@ final class SocialService
             $out = $this->presentPost($viewerId, $shown, $authors, $media, $polls, $postMedia, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? []);
             if ($photo !== null) {
                 $out['photo'] = $photo;
+            }
+            if ($shown['kind'] === 'poll' && $r['kind'] !== 'poll' && $out['poll'] !== null) {
+                $out['poll'] = self::legacyPoll($out['poll'], (string) $r['created_at']);
             }
             if ($shown['kind'] === $r['kind'] && $this->clientKnows((string) $r['kind'])) {
                 $out += ['media' => self::presentMedia($r, $items, $moments)];

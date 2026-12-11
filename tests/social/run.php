@@ -859,6 +859,74 @@ foreach ([$qId, $qOpenId, $qTimedId] as $id) {
     $qz->delete($anna, $id);
 }
 
+// This or That: přesně dvě možnosti, každá s volitelnou fotkou.
+$tt = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$tt->setClientKinds(['post', 'this_or_that']);
+$tot = static fn (array $t, array $meta = [], string $body = 'Co radši?'): array => ['kind' => 'this_or_that', 'body' => $body, 'thisOrThat' => $t]
+    + ($meta === [] ? [] : ['mediaMeta' => json_encode($meta)]);
+$ttFiles = static fn (): array => glob($root . '/storage/social/' . $anna . '/*') ?: [];
+$ttFilesBefore = count($ttFiles());
+// Pořadí souborů jde podle mediaMeta: první soubor patří možnosti 1.
+$ttTwo = $tt->create($anna, $ttTwoId = uuid(), $tot(['options' => [['label' => 'Steel'], ['label' => 'Soft']]], [['type' => 'photo', 'option' => 1], ['type' => 'photo', 'option' => 0]]), null, [$jpeg(800, 1200), $jpeg(3200, 1600)]);
+$ttBase = '/api/v1/social/posts/' . $ttTwoId . '/media/';
+$ttOpts = $ttTwo['poll']['options'] ?? [];
+check('this_or_that two photos', $ttTwo['kind'] === 'this_or_that' && $ttTwo['poll']['mode'] === 'this_or_that' && count($ttOpts) === 2
+    && array_column($ttOpts, 'label') === ['Steel', 'Soft']
+    && $ttOpts[0]['photo']['url'] === $ttBase . '0' && $ttOpts[0]['photo']['width'] === 1600 && $ttOpts[0]['photo']['height'] === 800
+    && $ttOpts[1]['photo']['url'] === $ttBase . '1' && $ttOpts[1]['photo']['width'] === 800 && $ttOpts[1]['photo']['height'] === 1200
+    && $ttTwo['poll']['multiple'] === false && $ttTwo['poll']['anonymous'] === false && $ttTwo['poll']['changeable'] === true
+    && $ttTwo['poll']['closesAt'] === null && $ttTwo['poll']['closed'] === false
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_post_media WHERE post_id = ? AND size_bytes > 0', [(int) $ttTwo['cursor']])['n'] === 2
+    && count($ttFiles()) === $ttFilesBefore + 2);
+$ttOne = $tt->create($anna, $ttOneId = uuid(), $tot(['options' => [['label' => 'Ráno'], ['label' => 'Večer']], 'hours' => 24], [['type' => 'photo', 'option' => 0]]), null, [$jpeg(600, 600)]);
+check('this_or_that one photo', $ttOne['poll']['options'][0]['photo']['url'] === '/api/v1/social/posts/' . $ttOneId . '/media/0'
+    && $ttOne['poll']['options'][0]['photo']['width'] === 600 && $ttOne['poll']['options'][1]['photo'] === null
+    && $ttOne['poll']['closesAt'] !== null && count($ttOne['media']) === 1);
+$ttNone = $tt->create($anna, $ttNoneId = uuid(), $tot(['options' => [['label' => 'Pivo'], ['label' => 'Limo']]]), null);
+check('this_or_that no photos', array_column($ttNone['poll']['options'], 'photo') === [null, null] && $ttNone['media'] === []
+    && array_column($ttNone['poll']['options'], 'label') === ['Pivo', 'Limo']);
+$ttIds = array_column($ttOpts, 'id');
+$tt->vote($ben, $ttTwoId, [$ttIds[0]]);
+$ttChanged = $tt->vote($ben, $ttTwoId, [$ttIds[1]]);
+check('this_or_that vote and change', $ttChanged['poll']['myVotes'] === [$ttIds[1]] && array_column($ttChanged['poll']['options'], 'votes') === [0, 1]
+    && $ttChanged['poll']['voters'] === 1 && $message(fn () => $tt->vote($ben, $ttTwoId, $ttIds)) === 'V téhle anketě jde vybrat jen jedna odpověď.');
+$ttShape = static fn (array $t, array $meta = [], array $files = [], string $body = 'Co radši?'): ?string => $message(fn () => $tt->create($anna, uuid(), $tot($t, $meta, $body), null, $files));
+$ttPair = ['options' => [['label' => 'A'], ['label' => 'B']]];
+$ttPosts = $postCount();
+check('this_or_that shape', $ttShape(['options' => [['label' => 'A']]]) === 'This or That má přesně dvě možnosti.'
+    && $ttShape(['options' => [['label' => 'A'], ['label' => 'B'], ['label' => 'C']]]) === 'This or That má přesně dvě možnosti.'
+    && $ttShape(['options' => [['label' => 'A'], ['label' => ' ']]]) === 'This or That má přesně dvě možnosti.'
+    && $ttShape([]) === 'This or That má přesně dvě možnosti.'
+    && $ttShape(['options' => [['label' => 'Bull'], ['label' => 'bull']]]) === 'Dvě možnosti jsou stejné.'
+    && $ttShape($ttPair, [['type' => 'photo', 'option' => 0], ['type' => 'photo', 'option' => 0]], [$jpeg(10, 10), $jpeg(10, 10)]) === 'Každá možnost potřebuje fotku jen jednu.'
+    && $ttShape($ttPair, [['type' => 'video', 'option' => 0, 'durationMs' => 1000]], [$mp4()]) === 'Do This or That patří jen fotky.'
+    && $ttShape($ttPair + ['hours' => 5]) === 'Taková délka hlasování není.'
+    && $ttShape($ttPair, [], [], ' ') === 'Napiš otázku.'
+    && $ttShape($ttPair, [], [], str_repeat('q', 301)) === 'Otázka může mít nejvýše 300 znaků.'
+    && $ttShape($ttPair, [['type' => 'photo', 'option' => 2]], [$jpeg(10, 10)]) !== null
+    && $ttShape($ttPair, [['type' => 'photo', 'option' => 0]]) !== null
+    && $postCount() === $ttPosts && count($ttFiles()) === $ttFilesBefore + 3);
+check('this_or_that body edit limit', $message(fn () => $tt->edit($anna, $ttNoneId, ['body' => str_repeat('q', 301)])) === 'Otázka může mít nejvýše 300 znaků.');
+$oldTt = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldTot = $oldTt->show($dana, $ttTwoId);
+$oldTotVote = $oldTt->vote($dana, $ttOneId, [$ttOne['poll']['options'][0]['id']]);
+check('old client sees this_or_that as poll', $oldTot['kind'] === 'poll' && count($oldTot['poll']['options']) === 2
+    && is_string($oldTot['poll']['closesAt']) && $oldTot['poll']['closed'] === false
+    && $oldTot['poll']['closesAt'] === gmdate('Y-m-d\TH:i:s\Z', strtotime($oldTot['createdAt'] . ' +100 years'))
+    && !array_key_exists('photo', $oldTot['poll']['options'][0]) && !array_key_exists('media', $oldTot)
+    && array_column($oldTot['poll']['options'], 'label') === ['Steel', 'Soft']
+    && is_string($oldTotVote['poll']['closesAt']) && !array_key_exists('photo', $oldTotVote['poll']['options'][0]));
+$ttServed = $tt->mediaFile($ben, $ttTwoId, 0, false);
+check('this_or_that media served', $ttServed !== null && is_file($ttServed[0]) && $ttServed[1] === 'image/jpeg' && getimagesize($ttServed[0])[0] === 1600);
+foreach ([$ttTwoId, $ttOneId, $ttNoneId] as $id) {
+    $tt->delete($anna, $id);
+}
+$ttPostIds = [(int) $ttTwo['cursor'], (int) $ttOne['cursor'], (int) $ttNone['cursor']];
+check('this_or_that cascade', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_poll_options WHERE post_id IN (?, ?, ?)', $ttPostIds)['n'] === 0
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_polls WHERE post_id IN (?, ?, ?)', $ttPostIds)['n'] === 0
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_post_media WHERE post_id IN (?, ?, ?)', $ttPostIds)['n'] === 0
+    && count($ttFiles()) === $ttFilesBefore);
+
 // Kompatibilita: starší aplikace dostane nové druhy ve tvaru, který zná.
 $old = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
 $oldText = $old->show($hana, $textPostId);

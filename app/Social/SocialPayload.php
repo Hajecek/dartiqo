@@ -26,6 +26,8 @@ final class SocialPayload
     public const QUIZ_EXPLANATION_LENGTH = 280;
     /** Otázka kvízu (body) má nejvýš tolik znaků. */
     public const QUIZ_QUESTION_LENGTH = 300;
+    /** Otázka This or That (body). */
+    public const THIS_OR_THAT_QUESTION_LENGTH = 300;
     public const REPORT_REASONS = ['spam', 'abuse', 'inappropriate', 'other'];
     public const MAX_BODY = 2000;
     public const MAX_COMMENT = 1000;
@@ -307,12 +309,59 @@ final class SocialPayload
     }
 
     /**
+     * This or That: přesně dvě možnosti {label}, volitelná délka (null = bez konce) a fotky
+     * z mediaMeta [{type: 'photo', option: 0|1}], nejvýš jedna na možnost. Soubory media[] jdou v pořadí mediaMeta.
+     *
+     * @param array<string, mixed> $raw
+     * @return array{options: list<string>, hours: ?int, photos: list<int>} photos = index možnosti pro každý soubor
+     */
+    public static function thisOrThat(array $raw, mixed $mediaMeta): array
+    {
+        $options = $raw['options'] ?? null;
+        $labels = is_array($options) && count($options) === 2
+            ? self::optionLabels(array_map(static fn (mixed $o): mixed => is_array($o) ? ($o['label'] ?? '') : $o, $options), 'Dvě možnosti jsou stejné.')
+            : [];
+        if (count($labels) !== 2) {
+            throw new InvalidArgumentException('This or That má přesně dvě možnosti.');
+        }
+        $hours = $raw['hours'] ?? null;
+        if ($hours !== null) {
+            $hours = filter_var($hours, FILTER_VALIDATE_INT);
+            if (!in_array($hours, self::POLL_HOURS, true)) {
+                throw new InvalidArgumentException('Taková délka hlasování není.');
+            }
+        }
+        if (is_string($mediaMeta)) {
+            $mediaMeta = $mediaMeta === '' ? [] : json_decode($mediaMeta, true);
+        }
+        if ($mediaMeta !== null && (!is_array($mediaMeta) || !array_is_list($mediaMeta))) {
+            throw new InvalidArgumentException('Neplatný seznam fotek.');
+        }
+        $photos = [];
+        foreach ($mediaMeta ?? [] as $item) {
+            if (!is_array($item) || ($item['type'] ?? null) !== 'photo') {
+                throw new InvalidArgumentException('Do This or That patří jen fotky.');
+            }
+            $option = $item['option'] ?? null;
+            if (!in_array($option, [0, 1, '0', '1'], true)) {
+                throw new InvalidArgumentException('Fotka nepatří k žádné možnosti.');
+            }
+            if (in_array((int) $option, $photos, true)) {
+                throw new InvalidArgumentException('Každá možnost potřebuje fotku jen jednu.');
+            }
+            $photos[] = (int) $option;
+        }
+
+        return ['options' => array_values($labels), 'hours' => $hours, 'photos' => $photos];
+    }
+
+    /**
      * Neprázdné odpovědi na jeden řádek, bez duplicit (bez ohledu na velikost písmen).
      * Klíče jsou indexy v poslaném seznamu.
      *
      * @return array<int, string>
      */
-    private static function optionLabels(mixed $raw): array
+    private static function optionLabels(mixed $raw, string $duplicate = 'Dvě odpovědi jsou stejné.'): array
     {
         $options = [];
         $seen = [];
@@ -323,7 +372,7 @@ final class SocialPayload
             }
             $key = mb_strtolower($label);
             if (isset($seen[$key])) {
-                throw new InvalidArgumentException('Dvě odpovědi jsou stejné.');
+                throw new InvalidArgumentException($duplicate);
             }
             $seen[$key] = true;
             // Odpověď je vždy na jeden řádek.
