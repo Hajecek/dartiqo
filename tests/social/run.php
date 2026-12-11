@@ -444,6 +444,32 @@ check('reply hidden when post hidden', !in_array($replyId, array_column(array_co
 check('bio saved', $fol->saveBio($anna, "  Hraju   šipky  ")['bio'] === 'Hraju šipky' && $fol->profile($ben, $annaId)['bio'] === 'Hraju šipky');
 check('bio too long', throws(fn () => $fol->saveBio($anna, str_repeat('a', 161))));
 
+// Vlákna komentářů a lajky komentářů
+$threadPost = uuid();
+$svc->create($anna, $threadPost, ['kind' => 'text', 'body' => 'Vlákno'], null);
+$root = uuid();
+$svc->comment($ben, $threadPost, $root, 'Hlavní');
+$r1 = uuid();
+$reply = $svc->comment($dana, $threadPost, $r1, '@ben souhlas', $root);
+check('reply points to root', $reply['parentId'] === $root && $reply['likes'] === 0 && $reply['liked'] === false);
+$r2 = uuid();
+check('reply to reply goes under root', $svc->comment($anna, $threadPost, $r2, '@dana díky', $r1)['parentId'] === $root);
+check('reply counts as comment', $svc->show($ben, $threadPost)['comments'] === 3);
+$listed = $svc->comments($ben, $threadPost);
+check('thread listed', array_column($listed, 'id') === [$root, $r1, $r2] && $listed[0]['parentId'] === null && $listed[2]['parentId'] === $root);
+check('reply to missing comment refused', throws(fn () => $svc->comment($ben, $threadPost, uuid(), 'x', uuid())));
+$other = uuid();
+$svc->create($anna, $other, ['kind' => 'text', 'body' => 'Jiný'], null);
+check('reply across posts refused', throws(fn () => $svc->comment($ben, $other, uuid(), 'x', $root)));
+check('comment like', $svc->likeComment($dana, $root, true) === ['likes' => 1, 'liked' => true]);
+check('comment like idempotent', $svc->likeComment($dana, $root, true)['likes'] === 1 && $svc->likeComment($anna, $root, true)['likes'] === 2);
+$byDana = $svc->comments($dana, $threadPost);
+check('liked flag per viewer', $byDana[0]['liked'] === true && $byDana[0]['likes'] === 2 && $svc->comments($ben, $threadPost)[0]['liked'] === false);
+check('comment unlike', $svc->likeComment($dana, $root, false) === ['likes' => 1, 'liked' => false]);
+check('like missing comment refused', throws(fn () => $svc->likeComment($dana, uuid(), true), SocialNotFound::class));
+$svc->deleteComment($anna, $root);
+check('deleting root removes replies', $svc->comments($ben, $threadPost) === [] && $svc->show($ben, $threadPost)['comments'] === 0);
+
 $photos->delete(null);
 @rmdir(dirname($photoFile));
 

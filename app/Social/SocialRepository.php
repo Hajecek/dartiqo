@@ -219,15 +219,16 @@ final class SocialRepository
     public function commentsByAuthor(int $authorId, int $viewerId, ?int $before, int $limit): array
     {
         $where = ['c.author_id = ?', '(c.status = \'visible\' OR c.author_id = ?)'];
-        $params = [$authorId, $viewerId];
+        $params = [$viewerId, $authorId, $viewerId];
         if ($before !== null) {
             $where[] = 'c.id < ?';
             $params[] = $before;
         }
 
         return $this->db->fetchAll(
-            'SELECT c.*, p.uuid AS post_uuid FROM social_comments c
+            'SELECT ' . self::COMMENT_COLUMNS . ', p.uuid AS post_uuid FROM social_comments c
              JOIN social_posts p ON p.id = c.post_id
+             LEFT JOIN social_comments parent ON parent.id = c.parent_id
              WHERE ' . implode(' AND ', $where) . '
              ORDER BY c.id DESC
              LIMIT ' . max(1, min(50, $limit)),
@@ -524,31 +525,49 @@ final class SocialRepository
         ];
     }
 
-    /** @return list<array<string, mixed>> od nejstaršího */
+    /**
+     * Sloupce komentáře pro výpis: uuid hlavního komentáře vlákna a jestli ho divák lajknul.
+     * Dotaz musí mít aliasy c (komentář) a parent (LEFT JOIN rodiče) a první parametr id diváka.
+     */
+    private const COMMENT_COLUMNS = 'c.*, parent.uuid AS parent_uuid,
+        EXISTS(SELECT 1 FROM social_comment_likes l WHERE l.comment_id = c.id AND l.user_id = ?) AS liked';
+
+    /**
+     * Komentáře i odpovědi, od nejstaršího. Odpověď pod skrytým komentářem uvidí jen autor toho komentáře.
+     *
+     * @return list<array<string, mixed>>
+     */
     public function comments(int $postId, int $viewerId): array
     {
         return $this->db->fetchAll(
-            'SELECT * FROM social_comments
-             WHERE post_id = ? AND (status = \'visible\' OR author_id = ?)
-             ORDER BY id ASC
-             LIMIT 500',
-            [$postId, $viewerId]
+            'SELECT ' . self::COMMENT_COLUMNS . ' FROM social_comments c
+             LEFT JOIN social_comments parent ON parent.id = c.parent_id
+             WHERE c.post_id = ? AND (c.status = \'visible\' OR c.author_id = ?)
+               AND (parent.id IS NULL OR parent.status = \'visible\' OR parent.author_id = ?)
+             ORDER BY c.id ASC
+             LIMIT 1000',
+            [$viewerId, $postId, $viewerId, $viewerId]
         );
     }
 
     /** @return array<string, mixed>|null */
-    public function comment(string $uuid): ?array
+    public function comment(string $uuid, int $viewerId = 0): ?array
     {
-        return $this->db->fetch('SELECT * FROM social_comments WHERE uuid = :uuid', ['uuid' => $uuid]);
+        return $this->db->fetch(
+            'SELECT ' . self::COMMENT_COLUMNS . ' FROM social_comments c
+             LEFT JOIN social_comments parent ON parent.id = c.parent_id
+             WHERE c.uuid = ?',
+            [$viewerId, $uuid]
+        );
     }
 
-    /** Přidá komentář. Stejné uuid podruhé nic nepřidá. */
-    public function addComment(int $postId, string $uuid, int $authorId, string $body): void
+    /** Přidá komentář, s $parentId jako odpověď. Stejné uuid podruhé nic nepřidá. */
+    public function addComment(int $postId, string $uuid, int $authorId, string $body, ?int $parentId = null): void
     {
-        $this->db->transaction(function () use ($postId, $uuid, $authorId, $body): void {
+        $this->db->transaction(function () use ($postId, $uuid, $authorId, $body, $parentId): void {
             $added = $this->db->query(
-                'INSERT IGNORE INTO social_comments (uuid, post_id, author_id, body) VALUES (?, ?, ?, ?)',
-                [$uuid, $postId, $authorId, $body]
+                'INSERT IGNORE INTO social_comments (uuid, post_id, parent_id, author_id, body) VALUES (?, ?, ?, ?, ?)',
+                [$uuid, $postId, $parentId, $authorId, $body]
             )->rowCount();
             if ($added > 0) {
                 $this->db->query('UPDATE social_posts SET comment_count = comment_count + 1 WHERE id = ?', [$postId]);
@@ -556,13 +575,38 @@ final class SocialRepository
         });
     }
 
+    /** Smaže komentář i s odpověďmi pod ním a sníží počet komentářů u příspěvku. */
     public function deleteComment(int $commentId, int $postId): void
     {
         $this->db->transaction(function () use ($commentId, $postId): void {
+            $replies = (int) $this->db->fetch('SELECT COUNT(*) AS n FROM social_comments WHERE parent_id = ?', [$commentId])['n'];
             $removed = $this->db->query('DELETE FROM social_comments WHERE id = ?', [$commentId])->rowCount();
             if ($removed > 0) {
-                $this->db->query('UPDATE social_posts SET comment_count = GREATEST(comment_count, 1) - 1 WHERE id = ?', [$postId]);
+                $this->db->query(
+                    'UPDATE social_posts SET comment_count = GREATEST(comment_count, ?) - ? WHERE id = ?',
+                    [$replies + 1, $replies + 1, $postId]
+                );
             }
+        });
+    }
+
+    /** Lajk komentáře (nebo jeho zrušení). Vrátí nový počet lajků. */
+    public function likeComment(int $commentId, int $userId, bool $like): int
+    {
+        return (int) $this->db->transaction(function () use ($commentId, $userId, $like): int {
+            $changed = $like
+                ? $this->db->query('INSERT IGNORE INTO social_comment_likes (comment_id, user_id) VALUES (?, ?)', [$commentId, $userId])->rowCount()
+                : $this->db->query('DELETE FROM social_comment_likes WHERE comment_id = ? AND user_id = ?', [$commentId, $userId])->rowCount();
+            if ($changed > 0) {
+                $this->db->query(
+                    $like
+                        ? 'UPDATE social_comments SET like_count = like_count + 1 WHERE id = ?'
+                        : 'UPDATE social_comments SET like_count = GREATEST(like_count, 1) - 1 WHERE id = ?',
+                    [$commentId]
+                );
+            }
+
+            return (int) $this->db->fetch('SELECT like_count FROM social_comments WHERE id = ?', [$commentId])['like_count'];
         });
     }
 

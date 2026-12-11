@@ -243,16 +243,31 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true, 'comments' => $this->service()->comments((int) $user['id'], $this->uuid($params))]);
     }
 
-    /** POST /social/posts/{id}/comments  {"id": "<uuid komentáře>", "body": "…"} */
+    /** POST /social/posts/{id}/comments  {"id": "<uuid komentáře>", "body": "…", "parentId": "<volitelně, odpověď>"} */
     public function addComment(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
         $input = $request->all();
         $commentId = strtolower((string) ($input['id'] ?? ''));
-        if (!SocialPayload::isUuid($commentId)) {
+        $parentId = isset($input['parentId']) && $input['parentId'] !== '' ? strtolower((string) $input['parentId']) : null;
+        if (!SocialPayload::isUuid($commentId) || ($parentId !== null && !SocialPayload::isUuid($parentId))) {
             $this->json(['ok' => false, 'message' => 'Neplatné id komentáře.'], 422);
         }
-        $this->run(fn () => ['ok' => true, 'comment' => $this->service()->comment((int) $user['id'], $this->uuid($params), $commentId, $input['body'] ?? '')]);
+        $this->run(fn () => ['ok' => true, 'comment' => $this->service()->comment((int) $user['id'], $this->uuid($params), $commentId, $input['body'] ?? '', $parentId)]);
+    }
+
+    /** POST /social/comments/{id}/like */
+    public function likeComment(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->likeComment((int) $user['id'], $this->uuid($params), true));
+    }
+
+    /** POST /social/comments/{id}/unlike */
+    public function unlikeComment(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->likeComment((int) $user['id'], $this->uuid($params), false));
     }
 
     public function deleteComment(Request $request, array $params = []): void

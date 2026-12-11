@@ -172,6 +172,8 @@ $router->get('/api/v1/social/posts/{id}/photo', [SocialController::class, 'photo
 $router->get('/api/v1/social/posts/{id}/video', [SocialController::class, 'video']);
 $router->get('/api/v1/social/posts/{id}/thumbnail', [SocialController::class, 'thumbnail']);
 $router->post('/api/v1/social/comments/{id}/delete', [SocialController::class, 'deleteComment']);
+$router->post('/api/v1/social/comments/{id}/like', [SocialController::class, 'likeComment']);
+$router->post('/api/v1/social/comments/{id}/unlike', [SocialController::class, 'unlikeComment']);
 
 $router->get('/api/v1/careers', [ApiCareerController::class, 'index']);
 $router->post('/api/v1/careers', [ApiCareerController::class, 'store']);

@@ -291,24 +291,59 @@ final class SocialService
         return array_map(fn (array $r): array => $this->presentComment($viewerId, $post, $r, $authors), $rows);
     }
 
-    /** @return array<string, mixed> přidaný komentář */
-    public function comment(int $viewerId, string $postUuid, string $commentUuid, mixed $body): array
+    /**
+     * Přidá komentář, s $parentUuid jako odpověď. Odpověď na odpověď se zařadí
+     * pod stejný hlavní komentář, vlákno má jen jednu úroveň.
+     *
+     * @return array<string, mixed> přidaný komentář
+     */
+    public function comment(int $viewerId, string $postUuid, string $commentUuid, mixed $body, ?string $parentUuid = null): array
     {
         $post = $this->visiblePost($viewerId, $postUuid);
         if (!$this->canComment($viewerId, $post)) {
             throw new InvalidArgumentException((string) $post['comment_policy'] === 'off' ? 'Komentáře jsou u příspěvku vypnuté.' : 'Komentovat můžou jen kamarádi autora.');
         }
         $text = SocialPayload::comment($body);
+        $parentId = null;
+        if ($parentUuid !== null) {
+            $parent = $this->repo->comment($parentUuid, $viewerId);
+            $visible = $parent !== null && (int) $parent['post_id'] === (int) $post['id']
+                && ($parent['status'] === 'visible' || (int) $parent['author_id'] === $viewerId);
+            if (!$visible) {
+                throw new InvalidArgumentException('Komentář, na který odpovídáš, už neexistuje.');
+            }
+            $parentId = (int) ($parent['parent_id'] ?? $parent['id']);
+        }
         $existing = $this->repo->comment($commentUuid);
         if ($existing !== null && (int) $existing['author_id'] !== $viewerId) {
             throw new InvalidArgumentException('Tohle id komentáře už je obsazené.');
         }
         if ($existing === null) {
-            $this->repo->addComment((int) $post['id'], $commentUuid, $viewerId, $text);
+            $this->repo->addComment((int) $post['id'], $commentUuid, $viewerId, $text, $parentId);
         }
-        $row = (array) $this->repo->comment($commentUuid);
+        $row = (array) $this->repo->comment($commentUuid, $viewerId);
 
         return $this->presentComment($viewerId, $post, $row, $this->people->users([$viewerId]));
+    }
+
+    /**
+     * Lajk komentáře u příspěvku, který hráč vidí.
+     *
+     * @return array{likes: int, liked: bool}
+     */
+    public function likeComment(int $viewerId, string $commentUuid, bool $like): array
+    {
+        $comment = $this->repo->comment($commentUuid, $viewerId);
+        $post = $comment === null ? null : $this->repo->postById((int) $comment['post_id']);
+        if ($comment === null || $post === null) {
+            throw new SocialNotFound('Komentář neexistuje.');
+        }
+        $this->visiblePost($viewerId, (string) $post['uuid']);
+        if ($comment['status'] !== 'visible' && (int) $comment['author_id'] !== $viewerId) {
+            throw new SocialNotFound('Komentář neexistuje.');
+        }
+
+        return ['likes' => $this->repo->likeComment((int) $comment['id'], $viewerId, $like), 'liked' => $like];
     }
 
     /** Komentář smaže jeho autor nebo autor příspěvku. */
@@ -806,6 +841,10 @@ final class SocialService
             'mine' => $authorId === $viewerId,
             'canDelete' => $authorId === $viewerId || (int) $post['author_id'] === $viewerId,
             'hidden' => $r['status'] !== 'visible',
+            // Odpověď nese uuid hlavního komentáře vlákna.
+            'parentId' => $r['parent_uuid'] ?? null,
+            'likes' => (int) ($r['like_count'] ?? 0),
+            'liked' => (bool) ($r['liked'] ?? false),
         ];
     }
 
