@@ -83,6 +83,8 @@ final class AchievementType extends AbstractType
             $achievement['title'] = $found['title'];
             $achievement['detail'] = $found['detail'];
             $achievement['date'] = $found['date'];
+            // Kariéra žádnou hodnotu nemá; od klienta ji nebereme.
+            $achievement['value'] = null;
         }
         $row['payload'] = json_encode(['achievement' => $achievement], JSON_UNESCAPED_UNICODE);
     }

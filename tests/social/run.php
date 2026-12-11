@@ -884,6 +884,9 @@ $rejected = static function (callable $fn): bool {
 
     return false;
 };
+$withValue = $careerInput($ownCid);
+$withValue['achievement']['value'] = 'PODVRH';
+check('career achievement value dropped', $careerSvc->create($anna, uuid(), $withValue, null)['achievement']['value'] === null);
 check('foreign career rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($foreignCid), null)));
 check('unknown key rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'nope'), null)));
 check('inactive career rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($inactiveCid), null)));
