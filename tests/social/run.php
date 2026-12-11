@@ -627,6 +627,34 @@ check('search with leading @', array_column($svc->searchUsers($anna, '@testi'), 
 check('text mention before dot', SocialText::mentions('díky @testik.') === ['testik']);
 check('search treats % literally', $svc->searchUsers($anna, '%') === []);
 
+$ed = $svc->create($anna, uuid(), ['kind' => 'post', 'body' => 'trénink #staryTag @ben'], null);
+check('editable listed on own post', $ed['editable'] === ['body', 'location', 'audience', 'comments'] && $ed['editedAt'] === null);
+check('editable hidden on foreign post', !array_key_exists('editable', $svc->show($ben, $ed['id'])));
+$e1 = $svc->edit($anna, $ed['id'], ['body' => 'nový #novyTag']);
+check('edit own post body', $e1['body'] === 'nový #novyTag' && $e1['editedAt'] !== null && $e1['mentions'] === []);
+check('edit recomputes tags', !in_array($ed['id'], array_column($svc->tagFeed($ben, 'staryTag', null)['posts'], 'id'), true)
+    && in_array($ed['id'], array_column($svc->tagFeed($ben, 'novyTag', null)['posts'], 'id'), true));
+check('edit foreign post', throws(fn () => $svc->edit($ben, $ed['id'], ['body' => 'cizí']), SocialNotFound::class));
+check('edit unknown post', throws(fn () => $svc->edit($anna, uuid(), ['body' => 'x']), SocialNotFound::class));
+check('edit empty body refused', throws(fn () => $svc->edit($anna, $ed['id'], ['body' => '  '])));
+check('edit body too long', throws(fn () => $svc->edit($anna, $ed['id'], ['body' => str_repeat('a', 2001)])));
+$ed2 = $svc->create($anna, uuid(), ['kind' => 'post', 'body' => 'beze změny'], null);
+$e2 = $svc->edit($anna, $ed2['id'], ['audience' => 'friends', 'comments' => 'off']);
+check('privacy edit is not marked edited', $e2['editedAt'] === null && $e2['audience'] === 'friends' && $e2['commentPolicy'] === 'off');
+check('same body is not marked edited', $svc->edit($anna, $ed2['id'], ['body' => 'beze změny'])['editedAt'] === null);
+$e3 = $svc->edit($anna, $ed2['id'], ['location' => ['name' => 'Klub', 'lat' => 50.1, 'lng' => 14.4]]);
+check('edit sets location', $e3['location'] === ['name' => 'Klub', 'lat' => 50.1, 'lng' => 14.4] && $e3['editedAt'] !== null && $e3['body'] === 'beze změny');
+$e4 = $svc->edit($anna, $ed2['id'], ['location' => null]);
+check('edit removes location', $e4['location'] === null);
+check('edit bad audience refused', throws(fn () => $svc->edit($anna, $ed2['id'], ['audience' => 'xx'])));
+$pe = $svc->create($anna, uuid(), $poll(['options' => ['a', 'b']]), null);
+check('edit poll body before vote', $svc->edit($anna, $pe['id'], ['body' => 'Jiná otázka?'])['body'] === 'Jiná otázka?');
+$pv = $svc->create($anna, uuid(), $poll(['options' => ['a', 'b']]), null);
+$svc->vote($ben, $pv['id'], [$pv['poll']['options'][0]['id']]);
+check('poll editable shrinks after vote', $svc->show($anna, $pv['id'])['editable'] === ['location', 'audience', 'comments']);
+check('edit poll body after vote', throws(fn () => $svc->edit($anna, $pv['id'], ['body' => 'Změna?']), InvalidArgumentException::class));
+check('edit poll location after vote', $svc->edit($anna, $pv['id'], ['location' => ['name' => 'Bar']])['location']['name'] === 'Bar');
+
 $stored = $files($hana);
 check('media files on disk', count($stored) === 6);
 foreach ([$textPostId, $twoId, $mixedId, $raceId] as $id) {

@@ -60,6 +60,12 @@ final class SocialPayload
         ] + $typed;
     }
 
+    /** Nový text upravovaného příspěvku (stejná pravidla jako při vytvoření). */
+    public static function body(mixed $value): string
+    {
+        return self::text($value, self::MAX_BODY, 'Text příspěvku');
+    }
+
     /**
      * Popis médií standardního příspěvku (mediaMeta) ve stejném pořadí, v jakém je hráč seřadil.
      * Soubory fotek a videí jdou zvlášť (media[]) ve stejném pořadí; Moment soubor nemá.

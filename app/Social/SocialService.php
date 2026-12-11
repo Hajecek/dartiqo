@@ -771,6 +771,71 @@ final class SocialService
     }
 
     /**
+     * Úprava vlastního příspěvku: text, lokalita, publikum, komentáře (jen co druh teď dovolí).
+     * Klíč location s null lokalitu smaže, chybějící klíč ji nechá.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function edit(int $viewerId, string $uuid, array $input): array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        if ((int) $post['author_id'] !== $viewerId || $post['status'] !== 'visible') {
+            throw new SocialNotFound('Příspěvek neexistuje nebo ho nevidíš.');
+        }
+        $id = (int) $post['id'];
+        $polls = $post['kind'] === 'poll' ? $this->repo->polls([$id], $viewerId) : [];
+        $allowed = SocialPostTypes::get((string) $post['kind'])->editable($post, new PresentContext($viewerId, [], $polls));
+        $fields = [];
+        $links = null;
+        $edited = false;
+        $touched = static fn (string $key): bool => array_key_exists($key, $input);
+        foreach (['body' => 'body', 'location' => 'location', 'audience' => 'audience', 'comments' => 'comments'] as $key => $field) {
+            if ($touched($key) && !in_array($field, $allowed, true)) {
+                throw new InvalidArgumentException('Tohle už po zveřejnění upravit nejde.');
+            }
+        }
+        if ($touched('body')) {
+            $body = SocialPayload::body($input['body']);
+            if ($body === '' && (in_array($post['kind'], ['text', 'poll'], true) || ($post['kind'] === 'post' && ($this->repo->media([$id])[$id] ?? []) === []))) {
+                throw new InvalidArgumentException('Napiš text příspěvku.');
+            }
+            if ($body !== (string) $post['body']) {
+                $fields['body'] = $body;
+                $links = [
+                    'mentions' => array_values(array_diff($this->people->byHandles(SocialText::mentions($body)), [$viewerId])),
+                    'tags' => SocialText::tags($body),
+                ];
+                $edited = true;
+            }
+        }
+        if ($touched('location')) {
+            $location = SocialPayload::location($input['location']);
+            $new = [
+                'location_name' => $location['name'] ?? null,
+                'location_lat' => $location['lat'] ?? null,
+                'location_lng' => $location['lng'] ?? null,
+            ];
+            $same = $new['location_name'] === ($post['location_name'] ?? null)
+                && ($new['location_lat'] === null ? null : round((float) $new['location_lat'], 6)) === (($post['location_lat'] ?? null) === null ? null : round((float) $post['location_lat'], 6))
+                && ($new['location_lng'] === null ? null : round((float) $new['location_lng'], 6)) === (($post['location_lng'] ?? null) === null ? null : round((float) $post['location_lng'], 6));
+            if (!$same) {
+                $fields += $new;
+                $edited = true;
+            }
+        }
+        if ($touched('audience') && $input['audience'] !== null) {
+            $fields['audience'] = SocialPayload::audience($input['audience']);
+        }
+        if ($touched('comments') && $input['comments'] !== null) {
+            $fields['comment_policy'] = SocialPayload::commentPolicy($input['comments']);
+        }
+        $this->repo->updatePost($id, $fields, $links, $edited);
+
+        return $this->single($viewerId, (array) $this->repo->post($uuid));
+    }
+
+    /**
      * Moje nastavení soukromí; privateProfile je z hlavního účtu (mění se přes /me).
      *
      * @return array{audience: string, comments: string, reposts: bool, privateProfile: bool}
@@ -925,7 +990,8 @@ final class SocialService
             'reactions' => array_values(array_filter(array_map(static fn (array $x): ?array => isset($authors[$x['user_id']])
                 ? ['author' => $authors[$x['user_id']], 'photoKey' => basename($x['photo_path'], '.jpg')]
                 : null, $reactions))),
-        ] + SocialPostTypes::get((string) $r['kind'])->present($r, new PresentContext($viewerId, $media, $polls)) + [
+        ] + ($authorId === $viewerId ? ['editable' => SocialPostTypes::get((string) $r['kind'])->editable($r, new PresentContext($viewerId, $media, $polls))] : [])
+          + SocialPostTypes::get((string) $r['kind'])->present($r, new PresentContext($viewerId, $media, $polls)) + [
             'moment' => null,
             'match' => null,
             'photo' => null,

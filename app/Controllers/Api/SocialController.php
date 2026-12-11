@@ -185,6 +185,13 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true, 'post' => $this->service()->privacy((int) $user['id'], $this->uuid($params), $request->all())]);
     }
 
+    /** POST /social/posts/{id}/edit  {"body"?, "location"? (null smaže), "audience"?, "comments"?} */
+    public function edit(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'post' => $this->service()->edit((int) $user['id'], $this->uuid($params), $request->all())]);
+    }
+
     /** GET /social/settings: výchozí publikum, komentáře a sdílení mých příspěvků. */
     public function settings(Request $request, array $params = []): void
     {

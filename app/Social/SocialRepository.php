@@ -37,6 +37,30 @@ final class SocialRepository
     }
 
     /**
+     * Uloží úpravu příspěvku; nový text přepočítá zmínky a hashtagy, vše v jedné transakci.
+     *
+     * @param array<string, mixed> $fields sloupce k přepsání
+     * @param ?array{mentions: list<int>, tags: list<string>} $links nové zmínky a tagy (jen při změně textu)
+     */
+    public function updatePost(int $postId, array $fields, ?array $links, bool $markEdited): void
+    {
+        $this->db->transaction(function () use ($postId, $fields, $links, $markEdited): void {
+            $set = array_map(static fn (string $c): string => "{$c} = ?", array_keys($fields));
+            if ($markEdited) {
+                $set[] = 'edited_at = UTC_TIMESTAMP()';
+            }
+            if ($set !== []) {
+                $this->db->query('UPDATE social_posts SET ' . implode(', ', $set) . ' WHERE id = ?', [...array_values($fields), $postId]);
+            }
+            if ($links !== null) {
+                $this->db->query('DELETE FROM social_post_mentions WHERE post_id = ?', [$postId]);
+                $this->db->query('DELETE FROM social_post_tags WHERE post_id = ?', [$postId]);
+                $this->insertMentionsAndTags($postId, $links['mentions'], $links['tags']);
+            }
+        });
+    }
+
+    /**
      * Zmínky a hashtagy příspěvku (volá se uvnitř transakce příspěvku).
      *
      * @param list<int> $userIds

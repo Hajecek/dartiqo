@@ -155,6 +155,7 @@ $router->post('/api/v1/social/posts/{id}', [SocialController::class, 'store']);
 $router->post('/api/v1/social/posts/{id}/delete', [SocialController::class, 'destroy']);
 $router->post('/api/v1/social/posts/{id}/like', [SocialController::class, 'like']);
 $router->post('/api/v1/social/posts/{id}/privacy', [SocialController::class, 'privacy']);
+$router->post('/api/v1/social/posts/{id}/edit', [SocialController::class, 'edit']);
 $router->get('/api/v1/social/settings', [SocialController::class, 'settings']);
 $router->post('/api/v1/social/settings', [SocialController::class, 'saveSettings']);
 $router->post('/api/v1/social/posts/{id}/unlike', [SocialController::class, 'unlike']);
