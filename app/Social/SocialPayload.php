@@ -21,6 +21,13 @@ final class SocialPayload
     public const POLL_MIN_OPTIONS = 2;
     public const POLL_MAX_OPTIONS = 6;
     public const POLL_OPTION_LENGTH = 80;
+    public const QUIZ_MIN_OPTIONS = 2;
+    public const QUIZ_MAX_OPTIONS = 4;
+    public const QUIZ_EXPLANATION_LENGTH = 280;
+    /** Otázka kvízu (body) má nejvýš tolik znaků. */
+    public const QUIZ_QUESTION_LENGTH = 300;
+    /** Otázka This or That (body). */
+    public const THIS_OR_THAT_QUESTION_LENGTH = 300;
     public const REPORT_REASONS = ['spam', 'abuse', 'inappropriate', 'other'];
     public const MAX_BODY = 2000;
     public const MAX_COMMENT = 1000;
@@ -239,21 +246,7 @@ final class SocialPayload
      */
     public static function poll(array $raw): array
     {
-        $options = [];
-        $seen = [];
-        foreach (is_array($raw['options'] ?? null) ? $raw['options'] : [] as $value) {
-            $label = self::text($value, self::POLL_OPTION_LENGTH, 'Odpověď');
-            if ($label === '') {
-                continue;
-            }
-            $key = mb_strtolower($label);
-            if (isset($seen[$key])) {
-                throw new InvalidArgumentException('Dvě odpovědi jsou stejné.');
-            }
-            $seen[$key] = true;
-            // Odpověď je vždy na jeden řádek.
-            $options[] = (string) preg_replace('/\s+/u', ' ', $label);
-        }
+        $options = array_values(self::optionLabels($raw['options'] ?? null));
         if (count($options) < self::POLL_MIN_OPTIONS) {
             throw new InvalidArgumentException('Anketa potřebuje aspoň 2 odpovědi.');
         }
@@ -272,6 +265,121 @@ final class SocialPayload
             'anonymous' => filter_var($raw['anonymous'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'changeable' => filter_var($raw['changeable'] ?? true, FILTER_VALIDATE_BOOLEAN),
         ];
+    }
+
+    /**
+     * Kvíz: 2–4 odpovědi, právě jedna správná (index do poslaného seznamu), volitelné vysvětlení
+     * a délka (null = bez konce).
+     *
+     * @param array<string, mixed> $raw
+     * @return array{options: list<string>, correct: int, explanation: ?string, hours: ?int}
+     */
+    public static function quiz(array $raw): array
+    {
+        $labels = self::optionLabels($raw['options'] ?? null);
+        if (count($labels) < self::QUIZ_MIN_OPTIONS || count($labels) > self::QUIZ_MAX_OPTIONS) {
+            throw new InvalidArgumentException('Kvíz potřebuje 2 až 4 odpovědi.');
+        }
+        $correct = $raw['correct'] ?? null;
+        // Index ukazuje do poslaného seznamu; prázdné odpovědi se vynechají, proto přepočet.
+        $position = is_int($correct) || (is_string($correct) && ctype_digit($correct))
+            ? array_search((int) $correct, array_keys($labels), true)
+            : false;
+        if ($position === false) {
+            throw new InvalidArgumentException('Označ správnou odpověď.');
+        }
+        $explanation = self::text($raw['explanation'] ?? '', PHP_INT_MAX, 'Vysvětlení');
+        if (mb_strlen($explanation) > self::QUIZ_EXPLANATION_LENGTH) {
+            throw new InvalidArgumentException('Vysvětlení je moc dlouhé.');
+        }
+        $hours = $raw['hours'] ?? null;
+        if ($hours !== null) {
+            $hours = filter_var($hours, FILTER_VALIDATE_INT);
+            if (!in_array($hours, self::POLL_HOURS, true)) {
+                throw new InvalidArgumentException('Taková délka hlasování není.');
+            }
+        }
+
+        return [
+            'options' => array_values($labels),
+            'correct' => $position,
+            'explanation' => $explanation === '' ? null : $explanation,
+            'hours' => $hours,
+        ];
+    }
+
+    /**
+     * This or That: přesně dvě možnosti {label}, volitelná délka (null = bez konce) a fotky
+     * z mediaMeta [{type: 'photo', option: 0|1}], nejvýš jedna na možnost. Soubory media[] jdou v pořadí mediaMeta.
+     *
+     * @param array<string, mixed> $raw
+     * @return array{options: list<string>, hours: ?int, photos: list<int>} photos = index možnosti pro každý soubor
+     */
+    public static function thisOrThat(array $raw, mixed $mediaMeta): array
+    {
+        $options = $raw['options'] ?? null;
+        $labels = is_array($options) && count($options) === 2
+            ? self::optionLabels(array_map(static fn (mixed $o): mixed => is_array($o) ? ($o['label'] ?? '') : $o, $options), 'Dvě možnosti jsou stejné.')
+            : [];
+        if (count($labels) !== 2) {
+            throw new InvalidArgumentException('This or That má přesně dvě možnosti.');
+        }
+        $hours = $raw['hours'] ?? null;
+        if ($hours !== null) {
+            $hours = filter_var($hours, FILTER_VALIDATE_INT);
+            if (!in_array($hours, self::POLL_HOURS, true)) {
+                throw new InvalidArgumentException('Taková délka hlasování není.');
+            }
+        }
+        if (is_string($mediaMeta)) {
+            $mediaMeta = $mediaMeta === '' ? [] : json_decode($mediaMeta, true);
+        }
+        if ($mediaMeta !== null && (!is_array($mediaMeta) || !array_is_list($mediaMeta))) {
+            throw new InvalidArgumentException('Neplatný seznam fotek.');
+        }
+        $photos = [];
+        foreach ($mediaMeta ?? [] as $item) {
+            if (!is_array($item) || ($item['type'] ?? null) !== 'photo') {
+                throw new InvalidArgumentException('Do This or That patří jen fotky.');
+            }
+            $option = $item['option'] ?? null;
+            if (!in_array($option, [0, 1, '0', '1'], true)) {
+                throw new InvalidArgumentException('Fotka nepatří k žádné možnosti.');
+            }
+            if (in_array((int) $option, $photos, true)) {
+                throw new InvalidArgumentException('Každá možnost potřebuje fotku jen jednu.');
+            }
+            $photos[] = (int) $option;
+        }
+
+        return ['options' => array_values($labels), 'hours' => $hours, 'photos' => $photos];
+    }
+
+    /**
+     * Neprázdné odpovědi na jeden řádek, bez duplicit (bez ohledu na velikost písmen).
+     * Klíče jsou indexy v poslaném seznamu.
+     *
+     * @return array<int, string>
+     */
+    private static function optionLabels(mixed $raw, string $duplicate = 'Dvě odpovědi jsou stejné.'): array
+    {
+        $options = [];
+        $seen = [];
+        foreach (is_array($raw) ? array_values($raw) : [] as $index => $value) {
+            $label = self::text($value, self::POLL_OPTION_LENGTH, 'Odpověď');
+            if ($label === '') {
+                continue;
+            }
+            $key = mb_strtolower($label);
+            if (isset($seen[$key])) {
+                throw new InvalidArgumentException($duplicate);
+            }
+            $seen[$key] = true;
+            // Odpověď je vždy na jeden řádek.
+            $options[$index] = (string) preg_replace('/\s+/u', ' ', $label);
+        }
+
+        return $options;
     }
 
     public static function comment(mixed $body): string

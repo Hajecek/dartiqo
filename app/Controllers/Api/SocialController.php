@@ -6,6 +6,7 @@ namespace App\Controllers\Api;
 
 use App\Core\Request;
 use App\Services\FileResponse;
+use App\Social\SocialCareerAchievements;
 use App\Social\SocialNotFound;
 use App\Social\SocialPayload;
 use App\Social\SocialPeople;
@@ -424,7 +425,7 @@ final class SocialController extends ApiController
 
     private function service(): SocialService
     {
-        $service = new SocialService(new SocialRepository(social_db()), new SocialPeople(db()), new SocialPhotoStorage());
+        $service = new SocialService(new SocialRepository(social_db()), new SocialPeople(db()), new SocialPhotoStorage(), null, new SocialCareerAchievements(career_db()));
         $kinds = array_filter(array_map('trim', explode(',', strtolower((new Request())->header('X-Social-Kinds')))), static fn (string $k): bool => $k !== '');
         $service->setClientKinds($kinds === [] ? null : array_values($kinds));
 

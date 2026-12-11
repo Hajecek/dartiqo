@@ -15,6 +15,7 @@ require $root . '/bootstrap.php';
 
 use App\Career\Support\CareerMigrator;
 use App\Core\Application;
+use App\Social\SocialCareerAchievements;
 use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
 use App\Social\SocialPayload;
@@ -27,7 +28,8 @@ use App\Social\Types\SocialPostTypes;
 
 $mainTest = getenv('SOCIAL_MAIN_TEST_DB') ?: 'dartiqo_social_main_test';
 $socialTest = getenv('SOCIAL_TEST_DB_DATABASE') ?: 'dartiqo_social_test';
-foreach ([$mainTest, $socialTest] as $name) {
+$careerTest = getenv('SOCIAL_CAREER_TEST_DB') ?: 'dartiqo_social_career_test';
+foreach ([$mainTest, $socialTest, $careerTest] as $name) {
     if (!str_ends_with($name, '_test')) {
         fwrite(STDERR, "Testovací DB se musí jmenovat *_test (bezpečnostní pojistka).\n");
         exit(1);
@@ -77,9 +79,26 @@ $server->exec("USE `{$mainTest}`");
 $server->exec((string) preg_replace('/^\s*(CREATE DATABASE|USE)\b[^;]*;/mi', '', (string) file_get_contents($root . '/database/schema.sql')));
 putenv('DB_DATABASE=' . $mainTest);
 putenv('SOCIAL_DB_DATABASE=' . $socialTest);
+putenv('CAREER_DB_DATABASE=' . $careerTest);
+// Účet dartiqo_career nemá práva na tuhle testovací DB; stejně jako ostatní testovací DB jde přes účet hlavní DB.
+putenv('CAREER_DB_USERNAME=' . $cfg['username']);
+putenv('CAREER_DB_PASSWORD=' . $cfg['password']);
+$server->exec("CREATE DATABASE IF NOT EXISTS `{$careerTest}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 $app = Application::create();
 $main = db();
 $social = social_db();
+$careerDb = career_db();
+$careerCurrent = (string) $careerDb->pdo()->query('SELECT DATABASE()')->fetchColumn();
+if ($careerCurrent !== $careerTest) {
+    fwrite(STDERR, "Kariérní připojení nemíří do testovací DB ({$careerCurrent}).\n");
+    exit(1);
+}
+$careerDb->pdo()->exec('SET FOREIGN_KEY_CHECKS = 0');
+foreach ($careerDb->fetchAll('SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ?', [$careerTest]) as $row) {
+    $careerDb->pdo()->exec('DROP TABLE `' . str_replace('`', '', $row['t']) . '`');
+}
+$careerDb->pdo()->exec('SET FOREIGN_KEY_CHECKS = 1');
+(new CareerMigrator($careerDb, $careerTest, $mainTest, $root . '/database/career/migrations'))->migrate();
 check('main test db', (string) $main->pdo()->query('SELECT DATABASE()')->fetchColumn() === $mainTest);
 check('social test db', (string) $social->pdo()->query('SELECT DATABASE()')->fetchColumn() === $socialTest);
 foreach ($social->fetchAll('SHOW TABLES') as $row) {
@@ -724,6 +743,190 @@ check('stale edit decision rejected under lock', throws(fn () => $repoRace->upda
     && $svc->show($anna, $pr['id'])['body'] === $pr['body']);
 check('edit poll location after vote', $svc->edit($anna, $pv['id'], ['location' => ['name' => 'Bar']])['location']['name'] === 'Bar');
 
+// Společný základ hlasování (anketa, This or That, kvíz)
+$columns = static function (string $table) use ($social, $socialTest): array {
+    $out = [];
+    foreach ($social->fetchAll('SELECT COLUMN_NAME, IS_NULLABLE, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', [$socialTest, $table]) as $c) {
+        $out[$c['COLUMN_NAME']] = $c;
+    }
+
+    return $out;
+};
+$pollCols = $columns('social_polls');
+$optionCols = $columns('social_poll_options');
+check('migration adds voting modes', ($pollCols['mode']['COLUMN_TYPE'] ?? null) === "enum('poll','this_or_that','quiz')"
+    && isset($pollCols['correct_option_id'], $pollCols['explanation'], $optionCols['media_id'])
+    && ($pollCols['closes_at']['IS_NULLABLE'] ?? null) === 'YES');
+$fresh = $svc->create($anna, uuid(), $poll(['options' => ['a', 'b']]), null);
+check('poll keeps working', ($fresh['poll']['mode'] ?? null) === 'poll'
+    && array_map(static fn (array $o): array => [array_key_exists('photo', $o), $o['photo'] ?? null], $fresh['poll']['options']) === [[true, null], [true, null]]
+    && $social->fetch('SELECT mode FROM social_polls WHERE post_id = ?', [(int) $fresh['cursor']])['mode'] === 'poll');
+$social->query('UPDATE social_polls SET closes_at = NULL WHERE post_id = ?', [(int) $fresh['cursor']]);
+$open = $svc->show($ben, $fresh['id'])['poll'];
+$r = null;
+try {
+    $r = $svc->vote($ben, $fresh['id'], [$fresh['poll']['options'][1]['id']]);
+} catch (InvalidArgumentException) {
+}
+check('open-ended quiz accepts votes', $open['closesAt'] === null && $open['closed'] === false && $r !== null
+    && $r['poll']['closesAt'] === null && $r['poll']['closed'] === false && $r['poll']['voters'] === 1
+    && $svc->show($ben, $fresh['id'])['poll']['myVotes'] === [$fresh['poll']['options'][1]['id']]);
+$svc->delete($anna, $fresh['id']);
+// Možnost ukazuje na médium téhož příspěvku podle pozice, správná odpověď se ukládá podle indexu.
+$repoVote = new SocialRepository($social);
+$host = $svc->create($anna, uuid(), ['kind' => 'post', 'body' => 'host', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'photo']])], null, [$jpeg(400, 300), $jpeg(300, 400)]);
+$hostId = (int) $host['cursor'];
+$repoVote->insertPoll($hostId, ['mode' => 'this_or_that', 'options' => [['label' => 'A', 'media_position' => 1], ['label' => 'B', 'media_position' => null]], 'hours' => null, 'multiple' => false, 'anonymous' => false, 'changeable' => true, 'correct' => 1, 'explanation' => 'Proto.']);
+$stored = $repoVote->polls([$hostId], $ben)[$hostId];
+$mediaIds = array_column($repoVote->media([$hostId])[$hostId], 'id', 'position');
+check('poll option media and correct answer stored', $stored['poll']['mode'] === 'this_or_that' && $stored['poll']['closes_at'] === null
+    && (int) $stored['options'][0]['media_id'] === (int) $mediaIds[1] && $stored['options'][1]['media_id'] === null
+    && (int) $stored['poll']['correct_option_id'] === (int) $stored['options'][1]['id'] && $stored['poll']['explanation'] === 'Proto.');
+$svc->delete($anna, $host['id']);
+
+// Kvíz: správná odpověď a vysvětlení jen pro autora, hlasujícího a po konci.
+$qz = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$qz->setClientKinds(['post', 'quiz']);
+$message = static function (callable $fn): ?string {
+    try {
+        $fn();
+    } catch (InvalidArgumentException $e) {
+        return $e->getMessage();
+    }
+
+    return null;
+};
+$quiz = static fn (array $q, string $body = 'Kolik je max checkout?'): array => ['kind' => 'quiz', 'body' => $body, 'quiz' => $q];
+$explain = 'Protože T20 T20 Bull dává přesně 170.';
+$qPost = $qz->create($anna, $qId = uuid(), $quiz(['options' => ['160', '170', '180'], 'correct' => 1, 'explanation' => $explain]), null);
+$qOpts = array_column($qPost['poll']['options'], 'id');
+check('quiz stored', $qPost['kind'] === 'quiz' && $qPost['poll']['mode'] === 'quiz' && count($qOpts) === 3
+    && $qPost['poll']['correctOptionId'] === $qOpts[1] && $qPost['poll']['explanation'] === $explain && $qPost['poll']['resultsHidden'] === false
+    && $qPost['poll']['multiple'] === false && $qPost['poll']['anonymous'] === false && $qPost['poll']['changeable'] === false
+    && $qPost['poll']['closesAt'] === null && $qPost['poll']['closed'] === false);
+$qJsonPost = $qz->create($anna, $qJson = uuid(), ['kind' => 'quiz', 'body' => 'JSON?', 'quiz' => json_encode(['options' => ['a', 'b'], 'correct' => 0])], null);
+check('quiz accepts JSON string', $qJsonPost['poll']['correctOptionId'] === $qJsonPost['poll']['options'][0]['id']);
+$qz->delete($anna, $qJson);
+// Někdo jiný už hlasoval, ať je co skrývat.
+$qz->vote($ben, $qId, [$qOpts[1]]);
+$hiddenOk = static fn (?array $p): bool => $p !== null && $p['correctOptionId'] === null && $p['explanation'] === null && $p['resultsHidden'] === true
+    && array_column($p['options'], 'votes') === [0, 0, 0] && $p['voters'] === 1 && $p['myVotes'] === [];
+$feedRaw = $qz->feed($dana, 'all', null);
+$inFeed = array_values(array_filter($feedRaw['posts'], static fn (array $p): bool => $p['id'] === $qId))[0]['poll'] ?? null;
+$profile = array_values(array_filter($qz->authorFeed($dana, str_pad('anna', 24, '0'), null)['posts'], static fn (array $p): bool => $p['id'] === $qId))[0]['poll'] ?? null;
+$edited = $qz->edit($anna, $qId, ['location' => ['name' => 'Hospoda']]);
+check('quiz hides answer from feed, detail and edit', $hiddenOk($inFeed) && $hiddenOk($qz->show($dana, $qId)['poll']) && $hiddenOk($profile)
+    && !str_contains(json_encode($feedRaw, JSON_UNESCAPED_UNICODE), $explain) && !str_contains(json_encode($feedRaw), 'correct_option_id')
+    && $edited['poll']['correctOptionId'] === $qOpts[1] && $edited['poll']['resultsHidden'] === false
+    && !array_key_exists('correct_option_id', $edited['poll']) && array_column($edited['poll']['options'], 'votes') === [0, 1, 0]);
+$voted = $qz->vote($dana, $qId, [$qOpts[0]]);
+$after = array_values(array_filter($qz->feed($dana, 'all', null)['posts'], static fn (array $p): bool => $p['id'] === $qId))[0]['poll'] ?? null;
+check('quiz vote reveals', $voted['poll']['correctOptionId'] === $qOpts[1] && $voted['poll']['explanation'] === $explain
+    && $voted['poll']['resultsHidden'] === false && array_column($voted['poll']['options'], 'votes') === [1, 1, 0]
+    && $after !== null && $after['correctOptionId'] === $qOpts[1] && $after['explanation'] === $explain && $after['myVotes'] === [$qOpts[0]]);
+check('quiz author cannot vote', $message(fn () => $qz->vote($anna, $qId, [$qOpts[1]])) === 'Ve vlastním kvízu nehlasuješ.');
+check('quiz one answer', $message(fn () => $qz->vote($cyril, $qId, [$qOpts[0], $qOpts[1]])) === 'Vyber jednu odpověď.');
+check('quiz vote locked', throws(fn () => $qz->vote($dana, $qId, [$qOpts[1]])) && throws(fn () => $qz->vote($dana, $qId, []))
+    && $qz->show($dana, $qId)['poll']['myVotes'] === [$qOpts[0]]);
+$qVoters = $qz->pollVoters($dana, $qId);
+check('quiz voters hidden before answer', $message(fn () => $qz->pollVoters($cyril, $qId)) === 'Výsledky uvidíš po své odpovědi.'
+    && count($qz->pollVoters($anna, $qId)) === 3 && count($qVoters[0]['voters']) === 1);
+$shape = static fn (array $q, string $body = 'Otázka?'): ?string => $message(fn () => $qz->create($anna, uuid(), $quiz($q, $body), null));
+check('quiz shape', $shape(['options' => ['a'], 'correct' => 0]) === 'Kvíz potřebuje 2 až 4 odpovědi.'
+    && $shape(['options' => ['a', 'b', 'c', 'd', 'e'], 'correct' => 0]) === 'Kvíz potřebuje 2 až 4 odpovědi.'
+    && $shape(['options' => ['D20', 'd20'], 'correct' => 0]) === 'Dvě odpovědi jsou stejné.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 2]) === 'Označ správnou odpověď.'
+    && $shape(['options' => ['a', 'b'], 'correct' => -1]) === 'Označ správnou odpověď.'
+    && $shape(['options' => ['a', 'b']]) === 'Označ správnou odpověď.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 0, 'explanation' => str_repeat('x', 281)]) === 'Vysvětlení je moc dlouhé.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 0, 'hours' => 5]) === 'Taková délka hlasování není.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 0], ' ') === 'Napiš otázku kvízu.'
+    && $shape(['options' => ['a', 'b'], 'correct' => 0], str_repeat('q', 301)) === 'Otázka kvízu může mít nejvýše 300 znaků.');
+$qOpen = $qz->create($anna, $qOpenId = uuid(), $quiz(['options' => ['a', 'b'], 'correct' => 0, 'hours' => null, 'explanation' => str_repeat('x', 280)]), null);
+$qTimed = $qz->create($anna, $qTimedId = uuid(), $quiz(['options' => ['a', 'b'], 'correct' => 1, 'hours' => 24]), null);
+check('quiz body edit limit', $message(fn () => $qz->edit($anna, $qOpenId, ['body' => str_repeat('q', 301)])) === 'Otázka kvízu může mít nejvýše 300 znaků.'
+    && $qz->edit($anna, $qOpenId, ['body' => str_repeat('q', 300)])['body'] === str_repeat('q', 300));
+check('quiz hours', $qOpen['poll']['closesAt'] === null && $qTimed['poll']['closesAt'] !== null);
+$social->query('UPDATE social_polls SET closes_at = ? WHERE post_id = ?', [gmdate('Y-m-d H:i:s', time() - 5), (int) $qTimed['cursor']]);
+$closedQ = $qz->show($dana, $qTimedId)['poll'];
+check('quiz closed reveals', $closedQ['closed'] === true && $closedQ['correctOptionId'] === $qTimed['poll']['options'][1]['id'] && $closedQ['resultsHidden'] === false
+    && count($qz->pollVoters($dana, $qTimedId)) === 2);
+$oldQ = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldQuiz = $oldQ->show($dana, $qId);
+check('old client sees quiz as placeholder', $oldQuiz['kind'] === 'text' && $oldQuiz['body'] === "Tenhle příspěvek potřebuje novější Dartiqo.\n\nKolik je max checkout?"
+    && ($oldQuiz['poll'] ?? null) === null && !str_contains(json_encode($oldQuiz, JSON_UNESCAPED_UNICODE), $explain));
+foreach ([$qId, $qOpenId, $qTimedId] as $id) {
+    $qz->delete($anna, $id);
+}
+
+// This or That: přesně dvě možnosti, každá s volitelnou fotkou.
+$tt = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$tt->setClientKinds(['post', 'this_or_that']);
+$tot = static fn (array $t, array $meta = [], string $body = 'Co radši?'): array => ['kind' => 'this_or_that', 'body' => $body, 'thisOrThat' => $t]
+    + ($meta === [] ? [] : ['mediaMeta' => json_encode($meta)]);
+$ttFiles = static fn (): array => glob($root . '/storage/social/' . $anna . '/*') ?: [];
+$ttFilesBefore = count($ttFiles());
+// Pořadí souborů jde podle mediaMeta: první soubor patří možnosti 1.
+$ttTwo = $tt->create($anna, $ttTwoId = uuid(), $tot(['options' => [['label' => 'Steel'], ['label' => 'Soft']]], [['type' => 'photo', 'option' => 1], ['type' => 'photo', 'option' => 0]]), null, [$jpeg(800, 1200), $jpeg(3200, 1600)]);
+$ttBase = '/api/v1/social/posts/' . $ttTwoId . '/media/';
+$ttOpts = $ttTwo['poll']['options'] ?? [];
+check('this_or_that two photos', $ttTwo['kind'] === 'this_or_that' && $ttTwo['poll']['mode'] === 'this_or_that' && count($ttOpts) === 2
+    && array_column($ttOpts, 'label') === ['Steel', 'Soft']
+    && $ttOpts[0]['photo']['url'] === $ttBase . '0' && $ttOpts[0]['photo']['width'] === 1600 && $ttOpts[0]['photo']['height'] === 800
+    && $ttOpts[1]['photo']['url'] === $ttBase . '1' && $ttOpts[1]['photo']['width'] === 800 && $ttOpts[1]['photo']['height'] === 1200
+    && $ttTwo['poll']['multiple'] === false && $ttTwo['poll']['anonymous'] === false && $ttTwo['poll']['changeable'] === true
+    && $ttTwo['poll']['closesAt'] === null && $ttTwo['poll']['closed'] === false
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_post_media WHERE post_id = ? AND size_bytes > 0', [(int) $ttTwo['cursor']])['n'] === 2
+    && count($ttFiles()) === $ttFilesBefore + 2);
+$ttOne = $tt->create($anna, $ttOneId = uuid(), $tot(['options' => [['label' => 'Ráno'], ['label' => 'Večer']], 'hours' => 24], [['type' => 'photo', 'option' => 0]]), null, [$jpeg(600, 600)]);
+check('this_or_that one photo', $ttOne['poll']['options'][0]['photo']['url'] === '/api/v1/social/posts/' . $ttOneId . '/media/0'
+    && $ttOne['poll']['options'][0]['photo']['width'] === 600 && $ttOne['poll']['options'][1]['photo'] === null
+    && $ttOne['poll']['closesAt'] !== null && count($ttOne['media']) === 1);
+$ttNone = $tt->create($anna, $ttNoneId = uuid(), $tot(['options' => [['label' => 'Pivo'], ['label' => 'Limo']]]), null);
+check('this_or_that no photos', array_column($ttNone['poll']['options'], 'photo') === [null, null] && $ttNone['media'] === []
+    && array_column($ttNone['poll']['options'], 'label') === ['Pivo', 'Limo']);
+$ttIds = array_column($ttOpts, 'id');
+$tt->vote($ben, $ttTwoId, [$ttIds[0]]);
+$ttChanged = $tt->vote($ben, $ttTwoId, [$ttIds[1]]);
+check('this_or_that vote and change', $ttChanged['poll']['myVotes'] === [$ttIds[1]] && array_column($ttChanged['poll']['options'], 'votes') === [0, 1]
+    && $ttChanged['poll']['voters'] === 1 && $message(fn () => $tt->vote($ben, $ttTwoId, $ttIds)) === 'V téhle anketě jde vybrat jen jedna odpověď.');
+$ttShape = static fn (array $t, array $meta = [], array $files = [], string $body = 'Co radši?'): ?string => $message(fn () => $tt->create($anna, uuid(), $tot($t, $meta, $body), null, $files));
+$ttPair = ['options' => [['label' => 'A'], ['label' => 'B']]];
+$ttPosts = $postCount();
+check('this_or_that shape', $ttShape(['options' => [['label' => 'A']]]) === 'This or That má přesně dvě možnosti.'
+    && $ttShape(['options' => [['label' => 'A'], ['label' => 'B'], ['label' => 'C']]]) === 'This or That má přesně dvě možnosti.'
+    && $ttShape(['options' => [['label' => 'A'], ['label' => ' ']]]) === 'This or That má přesně dvě možnosti.'
+    && $ttShape([]) === 'This or That má přesně dvě možnosti.'
+    && $ttShape(['options' => [['label' => 'Bull'], ['label' => 'bull']]]) === 'Dvě možnosti jsou stejné.'
+    && $ttShape($ttPair, [['type' => 'photo', 'option' => 0], ['type' => 'photo', 'option' => 0]], [$jpeg(10, 10), $jpeg(10, 10)]) === 'Každá možnost potřebuje fotku jen jednu.'
+    && $ttShape($ttPair, [['type' => 'video', 'option' => 0, 'durationMs' => 1000]], [$mp4()]) === 'Do This or That patří jen fotky.'
+    && $ttShape($ttPair + ['hours' => 5]) === 'Taková délka hlasování není.'
+    && $ttShape($ttPair, [], [], ' ') === 'Napiš otázku.'
+    && $ttShape($ttPair, [], [], str_repeat('q', 301)) === 'Otázka může mít nejvýše 300 znaků.'
+    && $ttShape($ttPair, [['type' => 'photo', 'option' => 2]], [$jpeg(10, 10)]) !== null
+    && $ttShape($ttPair, [['type' => 'photo', 'option' => 0]]) !== null
+    && $postCount() === $ttPosts && count($ttFiles()) === $ttFilesBefore + 3);
+check('this_or_that body edit limit', $message(fn () => $tt->edit($anna, $ttNoneId, ['body' => str_repeat('q', 301)])) === 'Otázka může mít nejvýše 300 znaků.');
+$oldTt = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$oldTot = $oldTt->show($dana, $ttTwoId);
+$oldTotVote = $oldTt->vote($dana, $ttOneId, [$ttOne['poll']['options'][0]['id']]);
+check('old client sees this_or_that as poll', $oldTot['kind'] === 'poll' && count($oldTot['poll']['options']) === 2
+    && is_string($oldTot['poll']['closesAt']) && $oldTot['poll']['closed'] === false
+    && $oldTot['poll']['closesAt'] === gmdate('Y-m-d\TH:i:s\Z', strtotime($oldTot['createdAt'] . ' +100 years'))
+    && !array_key_exists('photo', $oldTot['poll']['options'][0]) && !array_key_exists('media', $oldTot)
+    && array_column($oldTot['poll']['options'], 'label') === ['Steel', 'Soft']
+    && is_string($oldTotVote['poll']['closesAt']) && !array_key_exists('photo', $oldTotVote['poll']['options'][0]));
+$ttServed = $tt->mediaFile($ben, $ttTwoId, 0, false);
+check('this_or_that media served', $ttServed !== null && is_file($ttServed[0]) && $ttServed[1] === 'image/jpeg' && getimagesize($ttServed[0])[0] === 1600);
+foreach ([$ttTwoId, $ttOneId, $ttNoneId] as $id) {
+    $tt->delete($anna, $id);
+}
+$ttPostIds = [(int) $ttTwo['cursor'], (int) $ttOne['cursor'], (int) $ttNone['cursor']];
+check('this_or_that cascade', (int) $social->fetch('SELECT COUNT(*) AS n FROM social_poll_options WHERE post_id IN (?, ?, ?)', $ttPostIds)['n'] === 0
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_polls WHERE post_id IN (?, ?, ?)', $ttPostIds)['n'] === 0
+    && (int) $social->fetch('SELECT COUNT(*) AS n FROM social_post_media WHERE post_id IN (?, ?, ?)', $ttPostIds)['n'] === 0
+    && count($ttFiles()) === $ttFilesBefore);
+
 // Kompatibilita: starší aplikace dostane nové druhy ve tvaru, který zná.
 $old = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
 $oldText = $old->show($hana, $textPostId);
@@ -800,6 +1003,108 @@ check('comment unlike', $svc->likeComment($dana, $rootComment, false) === ['like
 check('like missing comment refused', throws(fn () => $svc->likeComment($dana, uuid(), true), SocialNotFound::class));
 $svc->deleteComment($anna, $rootComment);
 check('deleting root removes replies', $svc->comments($ben, $threadPost) === [] && $svc->show($ben, $threadPost)['comments'] === 0);
+
+// Úspěch
+$ach = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
+$ach->setClientKinds(['post', 'achievement']);
+$achInput = ['kind' => 'achievement', 'body' => 'Hotovo', 'achievement' => ['source' => 'training', 'key' => 'first-180', 'title' => 'První 180', 'date' => '2026-12-01']];
+$achPost = $ach->create($anna, $achId = uuid(), $achInput, null);
+check('achievement training round-trip', $achPost['kind'] === 'achievement' && $achPost['achievement']['title'] === 'První 180'
+    && $achPost['achievement']['source'] === 'training' && $achPost['achievement']['date'] === '2026-12-01');
+$achJson = $ach->create($anna, uuid(), ['achievement' => json_encode($achInput['achievement'])] + $achInput, null);
+check('achievement accepts json string', $achJson['achievement']['key'] === 'first-180');
+// Rekordy zkouší vlastní hráč, aby odmítnutí nezpůsobil hodinový limit příspěvků.
+$recorder = $user('rekord');
+$rec = static fn (string $key, string $value): array => ['kind' => 'achievement', 'achievement' => ['source' => 'record', 'key' => $key, 'title' => 'Rekord', 'value' => $value]];
+check('achievement record over range refused', throws(fn () => $ach->create($recorder, uuid(), $rec('best-visit', '181'), null)));
+check('achievement record in range ok', !throws(fn () => $ach->create($recorder, uuid(), $rec('best-visit', '180'), null)));
+check('achievement record unknown key refused', throws(fn () => $ach->create($recorder, uuid(), $rec('nope', '5'), null)));
+check('achievement record non-numeric refused', throws(fn () => $ach->create($recorder, uuid(), $rec('leg-darts', 'abc'), null)));
+$recordRanges = [
+    'match-average' => ['0', '180', null, '180.01'],
+    'best-visit' => ['1', '180', '0', '181'],
+    'highest-checkout' => ['2', '180', '1', '181'],
+    'leg-darts' => ['1', '200', '0', '201'],
+];
+foreach ($recordRanges as $recKey => [$min, $max, $belowMin, $aboveMax]) {
+    check("achievement record $recKey min ok", !throws(fn () => $ach->create($recorder, uuid(), $rec($recKey, $min), null)));
+    check("achievement record $recKey max ok", !throws(fn () => $ach->create($recorder, uuid(), $rec($recKey, $max), null)));
+    if ($belowMin !== null) {
+        check("achievement record $recKey below min refused", throws(fn () => $ach->create($recorder, uuid(), $rec($recKey, $belowMin), null)));
+    }
+    check("achievement record $recKey above max refused", throws(fn () => $ach->create($recorder, uuid(), $rec($recKey, $aboveMax), null)));
+}
+// match-average má minimum 0, pod ním je jen záporné číslo, které tvar hodnoty odmítne.
+check('achievement record match-average below min refused', throws(fn () => $ach->create($recorder, uuid(), $rec('match-average', '-0.5'), null)));
+check('achievement record decimal ok', !throws(fn () => $ach->create($recorder, uuid(), $rec('match-average', '57.25'), null)));
+foreach (['1e2', ' 5', '+180', '5 ', '57.', '.5', '57.123', '1000', '0x10'] as $badValue) {
+    check("achievement record value '$badValue' refused", throws(fn () => $ach->create($recorder, uuid(), $rec('best-visit', $badValue), null)));
+}
+$bad = static fn (array $a): array => ['kind' => 'achievement', 'achievement' => $a];
+$good = ['source' => 'training', 'key' => 'k', 'title' => 'T'];
+check('achievement rejects missing payload', throws(fn () => $ach->create($anna, uuid(), ['kind' => 'achievement', 'body' => 'x'], null)));
+check('achievement rejects unknown source', throws(fn () => $ach->create($anna, uuid(), $bad(['source' => 'x'] + $good), null)));
+check('achievement rejects empty title', throws(fn () => $ach->create($anna, uuid(), $bad(['title' => ' '] + $good), null)));
+check('achievement rejects long title', throws(fn () => $ach->create($anna, uuid(), $bad(['title' => str_repeat('a', 81)] + $good), null)));
+check('achievement rejects bad date', throws(fn () => $ach->create($anna, uuid(), $bad(['date' => '2026-13-40'] + $good), null)));
+check('achievement rejects bad key', throws(fn () => $ach->create($anna, uuid(), $bad(['key' => 'Bad Key'] + $good), null)));
+check('achievement career needs careerId shape', throws(fn () => $ach->create($anna, uuid(), $bad(['source' => 'career', 'careerId' => 'zz'] + $good), null)));
+$oldAch = $old->show($anna, $achId);
+check('old client sees achievement as placeholder', $oldAch['kind'] === 'text' && str_starts_with($oldAch['body'], 'Tenhle příspěvek potřebuje novější Dartiqo.'));
+$achEd = $ach->show($anna, $achId);
+check('achievement editable', $achEd['editable'] === ['body', 'location', 'audience', 'comments']);
+
+// Kariérní úspěch se ověřuje proti kariéře autora
+$career = static function (int $userId, string $publicId, string $status = 'active') use ($careerDb): int {
+    return $careerDb->insert('career_saves', [
+        'public_id' => $publicId, 'user_id' => $userId, 'name' => 'Kariéra', 'status' => $status,
+        'difficulty' => 'normal', 'career_type' => 'realistic', 'start_level' => 'amateur', 'ability_mode' => 'beginner',
+        'start_season' => 2026, 'current_season' => 2026, 'current_game_date' => '2026-01-01', 'simulation_seed' => 1,
+    ]);
+};
+$careerAch = static function (int $careerId, string $key, string $title = 'Mistr 2027') use ($careerDb): void {
+    $careerDb->insert('career_achievements', [
+        'career_id' => $careerId, 'type' => 'title', 'title' => $title, 'detail' => 'Vyhrál jsi liga', 'game_date' => '2027-05-01', 'achievement_key' => $key,
+    ]);
+};
+$ownCid = str_repeat('a', 24);
+$foreignCid = str_repeat('b', 24);
+$inactiveCid = str_repeat('c', 24);
+$ownCareerId = $career($anna, $ownCid);
+$careerAch($ownCareerId, 'title:42');
+$careerAch($ownCareerId, 'first_title', 'První titul');
+$careerAch($career($ben, $foreignCid), 'title:42');
+$careerAch($career($anna, $inactiveCid, 'deleted'), 'title:42');
+$careerSvc = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos, null, new SocialCareerAchievements($careerDb));
+$careerSvc->setClientKinds(['post', 'achievement']);
+$careerInput = static fn (string $cid, string $key = 'title:42', string $title = 'Podvrh'): array => ['kind' => 'achievement', 'achievement' => [
+    'source' => 'career', 'key' => $key, 'title' => $title, 'careerId' => $cid]];
+$careerPost = $careerSvc->create($anna, uuid(), $careerInput($ownCid), null);
+check('career achievement verified', $careerPost['kind'] === 'achievement' && $careerPost['achievement']['careerId'] === $ownCid);
+check('career achievement title from DB', $careerPost['achievement']['title'] === 'Mistr 2027'
+    && $careerPost['achievement']['detail'] === 'Vyhrál jsi liga' && $careerPost['achievement']['date'] === '2027-05-01');
+$rejected = static function (callable $fn): bool {
+    try {
+        $fn();
+    } catch (InvalidArgumentException $e) {
+        return $e->getMessage() === 'Tenhle úspěch v tvé kariéře není.';
+    }
+
+    return false;
+};
+$withValue = $careerInput($ownCid);
+$withValue['achievement']['value'] = 'PODVRH';
+check('career achievement value dropped', $careerSvc->create($anna, uuid(), $withValue, null)['achievement']['value'] === null);
+check('career key with underscore ok', $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'first_title'), null)['achievement']['title'] === 'První titul');
+check('key with uppercase rejected', throws(fn () => $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'Title:42'), null)));
+check('key with space rejected', throws(fn () => $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'title 42'), null)));
+check('foreign career rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($foreignCid), null)));
+check('unknown key rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'nope'), null)));
+check('inactive career rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($inactiveCid), null)));
+check('career achievement without verifier rejected', $rejected(fn () => $ach->create($anna, uuid(), $careerInput($ownCid), null)));
+$queries = (new \App\Career\CareerEngine($careerDb, $main))->queries;
+$apiRow = $queries->achievements(['id' => (int) $careerDb->fetch('SELECT id FROM career_saves WHERE public_id = ?', [$ownCid])['id']]);
+check('career api exposes key', count($apiRow) === 2 && in_array('title:42', array_column($apiRow, 'key'), true) && in_array('first_title', array_column($apiRow, 'key'), true));
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));

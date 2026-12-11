@@ -107,18 +107,45 @@ final class SocialRepository
         return $out;
     }
 
-    /** @param array{options: list<string>, hours: int, multiple: bool, anonymous: bool, changeable: bool} $poll */
+    /**
+     * Uloží hlasování příspěvku (anketa, This or That, kvíz). Média příspěvku už musí být uložená:
+     * media_position možnosti se překládá na id řádku social_post_media téhož příspěvku.
+     *
+     * @param array{mode: string, options: list<array{label: string, media_position: ?int}>, hours: ?int, multiple: bool, anonymous: bool, changeable: bool, correct: ?int, explanation: ?string} $poll
+     */
     public function insertPoll(int $postId, array $poll): void
     {
+        $mediaIds = [];
+        foreach ($this->db->fetchAll('SELECT id, position FROM social_post_media WHERE post_id = ?', [$postId]) as $m) {
+            $mediaIds[(int) $m['position']] = (int) $m['id'];
+        }
         $this->db->insert('social_polls', [
             'post_id' => $postId,
+            'mode' => $poll['mode'],
             'multiple' => (int) $poll['multiple'],
             'anonymous' => (int) $poll['anonymous'],
             'changeable' => (int) $poll['changeable'],
-            'closes_at' => gmdate('Y-m-d H:i:s', time() + $poll['hours'] * 3600),
+            'closes_at' => $poll['hours'] === null ? null : gmdate('Y-m-d H:i:s', time() + $poll['hours'] * 3600),
+            'explanation' => $poll['explanation'],
         ]);
-        foreach ($poll['options'] as $position => $label) {
-            $this->db->insert('social_poll_options', ['post_id' => $postId, 'position' => $position, 'label' => $label]);
+        $correctId = null;
+        foreach ($poll['options'] as $position => $option) {
+            $mediaPosition = $option['media_position'];
+            if ($mediaPosition !== null && !isset($mediaIds[$mediaPosition])) {
+                throw new \InvalidArgumentException('Fotka odpovědi chybí.');
+            }
+            $id = $this->db->insert('social_poll_options', [
+                'post_id' => $postId,
+                'position' => $position,
+                'label' => $option['label'],
+                'media_id' => $mediaPosition === null ? null : $mediaIds[$mediaPosition],
+            ]);
+            if ($poll['correct'] === $position) {
+                $correctId = $id;
+            }
+        }
+        if ($correctId !== null) {
+            $this->db->query('UPDATE social_polls SET correct_option_id = ? WHERE post_id = ?', [$correctId, $postId]);
         }
     }
 

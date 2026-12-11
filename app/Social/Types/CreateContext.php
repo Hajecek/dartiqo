@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Social\Types;
 
+use App\Social\SocialCareerAchievements;
 use App\Social\SocialMediaStorage;
 use App\Social\SocialPeople;
 use App\Social\SocialPhotoStorage;
@@ -31,6 +32,7 @@ final class CreateContext
         public readonly ?string $photoTmp,
         public readonly array $mediaTmp = [],
         public readonly array $posterTmp = [],
+        public readonly ?SocialCareerAchievements $career = null,
     ) {
     }
 }

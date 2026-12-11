@@ -55,4 +55,7 @@ interface SocialPostType
      * @param list<array<string, mixed>> $media
      */
     public function legacy(array $row, array $media): ?string;
+
+    /** Pravidla textu příspěvku nad rámec obecných (při vytvoření i úpravě). Neplatný text vyhodí InvalidArgumentException. */
+    public function validateBody(string $body): void;
 }
