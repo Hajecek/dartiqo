@@ -162,4 +162,65 @@ final class SocialPeople
 
         return $out;
     }
+
+    /**
+     * Aktivní hráči podle handlů (username, bez ohledu na velikost písmen).
+     *
+     * @param list<string> $handles
+     * @return array<string, int> handle malými písmeny => id
+     */
+    public function byHandles(array $handles): array
+    {
+        $handles = array_values(array_unique(array_map('strtolower', $handles)));
+        if ($handles === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->main->fetchAll(
+            'SELECT id, username FROM users WHERE status = \'active\' AND username IN (' . implode(',', array_fill(0, count($handles), '?')) . ')',
+            $handles
+        ) as $row) {
+            $out[strtolower((string) $row['username'])] = (int) $row['id'];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Která z id jsou aktivní hráči.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public function activeAmong(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        return array_map('intval', array_column($this->main->fetchAll(
+            'SELECT id FROM users WHERE status = \'active\' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')',
+            array_values($ids)
+        ), 'id'));
+    }
+
+    /**
+     * Aktivní hráči, jejichž username (handle pro zmínky) začíná hledaným textem.
+     *
+     * @return list<array<string, mixed>> řádky users
+     */
+    public function search(int $viewerId, string $q, int $limit = 100): array
+    {
+        $like = addcslashes($q, '\\%_') . '%';
+
+        return $this->main->fetchAll(
+            'SELECT id, public_id, username, first_name, last_name, avatar_path, profile_revision
+             FROM users
+             WHERE status = \'active\' AND id <> ?
+               AND username LIKE ?
+             ORDER BY username
+             LIMIT ' . max(1, min(200, $limit)),
+            [$viewerId, $like]
+        );
+    }
 }

@@ -36,6 +36,44 @@ final class SocialRepository
         });
     }
 
+    /**
+     * Zmínky a hashtagy příspěvku (volá se uvnitř transakce příspěvku).
+     *
+     * @param list<int> $userIds
+     * @param list<string> $tags
+     */
+    public function insertMentionsAndTags(int $postId, array $userIds, array $tags): void
+    {
+        foreach (array_unique($userIds) as $userId) {
+            $this->db->insert('social_post_mentions', ['post_id' => $postId, 'user_id' => $userId]);
+        }
+        foreach (array_unique($tags) as $tag) {
+            $this->db->insert('social_post_tags', ['post_id' => $postId, 'tag' => $tag]);
+        }
+    }
+
+    /**
+     * Zmíněni hráči (user_id) podle příspěvků.
+     *
+     * @param list<int> $postIds
+     * @return array<int, list<int>>
+     */
+    public function mentions(array $postIds): array
+    {
+        if ($postIds === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->db->fetchAll(
+            'SELECT post_id, user_id FROM social_post_mentions WHERE post_id IN (' . implode(',', array_fill(0, count($postIds), '?')) . ') ORDER BY post_id, user_id',
+            $postIds
+        ) as $row) {
+            $out[(int) $row['post_id']][] = (int) $row['user_id'];
+        }
+
+        return $out;
+    }
+
     /** @param array{options: list<string>, hours: int, multiple: bool, anonymous: bool, changeable: bool} $poll */
     public function insertPoll(int $postId, array $poll): void
     {
@@ -322,11 +360,12 @@ final class SocialRepository
      *
      * @param list<int>|null $onlyAuthors jen tihle autoři (null = všichni)
      * @param list<int> $exceptAuthors tyhle autory vynechat
+     * @param ?string $tag jen příspěvky s tímto hashtagem (malými písmeny, bez #)
      * @param ?int $after jen novější než tenhle kurzor (živá aktualizace)
      * @param list<string>|null $uuids jen tyhle příspěvky (obnova načtených)
      * @return list<array<string, mixed>>
      */
-    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false, ?int $after = null, ?array $uuids = null, array $friends = [], ?int $repostedBy = null): array
+    public function feed(int $viewerId, ?array $onlyAuthors, array $exceptAuthors, ?int $before, int $limit, bool $withReposts = false, bool $bookmarksOnly = false, ?int $after = null, ?array $uuids = null, array $friends = [], ?int $repostedBy = null, ?string $tag = null): array
     {
         $where = ['(p.status = \'visible\' OR p.author_id = ?)'];
         // První tři ? patří do LEFT JOINů, další do WHERE.
@@ -358,6 +397,10 @@ final class SocialRepository
             // Záložka Reposty na profilu: co hráč sdílel.
             $where[] = 'p.id IN (SELECT post_id FROM social_reposts WHERE user_id = ?)';
             $params[] = $repostedBy;
+        }
+        if ($tag !== null) {
+            $where[] = 'p.id IN (SELECT post_id FROM social_post_tags WHERE tag = ?)';
+            $params[] = $tag;
         }
         if ($exceptAuthors !== []) {
             $where[] = 'p.author_id NOT IN (' . implode(',', array_fill(0, count($exceptAuthors), '?')) . ')';

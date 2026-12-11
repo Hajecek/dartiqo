@@ -42,7 +42,7 @@ final class SocialPayload
      *
      * Data, která vrátí validate() druhu (moment_id, match, poll, media …), projdou celá.
      *
-     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>, media: list<array<string, mixed>>, audience: ?string, comments: ?string}
+     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>, media: list<array<string, mixed>>, audience: ?string, comments: ?string, location: ?array{name: string, lat: ?float, lng: ?float}}
      */
     public static function post(array $input): array
     {
@@ -56,6 +56,7 @@ final class SocialPayload
             'kind' => $kind, 'body' => $body,
             'audience' => isset($input['audience']) ? self::audience($input['audience']) : null,
             'comments' => isset($input['comments']) ? self::commentPolicy($input['comments']) : null,
+            'location' => self::location($input['location'] ?? null),
         ] + $typed;
     }
 
@@ -128,6 +129,43 @@ final class SocialPayload
         }
 
         return $text;
+    }
+
+    public const MAX_LOCATION = 120;
+
+    /**
+     * Lokalita příspěvku: název a volitelně souřadnice (obě, nebo žádná). JSON objekt nebo řetězec.
+     *
+     * @return array{name: string, lat: ?float, lng: ?float}|null
+     */
+    public static function location(mixed $raw): ?array
+    {
+        if (is_string($raw)) {
+            $raw = trim($raw) === '' ? null : json_decode($raw, true);
+        }
+        if ($raw === null) {
+            return null;
+        }
+        if (!is_array($raw) || array_is_list($raw)) {
+            throw new InvalidArgumentException('Neplatná lokalita.');
+        }
+        $name = is_string($raw['name'] ?? null) ? trim(preg_replace('/\s+/u', ' ', $raw['name']) ?? '') : '';
+        if ($name === '' || !mb_check_encoding($name, 'UTF-8')) {
+            throw new InvalidArgumentException('Lokalita musí mít název.');
+        }
+        if (mb_strlen($name) > self::MAX_LOCATION) {
+            throw new InvalidArgumentException('Název lokality může mít nejvýše ' . self::MAX_LOCATION . ' znaků.');
+        }
+        $lat = $raw['lat'] ?? null;
+        $lng = $raw['lng'] ?? null;
+        if ($lat === null && $lng === null) {
+            return ['name' => $name, 'lat' => null, 'lng' => null];
+        }
+        if (!is_numeric($lat) || !is_numeric($lng) || (float) $lat < -90 || (float) $lat > 90 || (float) $lng < -180 || (float) $lng > 180) {
+            throw new InvalidArgumentException('Souřadnice lokality jsou mimo rozsah.');
+        }
+
+        return ['name' => $name, 'lat' => round((float) $lat, 6), 'lng' => round((float) $lng, 6)];
     }
 
     public static function audience(mixed $value): string

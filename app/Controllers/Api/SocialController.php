@@ -53,6 +53,20 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true] + $this->service()->authorFeed((int) $user['id'], (string) ($params['publicId'] ?? ''), $this->cursor($request), $tab));
     }
 
+    /** GET /social/users/search?q= : hledání hráčů pro zmínky (sledovaní první). */
+    public function searchUsers(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'users' => $this->service()->searchUsers((int) $user['id'], (string) $request->input('q'))]);
+    }
+
+    /** GET /social/tags/{tag}/posts?before= */
+    public function tagPosts(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->tagFeed((int) $user['id'], rawurldecode((string) ($params['tag'] ?? '')), $this->cursor($request)));
+    }
+
     /** GET /social/users/{publicId}/profile: hlavička profilu (počty, sledování, bio). */
     public function profile(Request $request, array $params = []): void
     {

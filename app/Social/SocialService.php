@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Social;
 
 use App\Repositories\MomentRepository;
+use App\Repositories\UserRepository;
 use App\Social\Types\CreateContext;
 use App\Social\Types\PollType;
 use App\Social\Types\PresentContext;
@@ -44,6 +45,56 @@ final class SocialService
         $only = $scope === 'friends' ? $this->circle($viewerId) : null;
 
         return $this->page($viewerId, $this->repo->feed($viewerId, $only, $this->people->hiddenAuthors($viewerId), $before, self::PAGE, friends: $this->people->friendIds($viewerId)));
+    }
+
+    /**
+     * Příspěvky s hashtagem; stejný tvar a viditelnost jako feed.
+     *
+     * @return array{posts: list<array<string, mixed>>, nextCursor: ?int}
+     */
+    public function tagFeed(int $viewerId, string $tag, ?int $before): array
+    {
+        $tag = mb_strtolower(ltrim(trim($tag), '#'));
+        if ($tag === '' || mb_strlen($tag) > 40) {
+            return ['posts' => [], 'nextCursor' => null];
+        }
+
+        return $this->page($viewerId, $this->repo->feed($viewerId, null, $this->people->hiddenAuthors($viewerId), $before, self::PAGE, friends: $this->people->friendIds($viewerId), tag: $tag));
+    }
+
+    public const SEARCH_MAX = 20;
+
+    /**
+     * Hledání hráčů (zmínky): nejdřív koho sleduju, pak kdo sleduje mě, pak ostatní.
+     * Prázdný dotaz vrátí sledované.
+     *
+     * @return list<array<string, mixed>> hráči jako autoři ve feedu
+     */
+    public function searchUsers(int $viewerId, string $q): array
+    {
+        $q = ltrim(trim($q), '@');
+        $following = $this->repo->followingIds($viewerId);
+        if ($q === '') {
+            $active = array_flip($this->people->activeAmong($following));
+            $ids = array_slice(array_values(array_filter($following, static fn (int $id): bool => isset($active[$id]))), 0, self::SEARCH_MAX);
+            $users = $this->people->users($ids);
+
+            return array_values(array_filter(array_map(static fn (int $id): ?array => $users[$id] ?? null, $ids)));
+        }
+        if (mb_strlen($q) > 30) {
+            return [];
+        }
+        $rank = array_fill_keys($following, 1) + array_fill_keys($this->repo->followList($viewerId, true), 2);
+        $rows = $this->people->search($viewerId, $q);
+        usort($rows, static fn (array $a, array $b): int => [$rank[(int) $a['id']] ?? 3, $a['username']] <=> [$rank[(int) $b['id']] ?? 3, $b['username']]);
+        $out = [];
+        foreach (array_slice($rows, 0, self::SEARCH_MAX) as $row) {
+            $user = UserRepository::toDirectory($row);
+            unset($user['id']);
+            $out[] = $user;
+        }
+
+        return $out;
     }
 
     /** Kolik načtených příspěvků jde obnovit jedním dotazem. */
@@ -174,6 +225,15 @@ final class SocialService
         $defaults = $this->repo->settings($authorId);
         $row['audience'] = $data['audience'] ?? $defaults['audience'];
         $row['comment_policy'] = $data['comments'] ?? $defaults['comments'];
+        $location = $data['location'];
+        $row += [
+            'location_name' => $location['name'] ?? null,
+            'location_lat' => $location['lat'] ?? null,
+            'location_lng' => $location['lng'] ?? null,
+        ];
+        // Zmínit jde jen existující aktivní hráče a ne sebe.
+        $mentioned = array_values(array_diff($this->people->byHandles(SocialText::mentions($data['body'])), [$authorId]));
+        $tags = SocialText::tags($data['body']);
         $type = SocialPostTypes::get($data['kind']);
         $ctx = new CreateContext($this->repo, $this->people, $this->photos, $this->media, $authorId, $uuid, $photoTmp, $mediaTmp, $posterTmp);
 
@@ -181,7 +241,10 @@ final class SocialService
         // Jména souborů nesou náhodnou část, takže souběžný pokus se stejným uuid cizí soubory nesmaže.
         try {
             $type->fill($row, $data, $ctx);
-            $this->repo->createPost($row, static fn (int $postId) => $type->afterInsert($postId, $data, $ctx));
+            $this->repo->createPost($row, function (int $postId) use ($type, $data, $ctx, $mentioned, $tags): void {
+                $type->afterInsert($postId, $data, $ctx);
+                $this->repo->insertMentionsAndTags($postId, $mentioned, $tags);
+            });
         } catch (\Throwable $e) {
             $this->photos->delete($row['photo_path'] ?? null);
             foreach ($ctx->stored as $path) {
@@ -803,10 +866,19 @@ final class SocialService
         $moments = $this->people->moments($momentPairs);
         $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'poll'));
         $polls = $this->repo->polls(array_values($pollIds), $viewerId);
+        $mentionIds = $this->repo->mentions($ids);
+        $mentioned = $this->people->users(array_merge([], ...array_values($mentionIds)));
         $blocked = $this->repo->repostsBlocked(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['author_id'], $rows))));
         $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $polls, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [])
             + ['media' => self::presentMedia($r, $postMedia[(int) $r['id']] ?? [], $moments)]
             + [
+                'mentions' => self::presentMentions($mentionIds[(int) $r['id']] ?? [], $mentioned),
+                'location' => ($r['location_name'] ?? null) === null ? null : [
+                    'name' => (string) $r['location_name'],
+                    'lat' => ($r['location_lat'] ?? null) === null ? null : (float) $r['location_lat'],
+                    'lng' => ($r['location_lng'] ?? null) === null ? null : (float) $r['location_lng'],
+                ],
+                'editedAt' => ($r['edited_at'] ?? null) === null ? null : self::iso((string) $r['edited_at']),
                 'audience' => (string) ($r['audience'] ?? 'everyone'),
                 'commentPolicy' => (string) ($r['comment_policy'] ?? 'everyone'),
                 'canComment' => $this->canComment($viewerId, $r),
@@ -861,6 +933,23 @@ final class SocialService
             'photo' => null,
             'poll' => null,
         ];
+    }
+
+    /**
+     * @param list<int> $ids
+     * @param array<int, array<string, mixed>> $users
+     * @return list<array{handle: string, publicId: string}>
+     */
+    private static function presentMentions(array $ids, array $users): array
+    {
+        $out = [];
+        foreach ($ids as $id) {
+            if (isset($users[$id])) {
+                $out[] = ['handle' => strtolower((string) $users[$id]['username']), 'publicId' => $users[$id]['publicId']];
+            }
+        }
+
+        return $out;
     }
 
     /**

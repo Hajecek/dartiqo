@@ -20,6 +20,7 @@ use App\Social\SocialPeople;
 use App\Social\SocialPhotoStorage;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
+use App\Social\SocialText;
 use App\Social\Types\SocialPostTypes;
 
 $mainTest = getenv('SOCIAL_MAIN_TEST_DB') ?: 'dartiqo_social_main_test';
@@ -583,6 +584,42 @@ check('race returns existing post', $racing->winner !== null && $loser['id'] ===
 check('race keeps winner files', $winnerFile !== null && is_file($winnerFile[0])
     && count(glob($root . '/storage/social/' . $hana . '/' . $raceId . '-*') ?: []) === 1 && $postCount() === $posts + 2);
 check('race needs same author', throws(fn () => (new SocialService(new SocialRepository($social), new SocialPeople($main), $photos))->create($ben, $raceId, ['kind' => 'post', 'body' => 'x'], null)));
+
+// Zmínky, hashtagy, lokalita, hledání hráčů
+check('text tags', SocialText::tags('Hra #Šipky! a #šipky #501') === ['šipky', '501']);
+check('text mentions', SocialText::mentions('ahoj @testik a mail@domena.cz @testik @AB') === ['testik']);
+$mentionCount = static fn (): int => (int) $social->pdo()->query('SELECT COUNT(*) FROM social_post_mentions')->fetchColumn();
+$m0 = $mentionCount();
+$noMention = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'ahoj @neexistuje'], null);
+check('unknown mention not stored', $mentionCount() === $m0 && $noMention['mentions'] === [] && $noMention['location'] === null && $noMention['editedAt'] === null);
+$withMention = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'hej @BEN, @ben a #Šipky', 'location' => ['name' => 'Hospoda U Šipky', 'lat' => 50.08, 'lng' => 14.42]], null);
+check('mention stored', $mentionCount() === $m0 + 1 && count($withMention['mentions']) === 1
+    && $withMention['mentions'][0]['publicId'] === str_pad('ben', 24, '0') && $withMention['mentions'][0]['handle'] === 'ben');
+check('location stored', $withMention['location'] === ['name' => 'Hospoda U Šipky', 'lat' => 50.08, 'lng' => 14.42]);
+$nameOnly = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'doma #501', 'location' => json_encode(['name' => 'Doma'])], null);
+check('location name only', $nameOnly['location'] === ['name' => 'Doma', 'lat' => null, 'lng' => null]);
+check('location name too long', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'x', 'location' => ['name' => str_repeat('a', 121)]], null)));
+check('location lat out of range', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'x', 'location' => ['name' => 'x', 'lat' => 91, 'lng' => 10]], null)));
+check('location needs both coords', throws(fn () => $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'x', 'location' => ['name' => 'x', 'lat' => 10]], null)));
+$secret = $svc->create($anna, uuid(), ['kind' => 'text', 'body' => 'soukromé #Šipky', 'audience' => 'me'], null);
+$tagged = $svc->tagFeed($ben, '#Šipky', null);
+$taggedIds = array_column($tagged['posts'], 'id');
+check('tag feed has tagged post', in_array($withMention['id'], $taggedIds, true) && !in_array($nameOnly['id'], $taggedIds, true));
+check('tag feed respects audience', !in_array($secret['id'], $taggedIds, true));
+check('tag feed author sees own private', in_array($secret['id'], array_column($svc->tagFeed($anna, 'šipky', null)['posts'], 'id'), true));
+check('tag feed unknown tag empty', $svc->tagFeed($ben, 'nic-takoveho', null)['posts'] === []);
+$testik = $user('testik');
+$tester = $user('tester');
+$main->insert('users', ['public_id' => str_pad('tesblock', 24, '0'), 'username' => 'tesblock', 'email' => 'tesblock@test.invalid', 'password_hash' => 'x', 'first_name' => 'B', 'last_name' => 'T', 'status' => 'blocked']);
+$svc->follow($anna, str_pad('tester', 24, '0'), true);
+$found = array_column($svc->searchUsers($anna, 'tes'), 'username');
+check('search finds players, followed first', $found === ['tester', 'testik']);
+check('search skips blocked', !in_array('tesblock', $found, true));
+check('search excludes me', !in_array('anna', array_column($svc->searchUsers($anna, 'ann'), 'username'), true));
+$followed = array_column($svc->searchUsers($anna, ''), 'username');
+check('search empty q returns following', in_array('tester', $followed, true) && !in_array('testik', $followed, true) && !in_array('anna', $followed, true));
+check('search with leading @', array_column($svc->searchUsers($anna, '@testi'), 'username') === ['testik']);
+check('search treats % literally', $svc->searchUsers($anna, '%') === []);
 
 $stored = $files($hana);
 check('media files on disk', count($stored) === 6);
