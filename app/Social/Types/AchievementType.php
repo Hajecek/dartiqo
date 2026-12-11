@@ -73,7 +73,18 @@ final class AchievementType extends AbstractType
 
     public function fill(array &$row, array $data, CreateContext $ctx): void
     {
-        $row['payload'] = json_encode(['achievement' => $data['achievement']], JSON_UNESCAPED_UNICODE);
+        $achievement = $data['achievement'];
+        if ($achievement['source'] === 'career') {
+            // Obsah kariérního úspěchu určuje kariéra, ne klient.
+            $found = $ctx->career?->find($ctx->authorId, $achievement['careerId'], $achievement['key']);
+            if ($found === null) {
+                throw new InvalidArgumentException('Tenhle úspěch v tvé kariéře není.');
+            }
+            $achievement['title'] = $found['title'];
+            $achievement['detail'] = $found['detail'];
+            $achievement['date'] = $found['date'];
+        }
+        $row['payload'] = json_encode(['achievement' => $achievement], JSON_UNESCAPED_UNICODE);
     }
 
     public function present(array $row, PresentContext $ctx): array

@@ -457,7 +457,7 @@ final class CareerQueries
     public function achievements(array $career): array
     {
         return array_map(static fn (array $a): array => [
-            'type' => $a['type'], 'title' => $a['title'], 'detail' => $a['detail'], 'date' => $a['game_date'], 'tournament_id' => $a['career_tournament_id'] !== null ? (int) $a['career_tournament_id'] : null,
+            'key' => $a['achievement_key'], 'type' => $a['type'], 'title' => $a['title'], 'detail' => $a['detail'], 'date' => $a['game_date'], 'tournament_id' => $a['career_tournament_id'] !== null ? (int) $a['career_tournament_id'] : null,
         ], $this->db->fetchAll('SELECT * FROM career_achievements WHERE career_id = ? ORDER BY game_date DESC, id DESC', [(int) $career['id']]));
     }
 

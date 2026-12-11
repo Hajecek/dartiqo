@@ -35,6 +35,7 @@ final class SocialService
         private readonly SocialPeople $people,
         private readonly SocialPhotoStorage $photos,
         ?SocialMediaStorage $media = null,
+        private readonly ?SocialCareerAchievements $career = null,
     ) {
         $this->media = $media ?? new SocialMediaStorage($photos);
     }
@@ -247,7 +248,7 @@ final class SocialService
         $mentioned = array_values(array_diff($this->people->byHandles(SocialText::mentions($data['body'])), [$authorId]));
         $tags = SocialText::tags($data['body']);
         $type = SocialPostTypes::get($data['kind']);
-        $ctx = new CreateContext($this->repo, $this->people, $this->photos, $this->media, $authorId, $uuid, $photoTmp, $mediaTmp, $posterTmp);
+        $ctx = new CreateContext($this->repo, $this->people, $this->photos, $this->media, $authorId, $uuid, $photoTmp, $mediaTmp, $posterTmp, $this->career);
 
         // Soubory se ukládají před transakcí; při jakékoli chybě se smažou soubory tohoto pokusu.
         // Jména souborů nesou náhodnou část, takže souběžný pokus se stejným uuid cizí soubory nesmaže.

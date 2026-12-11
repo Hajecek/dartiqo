@@ -15,6 +15,7 @@ require $root . '/bootstrap.php';
 
 use App\Career\Support\CareerMigrator;
 use App\Core\Application;
+use App\Social\SocialCareerAchievements;
 use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
 use App\Social\SocialPayload;
@@ -27,7 +28,8 @@ use App\Social\Types\SocialPostTypes;
 
 $mainTest = getenv('SOCIAL_MAIN_TEST_DB') ?: 'dartiqo_social_main_test';
 $socialTest = getenv('SOCIAL_TEST_DB_DATABASE') ?: 'dartiqo_social_test';
-foreach ([$mainTest, $socialTest] as $name) {
+$careerTest = getenv('SOCIAL_CAREER_TEST_DB') ?: 'dartiqo_social_career_test';
+foreach ([$mainTest, $socialTest, $careerTest] as $name) {
     if (!str_ends_with($name, '_test')) {
         fwrite(STDERR, "Testovací DB se musí jmenovat *_test (bezpečnostní pojistka).\n");
         exit(1);
@@ -77,9 +79,26 @@ $server->exec("USE `{$mainTest}`");
 $server->exec((string) preg_replace('/^\s*(CREATE DATABASE|USE)\b[^;]*;/mi', '', (string) file_get_contents($root . '/database/schema.sql')));
 putenv('DB_DATABASE=' . $mainTest);
 putenv('SOCIAL_DB_DATABASE=' . $socialTest);
+putenv('CAREER_DB_DATABASE=' . $careerTest);
+// Účet dartiqo_career nemá práva na tuhle testovací DB; stejně jako ostatní testovací DB jde přes účet hlavní DB.
+putenv('CAREER_DB_USERNAME=' . $cfg['username']);
+putenv('CAREER_DB_PASSWORD=' . $cfg['password']);
+$server->exec("CREATE DATABASE IF NOT EXISTS `{$careerTest}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 $app = Application::create();
 $main = db();
 $social = social_db();
+$careerDb = career_db();
+$careerCurrent = (string) $careerDb->pdo()->query('SELECT DATABASE()')->fetchColumn();
+if ($careerCurrent !== $careerTest) {
+    fwrite(STDERR, "Kariérní připojení nemíří do testovací DB ({$careerCurrent}).\n");
+    exit(1);
+}
+$careerDb->pdo()->exec('SET FOREIGN_KEY_CHECKS = 0');
+foreach ($careerDb->fetchAll('SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ?', [$careerTest]) as $row) {
+    $careerDb->pdo()->exec('DROP TABLE `' . str_replace('`', '', $row['t']) . '`');
+}
+$careerDb->pdo()->exec('SET FOREIGN_KEY_CHECKS = 1');
+(new CareerMigrator($careerDb, $careerTest, $mainTest, $root . '/database/career/migrations'))->migrate();
 check('main test db', (string) $main->pdo()->query('SELECT DATABASE()')->fetchColumn() === $mainTest);
 check('social test db', (string) $social->pdo()->query('SELECT DATABASE()')->fetchColumn() === $socialTest);
 foreach ($social->fetchAll('SHOW TABLES') as $row) {
@@ -828,6 +847,50 @@ $oldAch = $old->show($anna, $achId);
 check('old client sees achievement as placeholder', $oldAch['kind'] === 'text' && str_starts_with($oldAch['body'], 'Tenhle příspěvek potřebuje novější Dartiqo.'));
 $achEd = $ach->show($anna, $achId);
 check('achievement editable', $achEd['editable'] === ['body', 'location', 'audience', 'comments']);
+
+// Kariérní úspěch se ověřuje proti kariéře autora
+$career = static function (int $userId, string $publicId, string $status = 'active') use ($careerDb): int {
+    return $careerDb->insert('career_saves', [
+        'public_id' => $publicId, 'user_id' => $userId, 'name' => 'Kariéra', 'status' => $status,
+        'difficulty' => 'normal', 'career_type' => 'realistic', 'start_level' => 'amateur', 'ability_mode' => 'beginner',
+        'start_season' => 2026, 'current_season' => 2026, 'current_game_date' => '2026-01-01', 'simulation_seed' => 1,
+    ]);
+};
+$careerAch = static function (int $careerId, string $key, string $title = 'Mistr 2027') use ($careerDb): void {
+    $careerDb->insert('career_achievements', [
+        'career_id' => $careerId, 'type' => 'title', 'title' => $title, 'detail' => 'Vyhrál jsi liga', 'game_date' => '2027-05-01', 'achievement_key' => $key,
+    ]);
+};
+$ownCid = str_repeat('a', 24);
+$foreignCid = str_repeat('b', 24);
+$inactiveCid = str_repeat('c', 24);
+$careerAch($career($anna, $ownCid), 'title-2027');
+$careerAch($career($ben, $foreignCid), 'title-2027');
+$careerAch($career($anna, $inactiveCid, 'deleted'), 'title-2027');
+$careerSvc = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos, null, new SocialCareerAchievements($careerDb));
+$careerSvc->setClientKinds(['post', 'achievement']);
+$careerInput = static fn (string $cid, string $key = 'title-2027', string $title = 'Podvrh'): array => ['kind' => 'achievement', 'achievement' => [
+    'source' => 'career', 'key' => $key, 'title' => $title, 'careerId' => $cid]];
+$careerPost = $careerSvc->create($anna, uuid(), $careerInput($ownCid), null);
+check('career achievement verified', $careerPost['kind'] === 'achievement' && $careerPost['achievement']['careerId'] === $ownCid);
+check('career achievement title from DB', $careerPost['achievement']['title'] === 'Mistr 2027'
+    && $careerPost['achievement']['detail'] === 'Vyhrál jsi liga' && $careerPost['achievement']['date'] === '2027-05-01');
+$rejected = static function (callable $fn): bool {
+    try {
+        $fn();
+    } catch (InvalidArgumentException $e) {
+        return $e->getMessage() === 'Tenhle úspěch v tvé kariéře není.';
+    }
+
+    return false;
+};
+check('foreign career rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($foreignCid), null)));
+check('unknown key rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($ownCid, 'nope'), null)));
+check('inactive career rejected', $rejected(fn () => $careerSvc->create($anna, uuid(), $careerInput($inactiveCid), null)));
+check('career achievement without verifier rejected', $rejected(fn () => $ach->create($anna, uuid(), $careerInput($ownCid), null)));
+$queries = (new \App\Career\CareerEngine($careerDb, $main))->queries;
+$apiRow = $queries->achievements(['id' => (int) $careerDb->fetch('SELECT id FROM career_saves WHERE public_id = ?', [$ownCid])['id']]);
+check('career api exposes key', count($apiRow) === 1 && $apiRow[0]['key'] === 'title-2027' && $apiRow[0]['title'] === 'Mistr 2027');
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));
