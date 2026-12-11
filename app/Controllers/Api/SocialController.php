@@ -109,7 +109,11 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true, 'post' => $this->service()->show((int) $user['id'], $this->uuid($params))]);
     }
 
-    /** POST /social/posts/{id}: JSON, nebo multipart s polem photo u fotky. */
+    /**
+     * POST /social/posts/{id}: JSON, nebo multipart s polem photo u fotky.
+     * Standardní příspěvek (kind post) posílá soubory v media[] a jejich popis v mediaMeta (JSON);
+     * soubory jdou v pořadí mediaMeta, Moment soubor nemá.
+     */
     public function store(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
@@ -119,7 +123,34 @@ final class SocialController extends ApiController
         if (is_array($photo) && in_array($photo['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
             $this->json(['ok' => false, 'message' => 'Fotka je moc velká.'], 422);
         }
-        $this->run(fn () => ['ok' => true, 'post' => $this->service()->create((int) $user['id'], $uuid, $request->all(), $tmp)]);
+        $media = $this->uploadedMedia();
+        $this->run(fn () => ['ok' => true, 'post' => $this->service()->create((int) $user['id'], $uuid, $request->all(), $tmp, $media)]);
+    }
+
+    /**
+     * Soubory z media[] (PHP je dává jako pole name/tmp_name/error/size).
+     *
+     * @return list<string>
+     */
+    private function uploadedMedia(): array
+    {
+        $media = $_FILES['media'] ?? null;
+        if (!is_array($media) || !is_array($media['tmp_name'] ?? null)) {
+            return [];
+        }
+        $files = [];
+        foreach ($media['tmp_name'] as $index => $tmpName) {
+            $error = (int) ($media['error'][$index] ?? UPLOAD_ERR_NO_FILE);
+            if (in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+                $this->json(['ok' => false, 'message' => 'Fotka nebo video je moc velké.'], 422);
+            }
+            if ($error !== UPLOAD_ERR_OK) {
+                $this->json(['ok' => false, 'message' => 'Fotku nebo video se nepodařilo nahrát.'], 422);
+            }
+            $files[] = (string) $tmpName;
+        }
+
+        return $files;
     }
 
     public function destroy(Request $request, array $params = []): void
@@ -294,6 +325,25 @@ final class SocialController extends ApiController
     public function thumbnail(Request $request, array $params = []): void
     {
         $this->serve($request, $params, 'thumbnail');
+    }
+
+    /** GET /social/posts/{id}/media/{position}[?thumb=1]: fotka nebo video standardního příspěvku. */
+    public function media(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $position = (string) ($params['position'] ?? '');
+        if (!ctype_digit($position) || (int) $position >= SocialPayload::MAX_MEDIA) {
+            $this->json(['ok' => false, 'message' => 'Neplatná pozice.'], 422);
+        }
+        try {
+            $file = $this->service()->mediaFile((int) $user['id'], $this->uuid($params), (int) $position, $request->input('thumb') === '1');
+        } catch (SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        }
+        if ($file === null || !is_file($file[0])) {
+            $this->json(['ok' => false, 'message' => 'Soubor příspěvku tu není.'], 404);
+        }
+        FileResponse::send($request, $file[0], $file[1]);
     }
 
     /** @param 'photo'|'video'|'thumbnail' $what */

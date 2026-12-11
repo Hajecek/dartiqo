@@ -169,6 +169,7 @@ $router->get('/api/v1/social/posts/{id}/comments', [SocialController::class, 'co
 $router->post('/api/v1/social/posts/{id}/comments', [SocialController::class, 'addComment']);
 $router->post('/api/v1/social/posts/{id}/report', [SocialController::class, 'report']);
 $router->get('/api/v1/social/posts/{id}/photo', [SocialController::class, 'photo']);
+$router->get('/api/v1/social/posts/{id}/media/{position}', [SocialController::class, 'media']);
 $router->get('/api/v1/social/posts/{id}/video', [SocialController::class, 'video']);
 $router->get('/api/v1/social/posts/{id}/thumbnail', [SocialController::class, 'thumbnail']);
 $router->post('/api/v1/social/comments/{id}/delete', [SocialController::class, 'deleteComment']);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Social;
 
+use App\Repositories\MomentRepository;
 use App\Social\Types\CreateContext;
 use App\Social\Types\PollType;
 use App\Social\Types\PresentContext;
@@ -23,11 +24,15 @@ final class SocialService
     /** Emoji, které jde dát místo lajku. ❤️ je klasický lajk. */
     public const EMOJIS = ['❤️', '🎯', '🔥', '💪', '🏆', '😮'];
 
+    private readonly SocialMediaStorage $media;
+
     public function __construct(
         private readonly SocialRepository $repo,
         private readonly SocialPeople $people,
         private readonly SocialPhotoStorage $photos,
+        ?SocialMediaStorage $media = null,
     ) {
+        $this->media = $media ?? new SocialMediaStorage($photos);
     }
 
     /**
@@ -145,9 +150,10 @@ final class SocialService
      *
      * @param array<string, mixed> $input
      * @param ?string $photoTmp nahraná fotka (u druhu photo povinná)
+     * @param list<string> $mediaTmp fotky a videa standardního příspěvku v pořadí mediaMeta (bez Momentů)
      * @return array<string, mixed>
      */
-    public function create(int $authorId, string $uuid, array $input, ?string $photoTmp): array
+    public function create(int $authorId, string $uuid, array $input, ?string $photoTmp, array $mediaTmp = []): array
     {
         $existing = $this->repo->post($uuid);
         if ($existing !== null) {
@@ -172,13 +178,17 @@ final class SocialService
         $row['audience'] = $data['audience'] ?? $defaults['audience'];
         $row['comment_policy'] = $data['comments'] ?? $defaults['comments'];
         $type = SocialPostTypes::get($data['kind']);
-        $ctx = new CreateContext($this->repo, $this->people, $this->photos, $authorId, $uuid, $photoTmp);
-        $type->fill($row, $data, $ctx);
+        $ctx = new CreateContext($this->repo, $this->people, $this->photos, $this->media, $authorId, $uuid, $photoTmp, $mediaTmp);
 
+        // Soubory se ukládají před transakcí; při jakékoli chybě se všechny smažou.
         try {
+            $type->fill($row, $data, $ctx);
             $this->repo->createPost($row, static fn (int $postId) => $type->afterInsert($postId, $data, $ctx));
         } catch (\Throwable $e) {
             $this->photos->delete($row['photo_path'] ?? null);
+            foreach ($ctx->stored as $path) {
+                $this->media->delete($path);
+            }
             throw $e;
         }
 
@@ -201,8 +211,13 @@ final class SocialService
             throw new InvalidArgumentException('Smazat můžeš jen svůj příspěvek.');
         }
         $reactionPhotos = $this->repo->reactionPhotos((int) $post['id']);
+        $media = $this->repo->media([(int) $post['id']])[(int) $post['id']] ?? [];
         $this->repo->deletePost((int) $post['id']);
         $this->photos->delete($post['photo_path']);
+        foreach ($media as $item) {
+            $this->media->delete($item['path']);
+            $this->media->delete($item['thumb_path']);
+        }
         foreach ($reactionPhotos as $path) {
             $this->photos->delete($path);
         }
@@ -368,6 +383,30 @@ final class SocialService
         }
 
         return [(new \App\Services\MomentStorage())->absolute((string) $moment[$column]), $what === 'video' ? 'video/mp4' : 'image/jpeg'];
+    }
+
+    /**
+     * Fotka nebo video standardního příspěvku na dané pozici (s $thumb náhled). Moment soubor nemá.
+     *
+     * @return array{0: string, 1: string}|null [absolutní cesta, MIME]
+     */
+    public function mediaFile(int $viewerId, string $uuid, int $position, bool $thumb): ?array
+    {
+        $post = $this->visiblePost($viewerId, $uuid);
+        foreach ($this->repo->media([(int) $post['id']])[(int) $post['id']] ?? [] as $item) {
+            if ((int) $item['position'] !== $position) {
+                continue;
+            }
+            $path = $thumb ? $item['thumb_path'] : $item['path'];
+            if ($path === null) {
+                return null;
+            }
+            $file = $this->media->absolute((string) $path);
+
+            return [$file, $item['type'] === 'video' && !$thumb ? $this->media->videoMime($file) : 'image/jpeg'];
+        }
+
+        return null;
     }
 
     /**
@@ -727,10 +766,21 @@ final class SocialService
             }
         }
         $media = $this->people->momentMedia($pairs);
+        $postMedia = $this->repo->media($ids);
+        $momentPairs = [];
+        foreach ($rows as $r) {
+            foreach ($postMedia[(int) $r['id']] ?? [] as $item) {
+                if ($item['moment_client_id'] !== null) {
+                    $momentPairs[] = [(int) $r['author_id'], (string) $item['moment_client_id']];
+                }
+            }
+        }
+        $moments = $this->people->moments($momentPairs);
         $pollIds = array_map(static fn (array $r): int => (int) $r['id'], array_filter($rows, static fn (array $r): bool => $r['kind'] === 'poll'));
         $polls = $this->repo->polls(array_values($pollIds), $viewerId);
         $blocked = $this->repo->repostsBlocked(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['author_id'], $rows))));
         $posts = array_map(fn (array $r): array => $this->presentPost($viewerId, $r, $authors, $media, $polls, $reactions[(int) $r['id']] ?? [], $emojis[(int) $r['id']] ?? [])
+            + ['media' => self::presentMedia($r, $postMedia[(int) $r['id']] ?? [], $moments)]
             + [
                 'audience' => (string) ($r['audience'] ?? 'everyone'),
                 'commentPolicy' => (string) ($r['comment_policy'] ?? 'everyone'),
@@ -786,6 +836,42 @@ final class SocialService
             'photo' => null,
             'poll' => null,
         ];
+    }
+
+    /**
+     * Pole media příspěvku. Starý příspěvek s fotkou má jednu položku s adresou dnešní /photo routy.
+     *
+     * @param array<string, mixed> $r
+     * @param list<array<string, mixed>> $items řádky social_post_media
+     * @param array<string, array<string, mixed>> $moments řádky Momentů (klíč autor:clientId)
+     * @return list<array<string, mixed>>
+     */
+    private static function presentMedia(array $r, array $items, array $moments): array
+    {
+        $base = '/api/v1/social/posts/' . $r['uuid'];
+        if ($items === [] && ($r['photo_path'] ?? null) !== null) {
+            return [[
+                'position' => 0, 'type' => 'photo', 'width' => (int) $r['photo_width'], 'height' => (int) $r['photo_height'],
+                'durationMs' => null, 'url' => $base . '/photo', 'thumbUrl' => null, 'moment' => null,
+            ]];
+        }
+
+        return array_map(static function (array $m) use ($r, $base, $moments): array {
+            $url = $base . '/media/' . $m['position'];
+            $moment = $m['moment_client_id'] === null ? null : ($moments[$r['author_id'] . ':' . $m['moment_client_id']] ?? null);
+
+            return [
+                'position' => (int) $m['position'],
+                'type' => (string) $m['type'],
+                'width' => $m['width'] === null ? null : (int) $m['width'],
+                'height' => $m['height'] === null ? null : (int) $m['height'],
+                'durationMs' => $m['duration_ms'] === null ? null : (int) $m['duration_ms'],
+                // Moment aplikace přehraje přes jeho vlastní adresy.
+                'url' => $m['path'] === null ? null : $url,
+                'thumbUrl' => $m['thumb_path'] === null ? null : $url . '?thumb=1',
+                'moment' => $moment === null ? null : MomentRepository::present($moment),
+            ];
+        }, $items);
     }
 
     /**

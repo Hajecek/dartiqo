@@ -24,6 +24,10 @@ final class SocialPayload
     public const REPORT_REASONS = ['spam', 'abuse', 'inappropriate', 'other'];
     public const MAX_BODY = 2000;
     public const MAX_COMMENT = 1000;
+    /** Nejvíc fotek, videí a Momentů v jednom příspěvku. */
+    public const MAX_MEDIA = 10;
+    /** Nejdelší video v příspěvku (ms). */
+    public const MAX_VIDEO_MS = 60000;
 
     public static function isUuid(string $value): bool
     {
@@ -36,7 +40,9 @@ final class SocialPayload
      * @param array<string, mixed> $input
      * audience a comments jsou null, když je aplikace neposlala (pak platí výchozí nastavení hráče).
      *
-     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>, audience: ?string, comments: ?string}
+     * Data, která vrátí validate() druhu (moment_id, match, poll, media …), projdou celá.
+     *
+     * @return array{kind: string, body: string, moment_id: ?string, match: ?array<string, mixed>, poll: ?array<string, mixed>, media: list<array<string, mixed>>, audience: ?string, comments: ?string}
      */
     public static function post(array $input): array
     {
@@ -44,13 +50,69 @@ final class SocialPayload
         $type = SocialPostTypes::get($kind);
         $body = self::text($input['body'] ?? '', self::MAX_BODY, 'Text příspěvku');
         // Druh ověří svá data; společná pole zůstávají tady.
-        $typed = $type->validate($input, $body) + ['moment_id' => null, 'match' => null, 'poll' => null];
+        $typed = $type->validate($input, $body) + ['moment_id' => null, 'match' => null, 'poll' => null, 'media' => []];
 
         return [
-            'kind' => $kind, 'body' => $body, 'moment_id' => $typed['moment_id'], 'match' => $typed['match'], 'poll' => $typed['poll'],
+            'kind' => $kind, 'body' => $body,
             'audience' => isset($input['audience']) ? self::audience($input['audience']) : null,
             'comments' => isset($input['comments']) ? self::commentPolicy($input['comments']) : null,
-        ];
+        ] + $typed;
+    }
+
+    /**
+     * Popis médií standardního příspěvku (mediaMeta) ve stejném pořadí, v jakém je hráč seřadil.
+     * Soubory fotek a videí jdou zvlášť (media[]) ve stejném pořadí; Moment soubor nemá.
+     *
+     * @return list<array{type: string, moment_id: ?string, duration_ms: ?int, width: ?int, height: ?int}>
+     */
+    public static function media(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $raw = $raw === '' ? [] : json_decode($raw, true);
+        }
+        if ($raw === null) {
+            return [];
+        }
+        if (!is_array($raw) || !array_is_list($raw)) {
+            throw new InvalidArgumentException('Neplatný seznam fotek a videí.');
+        }
+        if (count($raw) > self::MAX_MEDIA) {
+            throw new InvalidArgumentException('Příspěvek může mít nejvýš 10 fotek a videí.');
+        }
+        $items = [];
+        foreach ($raw as $item) {
+            $type = is_array($item) ? ($item['type'] ?? null) : null;
+            if (!in_array($type, ['photo', 'video', 'moment'], true)) {
+                throw new InvalidArgumentException('Neznámý druh média.');
+            }
+            $momentId = null;
+            $duration = null;
+            if ($type === 'moment') {
+                $momentId = strtolower((string) ($item['momentId'] ?? ''));
+                if (!self::isUuid($momentId)) {
+                    throw new InvalidArgumentException('Chybí Moment ke sdílení.');
+                }
+            }
+            if ($type === 'video') {
+                if (!is_numeric($item['durationMs'] ?? null) || (int) $item['durationMs'] <= 0) {
+                    throw new InvalidArgumentException('U videa chybí délka.');
+                }
+                $duration = (int) $item['durationMs'];
+                if ($duration > self::MAX_VIDEO_MS) {
+                    throw new InvalidArgumentException('Video může mít nejvýš 60 sekund.');
+                }
+            }
+            $items[] = [
+                'type' => $type,
+                'moment_id' => $momentId,
+                'duration_ms' => $duration,
+                // Rozměry videa zná jen aplikace; u fotky je přepíše uložený JPEG.
+                'width' => $type === 'video' ? self::optionalInt($item['width'] ?? null, 1, 10000) : null,
+                'height' => $type === 'video' ? self::optionalInt($item['height'] ?? null, 1, 10000) : null,
+            ];
+        }
+
+        return $items;
     }
 
     public const MAX_BIO = 160;

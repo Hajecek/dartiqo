@@ -444,6 +444,115 @@ check('reply hidden when post hidden', !in_array($replyId, array_column(array_co
 check('bio saved', $fol->saveBio($anna, "  Hraju   šipky  ")['bio'] === 'Hraju šipky' && $fol->profile($ben, $annaId)['bio'] === 'Hraju šipky');
 check('bio too long', throws(fn () => $fol->saveBio($anna, str_repeat('a', 161))));
 
+// Standardní příspěvek s médii (až 10 fotek, videí a Momentů)
+$hana = $user('hana');
+$jpeg = static function (int $w, int $h): string {
+    $file = tempnam(sys_get_temp_dir(), 'med');
+    imagejpeg(imagecreatetruecolor($w, $h), $file);
+
+    return $file;
+};
+$mp4 = static function (): string {
+    $file = tempnam(sys_get_temp_dir(), 'vid');
+    file_put_contents($file, "\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41" . str_repeat("\x00", 64));
+
+    return $file;
+};
+$mediaCount = static fn (): int => (int) $social->fetch('SELECT COUNT(*) AS n FROM social_post_media')['n'];
+$postCount = static fn (): int => (int) $social->fetch('SELECT COUNT(*) AS n FROM social_posts')['n'];
+$files = static fn (int $userId): array => array_merge(
+    glob($root . '/storage/social/' . $userId . '/*') ?: [],
+    glob($root . '/storage/social/video/' . $userId . '/*') ?: []
+);
+
+$textPostId = uuid();
+$textPost = $svc->create($hana, $textPostId, ['kind' => 'post', 'body' => 'Jen text'], null);
+check('post with text stored as post', $textPost['kind'] === 'post' && $textPost['body'] === 'Jen text' && $textPost['media'] === []
+    && $social->fetch('SELECT kind FROM social_posts WHERE uuid = ?', [$textPostId])['kind'] === 'post');
+check('payload keeps type data', array_key_exists('media', \App\Social\SocialPayload::post(['kind' => 'post', 'body' => 'x'])));
+check('legacy photo post presents one media item', count($photoPost['media']) === 1 && $photoPost['media'][0]['type'] === 'photo'
+    && $photoPost['media'][0]['url'] === '/api/v1/social/posts/' . $photoId . '/photo' && $photoPost['media'][0]['width'] === 1600);
+check('text post has no media', $post['media'] === []);
+
+$twoId = uuid();
+$a = $jpeg(800, 1200);
+$b = $jpeg(3200, 1600);
+$two = $svc->create($hana, $twoId, ['kind' => 'post', 'body' => '', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'photo']])], null, [$a, $b]);
+check('post with 2 photos stores 2 media', count($two['media']) === 2 && $two['media'][0]['position'] === 0 && $two['media'][1]['position'] === 1);
+check('media photo sizes', $two['media'][0]['width'] === 800 && $two['media'][1]['width'] === 1600 && $two['media'][1]['height'] === 800);
+check('media url', $two['media'][1]['url'] === '/api/v1/social/posts/' . $twoId . '/media/1' && $two['media'][1]['moment'] === null);
+$second = $svc->mediaFile($ben, $twoId, 1, false);
+check('media file served', $second !== null && is_file($second[0]) && $second[1] === 'image/jpeg' && getimagesize($second[0])[0] === 1600);
+check('media missing position', $svc->mediaFile($ben, $twoId, 5, false) === null);
+$before = $mediaCount();
+$again = $svc->create($hana, $twoId, ['kind' => 'post', 'body' => 'jiný', 'mediaMeta' => json_encode([['type' => 'photo']])], null, [$a]);
+check('retry same uuid returns same post', $again['id'] === $two['id'] && $again['cursor'] === $two['cursor'] && $mediaCount() === $before);
+
+$posts = $postCount();
+$eleven = array_fill(0, 11, ['type' => 'photo']);
+$error = '';
+try {
+    $svc->create($hana, uuid(), ['kind' => 'post', 'body' => 'x', 'mediaMeta' => json_encode($eleven)], null, array_fill(0, 11, $a));
+} catch (InvalidArgumentException $e) {
+    $error = $e->getMessage();
+}
+check('11 media rejected', $error === 'Příspěvek může mít nejvýš 10 fotek a videí.' && $postCount() === $posts);
+
+$video = $mp4();
+$error = '';
+try {
+    $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'video', 'durationMs' => 61000]])], null, [$video]);
+} catch (InvalidArgumentException $e) {
+    $error = $e->getMessage();
+}
+check('video over 60 s rejected', $error === 'Video může mít nejvýš 60 sekund.');
+check('video without duration rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'video']])], null, [$video])));
+check('fake video rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'video', 'durationMs' => 5000]])], null, [$a])));
+check('missing file rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'photo']])], null, [$a])));
+check('unknown media type rejected', throws(fn () => $svc->create($hana, uuid(), ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'gif']])], null, [$a])));
+
+$hanaMoment = uuid();
+$main->insert('moments', [
+    'user_id' => $hana, 'client_id' => $hanaMoment, 'match_client_id' => uuid(), 'kind' => 'oneEighty', 'comment' => '',
+    'match_title' => '501', 'match_started_at' => '2026-12-10 17:00:00', 'player_name' => 'Eva', 'leg' => 1,
+    'visit_in_leg' => 3, 'credited' => 180, 'remaining' => 141, 'darts' => '["T20","T20","T20"]', 'score' => 'Legy 0 : 0',
+    'duration_ms' => 5000, 'occurred_at' => '2026-12-10 17:05:00',
+]);
+$mixedId = uuid();
+$mixed = $svc->create($hana, $mixedId, ['kind' => 'post', 'body' => 'Mix', 'mediaMeta' => json_encode([
+    ['type' => 'video', 'durationMs' => 12500, 'width' => 1080, 'height' => 1920],
+    ['type' => 'moment', 'momentId' => strtoupper($hanaMoment)],
+    ['type' => 'photo'],
+])], null, [$video, $a]);
+check('video item', $mixed['media'][0]['type'] === 'video' && $mixed['media'][0]['durationMs'] === 12500 && $mixed['media'][0]['width'] === 1080
+    && $mixed['media'][0]['url'] === '/api/v1/social/posts/' . $mixedId . '/media/0');
+check('moment item', $mixed['media'][1]['type'] === 'moment' && $mixed['media'][1]['url'] === null && ($mixed['media'][1]['moment']['credited'] ?? 0) === 180);
+check('photo after moment', $mixed['media'][2]['type'] === 'photo' && $mixed['media'][2]['position'] === 2);
+$videoFile = $svc->mediaFile($ben, $mixedId, 0, false);
+check('video file served', $videoFile !== null && $videoFile[1] === 'video/mp4' && str_contains($videoFile[0], '/storage/social/video/' . $hana . '/' . $mixedId . '-0.mp4'));
+check('moment item has no file', $svc->mediaFile($ben, $mixedId, 1, false) === null);
+check('no thumb yet', $svc->mediaFile($ben, $mixedId, 0, true) === null);
+$svc->privacy($hana, $mixedId, ['audience' => 'me']);
+check('hidden media not served', throws(fn () => $svc->mediaFile($ben, $mixedId, 0, false), SocialNotFound::class));
+check('feed presents media', count($svc->authorFeed($hana, 'me', null)['posts'][0]['media']) === 3);
+
+$failId = uuid();
+check('bad moment rejected', throws(fn () => $svc->create($hana, $failId, ['kind' => 'post', 'mediaMeta' => json_encode([['type' => 'photo'], ['type' => 'moment', 'momentId' => uuid()]])], null, [$a])));
+check('failed insert deletes files', !is_file($root . '/storage/social/' . $hana . '/' . $failId . '-0.jpg') && $postCount() === $posts + 1);
+
+$stored = $files($hana);
+check('media files on disk', count($stored) === 4);
+foreach ([$textPostId, $twoId, $mixedId] as $id) {
+    $svc->delete($hana, $id);
+}
+check('delete removes media files', $files($hana) === []);
+foreach ([$a, $b, $video] as $file) {
+    @unlink($file);
+}
+@rmdir($root . '/storage/social/' . $hana);
+@rmdir($root . '/storage/social/video/' . $hana);
+@rmdir($root . '/storage/social/video');
+
 $photos->delete(null);
 @rmdir(dirname($photoFile));
 

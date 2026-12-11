@@ -51,6 +51,34 @@ final class SocialRepository
         }
     }
 
+    /** @param list<array<string, mixed>> $items řádky social_post_media bez post_id */
+    public function insertMedia(int $postId, array $items): void
+    {
+        foreach ($items as $item) {
+            $this->db->insert('social_post_media', ['post_id' => $postId] + $item);
+        }
+    }
+
+    /**
+     * Média příspěvků seřazená podle pozice.
+     *
+     * @param list<int> $postIds
+     * @return array<int, list<array<string, mixed>>>
+     */
+    public function media(array $postIds): array
+    {
+        if ($postIds === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($postIds), '?'));
+        $out = [];
+        foreach ($this->db->fetchAll("SELECT * FROM social_post_media WHERE post_id IN ({$in}) ORDER BY post_id, position", $postIds) as $row) {
+            $out[(int) $row['post_id']][] = $row;
+        }
+
+        return $out;
+    }
+
     /**
      * Ankety k příspěvkům i s mými hlasy.
      *

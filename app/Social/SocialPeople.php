@@ -131,6 +131,20 @@ final class SocialPeople
      */
     public function momentMedia(array $pairs): array
     {
+        return array_map(static fn (array $row): array => [
+            'video' => $row['video_path'] !== null,
+            'thumbnail' => $row['thumbnail_path'] !== null,
+        ], $this->moments($pairs));
+    }
+
+    /**
+     * Celé řádky Momentů (média standardního příspěvku). Smazaný Moment chybí.
+     *
+     * @param list<array{0: int, 1: string}> $pairs [user_id, client_id]
+     * @return array<string, array<string, mixed>> klíč "user:client"
+     */
+    public function moments(array $pairs): array
+    {
         if ($pairs === []) {
             return [];
         }
@@ -142,11 +156,8 @@ final class SocialPeople
             $params[] = $clientId;
         }
         $out = [];
-        foreach ($this->main->fetchAll('SELECT user_id, client_id, video_path, thumbnail_path FROM moments WHERE ' . implode(' OR ', $where), $params) as $row) {
-            $out[$row['user_id'] . ':' . $row['client_id']] = [
-                'video' => $row['video_path'] !== null,
-                'thumbnail' => $row['thumbnail_path'] !== null,
-            ];
+        foreach ($this->main->fetchAll('SELECT * FROM moments WHERE ' . implode(' OR ', $where), $params) as $row) {
+            $out[$row['user_id'] . ':' . $row['client_id']] = $row;
         }
 
         return $out;
