@@ -32,13 +32,28 @@ final class StoryLayers
     private const VARIANTS = ['light', 'dark', 'translucent'];
     private const TYPES = ['text', 'mention', 'hashtag', 'location', 'time', 'emoji', 'match', 'achievement', 'record', 'playWithMe'];
 
-    /** Starý klíč přechodu, nebo návrh pozadí ve tvaru styl.paleta.pohyb. */
+    /** Starý klíč přechodu, návrh styl.paleta.pohyb, nebo v2 styl.pohyb.36hex.21číslic. */
     public static function isBackground(string $key): bool
     {
         if (in_array($key, self::GRADIENTS, true)) {
             return true;
         }
+        if (strlen($key) > 72) {
+            return false;
+        }
         $parts = explode('.', $key);
+        if (count($parts) === 4) {
+            if (!in_array($parts[0], self::DESIGN_STYLES, true) || !in_array($parts[1], self::DESIGN_MOTIONS, true)
+                || preg_match('/^[0-9a-f]{36}$/', $parts[2]) !== 1 || preg_match('/^[0-9]{21}$/', $parts[3]) !== 1) {
+                return false;
+            }
+            foreach (str_split($parts[3], 3) as $triplet) {
+                if ((int) $triplet > 100) {
+                    return false;
+                }
+            }
+            return true;
+        }
         return count($parts) === 3
             && in_array($parts[0], self::DESIGN_STYLES, true)
             && in_array($parts[1], self::DESIGN_PALETTES, true)

@@ -1870,6 +1870,27 @@ check('story old gradient key still valid', $stories->create($dana, uuid(), ['ba
 foreach (['rings.coral-prism', 'rings.unknown.flow', 'RINGS.coral-prism.flow', str_repeat('a', 49), 'rings.coral-prism.flow.x', 'nope.coral-prism.still'] as $badKey) {
     check('story bad design key refused: ' . $badKey, throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $badKey, 'layers' => '[]'], null, null)));
 }
+$v2Key = 'rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.095100095080035055050';
+$v2Story = null;
+try {
+    $v2Story = $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $v2Key, 'layers' => '[]'], null, null);
+} catch (Throwable) {
+}
+check('story v2 design key accepted and returned unchanged', $v2Story !== null && $v2Story['background']['gradient'] === $v2Key);
+$v2Hex = 'c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214';
+$v2Num = '095100095080035055050';
+foreach ([
+    'triplet 101' => 'rings.flow.' . $v2Hex . '.095101095080035055050',
+    'uppercase hex' => 'rings.flow.' . strtoupper($v2Hex) . '.' . $v2Num,
+    '35 hex' => 'rings.flow.' . substr($v2Hex, 0, 35) . '.' . $v2Num,
+    'unknown style' => 'nope.flow.' . $v2Hex . '.' . $v2Num,
+    'unknown motion' => 'rings.fast.' . $v2Hex . '.' . $v2Num,
+    'missing part' => 'rings.flow.' . $v2Hex,
+    '20 digits' => 'rings.flow.' . $v2Hex . '.' . substr($v2Num, 0, 20),
+    '22 digits' => 'rings.flow.' . $v2Hex . '.' . $v2Num . '0',
+] as $label => $badKey) {
+    check('story bad v2 key refused: ' . $label, throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $badKey, 'layers' => '[]'], null, null)));
+}
 check('story audience me refused', throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]', 'audience' => 'me'], null, null)));
 $svc->saveSettings($dana, ['audience' => 'me']);
 check('story default audience me becomes friends', $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['audience'] === 'friends');
