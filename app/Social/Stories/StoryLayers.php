@@ -21,6 +21,9 @@ final class StoryLayers
 {
     public const FONTS = ['classic', 'bold', 'mono', 'serif', 'rounded'];
     public const GRADIENTS = ['dusk', 'ember', 'ocean', 'forest', 'violet', 'steel', 'sunrise', 'night'];
+    public const DESIGN_STYLES = ['liquid', 'rings', 'edges', 'corners', 'ribbon', 'arcs', 'glow', 'signal', 'sweep', 'tide'];
+    public const DESIGN_PALETTES = ['coral-prism', 'neon-contour', 'lime-ripple', 'coral-night', 'lavender-haze', 'olive-glow', 'ice-spectrum', 'rose-heat', 'iridescent-swirl', 'signal-arcs', 'album-crate', 'party-glow', 'signal-green', 'coral-sweep', 'ember-tide', 'mint-silk', 'neon-poster'];
+    public const DESIGN_MOTIONS = ['still', 'flow'];
     public const DARTIQO = ['match', 'achievement', 'record', 'playWithMe'];
     public const MAX_LAYERS = 30;
     public const MAX_DARTIQO = 10;
@@ -28,6 +31,19 @@ final class StoryLayers
 
     private const VARIANTS = ['light', 'dark', 'translucent'];
     private const TYPES = ['text', 'mention', 'hashtag', 'location', 'time', 'emoji', 'match', 'achievement', 'record', 'playWithMe'];
+
+    /** Starý klíč přechodu, nebo návrh pozadí ve tvaru styl.paleta.pohyb. */
+    public static function isBackground(string $key): bool
+    {
+        if (in_array($key, self::GRADIENTS, true)) {
+            return true;
+        }
+        $parts = explode('.', $key);
+        return count($parts) === 3
+            && in_array($parts[0], self::DESIGN_STYLES, true)
+            && in_array($parts[1], self::DESIGN_PALETTES, true)
+            && in_array($parts[2], self::DESIGN_MOTIONS, true);
+    }
 
     /**
      * @return list<array<string, mixed>> normalizované vrstvy

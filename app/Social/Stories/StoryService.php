@@ -61,7 +61,7 @@ final class StoryService
         $gradient = null;
         if ($kind === 'gradient') {
             $gradient = $input['gradient'] ?? null;
-            if (!is_string($gradient) || !in_array($gradient, StoryLayers::GRADIENTS, true) || $mediaTmp !== null || $posterTmp !== null) {
+            if (!is_string($gradient) || !StoryLayers::isBackground($gradient) || $mediaTmp !== null || $posterTmp !== null) {
                 throw new InvalidArgumentException('Neplatná Story.');
             }
         } elseif ($mediaTmp === null) {

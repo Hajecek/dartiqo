@@ -1859,6 +1859,17 @@ check('story expires in 24h', abs(strtotime($g['expiresAt']) - strtotime($g['cre
 check('same story uuid is idempotent', $stories->create($anna, $gid, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['background']['gradient'] === 'ocean');
 check('story uuid of other author refused', throws(fn () => $stories->create($ben, $gid, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)));
 check('story bad gradient', throws(fn () => $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'pink', 'layers' => '[]'], null, null)));
+$designKey = 'rings.coral-prism.flow';
+$designStory = null;
+try {
+    $designStory = $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $designKey, 'layers' => '[]'], null, null);
+} catch (Throwable) {
+}
+check('story design key accepted and returned unchanged', $designStory !== null && $designStory['background']['gradient'] === $designKey);
+check('story old gradient key still valid', $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['background']['gradient'] === 'dusk');
+foreach (['rings.coral-prism', 'rings.unknown.flow', 'RINGS.coral-prism.flow', str_repeat('a', 49), 'rings.coral-prism.flow.x', 'nope.coral-prism.still'] as $badKey) {
+    check('story bad design key refused: ' . $badKey, throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $badKey, 'layers' => '[]'], null, null)));
+}
 check('story audience me refused', throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]', 'audience' => 'me'], null, null)));
 $svc->saveSettings($dana, ['audience' => 'me']);
 check('story default audience me becomes friends', $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['audience'] === 'friends');
