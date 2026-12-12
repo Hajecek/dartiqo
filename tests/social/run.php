@@ -1888,6 +1888,7 @@ foreach ([
     'missing part' => 'rings.flow.' . $v2Hex,
     '20 digits' => 'rings.flow.' . $v2Hex . '.' . substr($v2Num, 0, 20),
     '22 digits' => 'rings.flow.' . $v2Hex . '.' . $v2Num . '0',
+    'trailing newline' => 'rings.flow.' . $v2Hex . '.' . $v2Num . "\n",
 ] as $label => $badKey) {
     check('story bad v2 key refused: ' . $label, throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $badKey, 'layers' => '[]'], null, null)));
 }

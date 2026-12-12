@@ -44,7 +44,7 @@ final class StoryLayers
         $parts = explode('.', $key);
         if (count($parts) === 4) {
             if (!in_array($parts[0], self::DESIGN_STYLES, true) || !in_array($parts[1], self::DESIGN_MOTIONS, true)
-                || preg_match('/^[0-9a-f]{36}$/', $parts[2]) !== 1 || preg_match('/^[0-9]{21}$/', $parts[3]) !== 1) {
+                || preg_match('/^[0-9a-f]{36}\z/', $parts[2]) !== 1 || preg_match('/^[0-9]{21}\z/', $parts[3]) !== 1) {
                 return false;
             }
             foreach (str_split($parts[3], 3) as $triplet) {
