@@ -28,6 +28,12 @@ use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
 use App\Social\SocialPayload;
 use App\Social\SocialPhotoStorage;
+use App\Social\SocialMediaStorage;
+use App\Social\Stories\StoryCleaner;
+use App\Social\Stories\StoryLayers;
+use App\Social\Stories\StoryRepository;
+use App\Social\Stories\StoryService;
+use App\Social\Types\CreateContext;
 use App\Social\SocialQuotaExceeded;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
@@ -1791,6 +1797,207 @@ check('opponent lobby without reader refused', $message(fn () => $noReader->lobb
 $oldOpp = new SocialService(new SocialRepository($social), new SocialPeople($main), $photos);
 $oldView = $oldOpp->show($op3, $accId);
 check('old client sees opponent as placeholder', $oldView['kind'] === 'text' && str_starts_with($oldView['body'], 'Tenhle příspěvek potřebuje novější Dartiqo.') && !array_key_exists('editable', $oldView));
+
+// Stories
+check('stories table', $hasTable('social_stories'));
+check('story views table', $hasTable('social_story_views'));
+check('maintenance row', (int) $social->pdo()->query("SELECT COUNT(*) FROM social_maintenance WHERE name = 'stories_cleanup'")->fetchColumn() === 1);
+$storyRepo = new StoryRepository($social);
+$nowS = gmdate('Y-m-d H:i:s');
+$sid = $storyRepo->create(['uuid' => uuid(), 'author_id' => $anna, 'background_kind' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]', 'audience' => 'everyone', 'bytes' => 0, 'created_at' => $nowS, 'expires_at' => gmdate('Y-m-d H:i:s', time() + 86400)]);
+check('repo active count', $storyRepo->activeCount($anna, $nowS) === 1);
+check('repo first view counts', $storyRepo->markViewed($sid, $ben) === true && $storyRepo->markViewed($sid, $ben) === false);
+check('repo view_count once', (int) $social->pdo()->query("SELECT view_count FROM social_stories WHERE id = {$sid}")->fetchColumn() === 1);
+$storyRepo->react($sid, $ben, '🔥');
+check('repo reaction stored', ($storyRepo->viewsOf($ben, [$sid])[$sid]['reaction'] ?? null) === '🔥');
+check('repo claim cleanup once', $storyRepo->claimCleanup($nowS, 600) === true && $storyRepo->claimCleanup($nowS, 600) === false);
+$storyRepo->delete($sid);
+check('repo delete cascades views', (int) $social->pdo()->query("SELECT COUNT(*) FROM social_story_views WHERE story_id = {$sid}")->fetchColumn() === 0);
+
+// Vrstvy Story
+$ctxFor = fn (int $who) => new CreateContext(new SocialRepository($social), new SocialPeople($main), $photos, new SocialMediaStorage($photos), $who, uuid(), null, [], [], null);
+$layer = fn (string $type, array $data = [], array $style = [], array $extra = []) => ['id' => uuid(), 'type' => $type, 'v' => 1, 'x' => 0.5, 'y' => 0.5, 'scale' => 1, 'rotation' => 0, 'z' => 1, 'data' => $data, 'style' => $style] + $extra;
+$text = $layer('text', ['text' => 'Ahoj'], ['font' => 'bold', 'color' => '#FFD60A', 'background' => 'solid', 'align' => 'center', 'size' => 64, 'width' => 900]);
+$ok = StoryLayers::validate(json_encode([$text]), $anna, new SocialPeople($main), $ctxFor($anna));
+check('layers text kept', $ok[0]['data']['text'] === 'Ahoj' && $ok[0]['style']['font'] === 'bold' && $ok[0]['x'] === 0.5);
+check('layers unknown type', throws(fn () => StoryLayers::validate([$layer('gif')], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers bad version', throws(fn () => StoryLayers::validate([['v' => 2] + $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers x out of range', throws(fn () => StoryLayers::validate([['x' => 1.2] + $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers x string', throws(fn () => StoryLayers::validate([['x' => 'a'] + $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers layers not list', throws(fn () => StoryLayers::validate('{"a":1}', $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers data missing', throws(fn () => StoryLayers::validate([['data' => 'x'] + $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers empty text', throws(fn () => StoryLayers::validate([$layer('text', ['text' => '  '], $text['style'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers bad font', throws(fn () => StoryLayers::validate([$layer('text', ['text' => 'x'], ['font' => 'comic'] + $text['style'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers max 30', throws(fn () => StoryLayers::validate(array_map(fn () => $layer('emoji', ['emoji' => '🎯']), range(1, 31)), $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers max 10 dartiqo', throws(fn () => StoryLayers::validate(array_map(fn () => $layer('playWithMe', [], ['variant' => 'dark']), range(1, 11)), $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers emoji one grapheme', throws(fn () => StoryLayers::validate([$layer('emoji', ['emoji' => '🎯🎯'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers hashtag lowercased', StoryLayers::validate([$layer('hashtag', ['tag' => 'Darts180'], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna))[0]['data']['tag'] === 'darts180');
+check('layers mention unknown', throws(fn () => StoryLayers::validate([$layer('mention', ['publicId' => str_repeat('z', 24)], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+$m = StoryLayers::validate([$layer('mention', ['publicId' => str_pad('ben', 24, '0')], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna));
+check('layers mention stores user id', $m[0]['data']['userId'] === $ben);
+check('layers mention self', throws(fn () => StoryLayers::validate([$layer('mention', ['publicId' => str_pad('anna', 24, '0')], ['variant' => 'light'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+$pres = StoryLayers::present($m, [$ben => ['username' => 'ben', 'publicId' => str_pad('ben', 24, '0')]]);
+check('layers present mention', $pres[0]['data'] === ['username' => 'ben', 'publicId' => str_pad('ben', 24, '0')] && StoryLayers::present($m, []) === []);
+$emptyJson = json_encode(StoryLayers::present(array_map(fn ($l) => json_decode(json_encode($l), true), [$layer('emoji', ['emoji' => '🎯']), $layer('playWithMe', [], ['variant' => 'dark'])]), []));
+check('layers present empty objects', str_contains($emptyJson, '"style":{}') && str_contains($emptyJson, '"data":{}') && !str_contains($emptyJson, '[]'));
+foreach (['family' => '👨‍👩‍👧', 'flag' => '🏴󠁧󠁢󠁥󠁮󠁧󠁿'] as $name => $emo) {
+    check("layers emoji {$name} ok", StoryLayers::validate([$layer('emoji', ['emoji' => $emo])], $anna, new SocialPeople($main), $ctxFor($anna))[0]['data']['emoji'] === $emo);
+}
+check('layers record bounds', throws(fn () => StoryLayers::validate([$layer('record', ['key' => 'match-average', 'title' => 'Průměr', 'value' => '181'], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers record ok', StoryLayers::validate([$layer('record', ['key' => 'match-average', 'title' => 'Průměr', 'value' => '87.5'], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))[0]['data']['source'] === 'record');
+check('layers career without lookup rejected', throws(fn () => StoryLayers::validate([$layer('achievement', ['source' => 'career', 'key' => 'first-win', 'title' => 'X', 'careerId' => str_repeat('a', 24)], ['variant' => 'dark'])], $anna, new SocialPeople($main), $ctxFor($anna))));
+check('layers duplicate id', throws(fn () => StoryLayers::validate([$text, $text], $anna, new SocialPeople($main), $ctxFor($anna))));
+
+// Vytvoření Story
+$stories = new StoryService($storyRepo, new SocialRepository($social), new SocialPeople($main), $photos);
+$sLayers = json_encode([$text]);
+$gid = uuid();
+$g = $stories->create($anna, $gid, ['background' => 'gradient', 'gradient' => 'ocean', 'layers' => $sLayers], null, null);
+check('story gradient created', $g['id'] === $gid && $g['background']['kind'] === 'gradient' && $g['mine'] === true && $g['viewCount'] === 0);
+check('story media urls', $g['background']['mediaUrl'] === null && $g['background']['posterUrl'] === null);
+check('story expires in 24h', abs(strtotime($g['expiresAt']) - strtotime($g['createdAt']) - 86400) <= 1);
+check('same story uuid is idempotent', $stories->create($anna, $gid, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['background']['gradient'] === 'ocean');
+check('story uuid of other author refused', throws(fn () => $stories->create($ben, $gid, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)));
+check('story bad gradient', throws(fn () => $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'pink', 'layers' => '[]'], null, null)));
+$designKey = 'rings.coral-prism.flow';
+$designStory = null;
+try {
+    $designStory = $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $designKey, 'layers' => '[]'], null, null);
+} catch (Throwable) {
+}
+check('story design key accepted and returned unchanged', $designStory !== null && $designStory['background']['gradient'] === $designKey);
+check('story old gradient key still valid', $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['background']['gradient'] === 'dusk');
+foreach (['rings.coral-prism', 'rings.unknown.flow', 'RINGS.coral-prism.flow', str_repeat('a', 49), 'rings.coral-prism.flow.x', 'nope.coral-prism.still'] as $badKey) {
+    check('story bad design key refused: ' . $badKey, throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $badKey, 'layers' => '[]'], null, null)));
+}
+$v2Key = 'rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.095100095080035055050';
+$v2Story = null;
+try {
+    $v2Story = $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $v2Key, 'layers' => '[]'], null, null);
+} catch (Throwable) {
+}
+check('story v2 design key accepted and returned unchanged', $v2Story !== null && $v2Story['background']['gradient'] === $v2Key);
+$v2Hex = 'c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214';
+$v2Num = '095100095080035055050';
+foreach ([
+    'triplet 101' => 'rings.flow.' . $v2Hex . '.095101095080035055050',
+    'uppercase hex' => 'rings.flow.' . strtoupper($v2Hex) . '.' . $v2Num,
+    '35 hex' => 'rings.flow.' . substr($v2Hex, 0, 35) . '.' . $v2Num,
+    'unknown style' => 'nope.flow.' . $v2Hex . '.' . $v2Num,
+    'unknown motion' => 'rings.fast.' . $v2Hex . '.' . $v2Num,
+    'missing part' => 'rings.flow.' . $v2Hex,
+    '20 digits' => 'rings.flow.' . $v2Hex . '.' . substr($v2Num, 0, 20),
+    '22 digits' => 'rings.flow.' . $v2Hex . '.' . $v2Num . '0',
+    'trailing newline' => 'rings.flow.' . $v2Hex . '.' . $v2Num . "\n",
+] as $label => $badKey) {
+    check('story bad v2 key refused: ' . $label, throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => $badKey, 'layers' => '[]'], null, null)));
+}
+check('story audience me refused', throws(fn () => $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]', 'audience' => 'me'], null, null)));
+$svc->saveSettings($dana, ['audience' => 'me']);
+check('story default audience me becomes friends', $stories->create($dana, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['audience'] === 'friends');
+$svc->saveSettings($dana, ['audience' => 'everyone']);
+$tmpS = tempnam(sys_get_temp_dir(), 'sto');
+imagejpeg(imagecreatetruecolor(1080, 1920), $tmpS);
+$p = $stories->create($dana, uuid(), ['background' => 'photo', 'layers' => '[]'], $tmpS, null);
+check('story photo media url', $p['background']['mediaUrl'] === '/api/v1/social/stories/' . $p['id'] . '/media' && $p['background']['posterUrl'] === null);
+check('story photo scaled', $p['background']['kind'] === 'photo' && $p['background']['height'] === 1600);
+check('story photo needs file', throws(fn () => $stories->create($dana, uuid(), ['background' => 'photo', 'layers' => '[]'], null, null)));
+check('story video too long', throws(fn () => $stories->create($dana, uuid(), ['background' => 'video', 'durationMs' => 15001, 'layers' => '[]'], $tmpS, $tmpS)));
+$failId = uuid();
+imagejpeg(imagecreatetruecolor(100, 100), $tmpS);
+check('failed story refused', throws(fn () => $stories->create($dana, $failId, ['background' => 'photo', 'layers' => '[{"type":"gif"}]'], $tmpS, null)));
+check('failed story leaves no files', glob($photos->absolute(SocialPhotoStorage::DIR . '/' . $dana) . '/' . $failId . '*') === []);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() + 86400), $gid]);
+for ($i = $storyRepo->activeCount($ben, gmdate('Y-m-d H:i:s')); $i < 30; $i++) {
+    $stories->create($ben, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null);
+}
+check('story max 30 active', throws(fn () => $stories->create($ben, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null), SocialQuotaExceeded::class));
+@unlink($tmpS);
+
+// Řada, zobrazení, reakce, diváci, smazání
+$svc->follow($ben, str_pad('anna', 24, '0'), true);
+$svc->follow($ben, str_pad('cyril', 24, '0'), true);
+$friendsOnly = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]', 'audience' => 'friends'], null, null);
+$cyrilStory = $stories->create($cyril, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null);
+$tray = $stories->tray($ben);
+$trayIds = fn (array $t) => array_merge(...array_map(fn ($a) => array_column($a['stories'], 'id'), $t['authors']));
+check('tray first is me', $tray['authors'][0]['author']['username'] === 'ben');
+check('tray shows followed public', in_array($gid, $trayIds($tray), true));
+check('tray hides friends-only of non-friend', !in_array($friendsOnly['id'], $trayIds($tray), true));
+check('tray hides private non-friend', !in_array($cyrilStory['id'], $trayIds($tray), true));
+check('tray hides not followed', !in_array($p['id'], $trayIds($tray), true));
+check('friend sees friends-only', in_array($friendsOnly['id'], $trayIds($stories->tray($cyril)), true));
+$entryOf = fn (array $t, string $name) => array_values(array_filter($t['authors'], fn ($a) => $a['author']['username'] === $name))[0] ?? null;
+$storyIn = fn (array $t, string $id) => array_values(array_filter(array_merge(...array_map(fn ($a) => $a['stories'], $t['authors'])), fn ($s) => $s['id'] === $id))[0] ?? null;
+check('tray anna unseen before view', $entryOf($stories->tray($ben), 'anna')['allSeen'] === false);
+$stories->view($ben, $gid);
+check('story seen flag', $storyIn($stories->tray($ben), $gid)['seen'] === true);
+check('tray anna all seen', $entryOf($stories->tray($ben), 'anna')['allSeen'] === true);
+$stories->view($anna, $gid);
+check('own view not recorded', $storyRepo->viewsOf($anna, [(int) $storyRepo->byUuid($gid)['id']]) === []);
+check('react bad emoji', throws(fn () => $stories->react($ben, $gid, '🍕')));
+$stories->react($ben, $gid, '🎯');
+check('viewers for author', $stories->viewers($anna, $gid)[0]['reaction'] === '🎯' && $stories->viewers($anna, $gid)[0]['author']['username'] === 'ben');
+check('viewers hidden from others', throws(fn () => $stories->viewers($ben, $gid), SocialNotFound::class));
+check('react own refused', throws(fn () => $stories->react($anna, $gid, '🎯')));
+$mentionStory = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => json_encode([$layer('mention', ['publicId' => str_pad('dana', 24, '0')], ['variant' => 'light'])])], null, null);
+check('mention of active user kept', count($storyIn($stories->tray($ben), $mentionStory['id'])['layers'] ?? []) === 1);
+$main->query("UPDATE users SET status = 'blocked' WHERE id = ?", [$dana]);
+check('create mention of active user has publicId', ($mentionStory['layers'][0]['data']['publicId'] ?? null) === str_pad('dana', 24, '0'));
+check('mention of inactive user dropped', ($storyIn($stories->tray($ben), $mentionStory['id'])['layers'] ?? null) === []);
+$retryId = $mentionStory['id'];
+check('create retry drops inactive mention too', $stories->create($anna, $retryId, ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null)['layers'] === []);
+$main->query("UPDATE users SET status = 'active' WHERE id = ?", [$dana]);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - 1), $gid]);
+check('story view after expiry 404', throws(fn () => $stories->view($ben, $gid), SocialNotFound::class));
+check('expired not in tray', !in_array($gid, $trayIds($stories->tray($ben)), true));
+check('expired media 404', throws(fn () => $stories->mediaFile($ben, $gid, false), SocialNotFound::class));
+check('expired react 404', throws(fn () => $stories->react($ben, $gid, '🎯'), SocialNotFound::class));
+check('expired viewers 404', throws(fn () => $stories->viewers($anna, $gid), SocialNotFound::class));
+check('author delete expired 404', throws(fn () => $stories->delete($anna, $gid), SocialNotFound::class) && $storyRepo->byUuid($gid) !== null);
+check('delete only author', throws(fn () => $stories->delete($ben, $friendsOnly['id']), SocialNotFound::class));
+$stories->delete($dana, $p['id']);
+check('delete removes story', $storyRepo->byUuid($p['id']) === null);
+
+// Úklid prošlých Stories
+$cleaner = new StoryCleaner($storyRepo, new SocialMediaStorage($photos));
+imagejpeg(imagecreatetruecolor(100, 100), $tmpS);
+$old = $stories->create($anna, uuid(), ['background' => 'photo', 'layers' => '[]'], $tmpS, null);
+$oldRow = $storyRepo->byUuid($old['id']);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE id = ?', [gmdate('Y-m-d H:i:s', time() - 60), $oldRow['id']]);
+check('cleaner deletes expired', $cleaner->run() >= 1 && $storyRepo->byUuid($old['id']) === null);
+check('cleaner deletes file', !is_file($photos->absolute((string) $oldRow['media_path'])));
+check('cleaner keeps active', $storyRepo->byUuid($friendsOnly['id']) !== null);
+$withCleaner = new StoryService($storyRepo, new SocialRepository($social), new SocialPeople($main), $photos, null, null, $cleaner);
+$old2 = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - 60), $old2['id']]);
+$social->query("UPDATE social_maintenance SET ran_at = '2000-01-01 00:00:00' WHERE name = 'stories_cleanup'");
+$withCleaner->tray($ben);
+check('tray triggers throttled cleanup', $storyRepo->byUuid($old2['id']) === null);
+$old3 = $stories->create($anna, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null);
+$social->query('UPDATE social_stories SET expires_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - 60), $old3['id']]);
+$withCleaner->tray($ben);
+check('cleanup throttled to 10 minutes', $storyRepo->byUuid($old3['id']) !== null);
+
+// Úklid: soubor, který nejde smazat, nechá řádek a run() skončí
+$stuckTmp = tempnam(sys_get_temp_dir(), 'sto');
+imagejpeg(imagecreatetruecolor(100, 100), $stuckTmp);
+$stuck = $stories->create($anna, uuid(), ['background' => 'photo', 'layers' => '[]'], $stuckTmp, null);
+@unlink($stuckTmp);
+$stuckRow = $storyRepo->byUuid($stuck['id']);
+$stuckDir = dirname($photos->absolute((string) $stuckRow['media_path']));
+$social->query('UPDATE social_stories SET expires_at = ? WHERE id = ?', [gmdate('Y-m-d H:i:s', time() - 60), $stuckRow['id']]);
+$prevLog = ini_set('error_log', '/dev/null');
+chmod($stuckDir, 0555);
+try {
+    $cleaner->run(); // musí skončit i s nesmazatelným řádkem
+    check('cleaner keeps row when file stays', $storyRepo->byUuid($stuck['id']) !== null && is_file($photos->absolute((string) $stuckRow['media_path'])));
+} finally {
+    chmod($stuckDir, 0755);
+    ini_set('error_log', $prevLog === false ? '' : $prevLog);
+}
+check('cleaner retries later', $cleaner->run() >= 1 && $storyRepo->byUuid($stuck['id']) === null && !is_file($photos->absolute((string) $stuckRow['media_path'])));
+check('repo expired after cursor', $storyRepo->expired(gmdate('Y-m-d H:i:s', time() + 999999), 10, PHP_INT_MAX) === []);
 
 $photos->delete(null);
 @rmdir(dirname($photoFile));

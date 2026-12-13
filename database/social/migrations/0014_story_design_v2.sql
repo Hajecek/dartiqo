@@ -1,0 +1,1 @@
+ALTER TABLE social_stories MODIFY COLUMN gradient VARCHAR(96) NULL;

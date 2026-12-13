@@ -20,3 +20,13 @@ Registrace a přihlášení ukládají uživatele do tabulky `users`. Online hra
 ## Kariéra (Dartiqo Career)
 
 Samostatná DB `dartiqo_carreer`, vlastní migrace a importér referenčních dat PDC. Viz [CAREER_ARCHITECTURE.md](CAREER_ARCHITECTURE.md) a [CAREER_ROADMAP.md](CAREER_ROADMAP.md).
+
+## Social
+
+Samostatná DB Dartiqo Social, migrace: `php scripts/social-migrate.php`.
+
+Prošlé Stories (řádky i soubory) se mažou při vytvoření Story a při načtení tray (nejvýše jednou za 10 minut). Pro jistotu přidej cron, a to pod uživatelem webserveru (např. `sudo -u daemon php /cesta/scripts/social-stories-cleanup.php` nebo crontab tohoto uživatele). Soubory Stories patří webserveru; pod jiným uživatelem se nemusí dát smazat, řádek pak zůstane a úklid to zaloguje.
+
+```
+*/15 * * * * php /cesta/scripts/social-stories-cleanup.php
+```
