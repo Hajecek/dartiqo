@@ -186,6 +186,31 @@ final class StrikeService
         ];
     }
 
+    /**
+     * Co by přinesl další (nekritický) strike: krok žebříčku pro počet aktivních strikes + 1.
+     *
+     * @return array{type: string, hours: ?int}|null
+     */
+    public function nextSanction(int $userId): ?array
+    {
+        $ladder = array_values((array) $this->settings->get('strike_ladder'));
+        if ($ladder === [] || !$this->settings->bool('auto_strikes_enabled')) {
+            return null;
+        }
+        $count = (int) ($this->social->fetch(
+            'SELECT COUNT(*) AS n FROM user_strikes WHERE user_id = ? AND status = \'active\' AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP())',
+            [$userId]
+        )['n'] ?? 0);
+        $step = $ladder[min($count + 1, count($ladder)) - 1];
+        $type = (string) ($step['type'] ?? 'notice');
+        if ($type === 'permanent_ban') {
+            $type = 'account_review';
+        }
+        $hours = (int) ($step['hours'] ?? 0);
+
+        return ['type' => $type, 'hours' => $hours > 0 ? $hours : null];
+    }
+
     /** Sankce za nový strike podle počtu aktivních strikes (kritické porušení má vlastní postup). */
     private function escalate(int $userId, int $strikeId, string $severity, ?int $actorId): ?array
     {
