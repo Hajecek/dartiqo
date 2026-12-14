@@ -50,6 +50,12 @@ final class SocialPeople
         return $this->blocks()->isBlockedEitherWay($a, $b);
     }
 
+    /** Hráči v blokaci s divákem (oba směry), bez ohledu na soukromí profilů. @return list<int> */
+    public function blockedIds(int $viewerId): array
+    {
+        return $this->blocks()->hiddenFor($viewerId);
+    }
+
     private ?\App\Safety\Community\BlockService $blocks = null;
 
     private function blocks(): \App\Safety\Community\BlockService

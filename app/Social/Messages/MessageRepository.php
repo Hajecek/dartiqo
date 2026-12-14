@@ -20,9 +20,31 @@ final class MessageRepository
     }
 
     /** @return array<string, mixed>|null */
-    public function messageByClientId(int $authorId, string $clientId): ?array
+    public function messageByClientId(int $authorId, string $clientId, bool $lock = false): ?array
     {
-        return $this->db->fetch('SELECT * FROM social_messages WHERE author_id = ? AND client_id = ?', [$authorId, $clientId]);
+        // Uvnitř transakce čte zamykací čtení nejnovější stav, ne snímek REPEATABLE READ.
+        return $this->db->fetch(
+            'SELECT * FROM social_messages WHERE author_id = ? AND client_id = ?' . ($lock ? ' FOR UPDATE' : ''),
+            [$authorId, $clientId]
+        );
+    }
+
+    /** @return array<string, mixed>|null */
+    public function messageByUuid(string $uuid): ?array
+    {
+        return $this->db->fetch('SELECT * FROM social_messages WHERE uuid = ?', [$uuid]);
+    }
+
+    /** Zpráva se u obou smaže: text zůstane v DB (kvůli nahlášení), klientům se nevrací. */
+    public function softDeleteMessage(int $id, string $now): void
+    {
+        $this->db->update('social_messages', ['deleted_at' => $now], 'id = :message_id', ['message_id' => $id]);
+    }
+
+    /** @return array<string, mixed>|null */
+    public function conversationByUuid(string $uuid): ?array
+    {
+        return $this->db->fetch('SELECT * FROM social_conversations WHERE uuid = ?', [$uuid]);
     }
 
     /** @return array<string, mixed>|null */
@@ -49,8 +71,9 @@ final class MessageRepository
     /**
      * Založí řádek konverzace a oba účastníky, pokud dvojice ještě nemá konverzaci.
      * Souběžné založení stejné dvojice skončí na unikátním klíči (INSERT IGNORE), takže vznikne jedna.
+     * Volá se mimo transakci (řádek je idempotentní), aby zamykací čtení pak šlo na existující řádek.
      */
-    public function ensureConversation(int $a, int $b, int $requestedBy): void
+    public function ensureConversation(int $a, int $b, int $requestedBy): int
     {
         $low = min($a, $b);
         $high = max($a, $b);
@@ -64,12 +87,19 @@ final class MessageRepository
         foreach ([$low, $high] as $userId) {
             $this->db->query('INSERT IGNORE INTO social_conversation_members (conversation_id, user_id) VALUES (?, ?)', [$id, $userId]);
         }
+
+        return $id;
     }
 
-    /** Zamkne řádek konverzace do konce transakce (souběžné odeslání ze dvou stran). */
-    public function lockConversation(int $id): void
+    /**
+     * Zamkne řádek konverzace do konce transakce a vrátí jeho nejnovější stav
+     * (obyčejný SELECT by vrátil snímek REPEATABLE READ).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function lockedConversation(int $id): ?array
     {
-        $this->db->query('SELECT id FROM social_conversations WHERE id = ? FOR UPDATE', [$id])->fetchColumn();
+        return $this->db->fetch('SELECT * FROM social_conversations WHERE id = ? FOR UPDATE', [$id]);
     }
 
     /** @return array<string, mixed>|null */
@@ -110,6 +140,113 @@ final class MessageRepository
         ]);
     }
 
+    /** Posune ukazatel přečtení dopředu (nikdy zpět). */
+    public function markRead(int $conversationId, int $userId, int $messageId): void
+    {
+        $this->db->query(
+            'UPDATE social_conversation_members SET last_read_message_id = GREATEST(COALESCE(last_read_message_id, 0), ?)
+             WHERE conversation_id = ? AND user_id = ?',
+            [$messageId, $conversationId, $userId]
+        );
+    }
+
+    /**
+     * Konverzace hráče pro seznam, nejnovější první. `inbox` = běžné a mnou odeslané žádosti, `requests` = příchozí žádosti.
+     *
+     * @param list<int> $blocked hráči v blokaci (oba směry)
+     * @return list<array<string, mixed>>
+     */
+    public function listFor(int $viewer, string $box, ?int $before, array $blocked, int $limit): array
+    {
+        $where = $box === 'requests' ? 'c.state = \'request\' AND c.requested_by <> ?' : '(c.state = \'active\' OR c.requested_by = ?)';
+        $params = [$viewer, $viewer];
+        $sql = 'SELECT c.* FROM social_conversations c
+                JOIN social_conversation_members m ON m.conversation_id = c.id AND m.user_id = ?
+                WHERE c.last_message_id IS NOT NULL AND m.hidden = 0 AND ' . $where;
+        if ($before !== null) {
+            $sql .= ' AND c.last_message_id < ?';
+            $params[] = $before;
+        }
+        $sql .= self::notBlocked($viewer, $blocked, $params) . ' ORDER BY c.last_message_id DESC LIMIT ' . $limit;
+
+        return $this->db->fetchAll($sql, $params);
+    }
+
+    /**
+     * Počet nepřečtených konverzací (jen aktivní, poslední zpráva od druhého) a příchozích žádostí.
+     *
+     * @param list<int> $blocked
+     * @return array{unread: int, requests: int}
+     */
+    public function counts(int $viewer, array $blocked): array
+    {
+        $params = [$viewer, $viewer];
+        $unread = 'SELECT COUNT(*) FROM social_conversation_members m
+                   JOIN social_conversations c ON c.id = m.conversation_id
+                   JOIN social_messages lm ON lm.id = c.last_message_id
+                   WHERE m.user_id = ? AND m.hidden = 0 AND c.state = \'active\' AND lm.author_id <> ? AND lm.deleted_at IS NULL
+                     AND c.last_message_id > COALESCE(m.last_read_message_id, 0)' . self::notBlocked($viewer, $blocked, $params);
+        $unreadCount = (int) $this->db->query($unread, $params)->fetchColumn();
+
+        $params = [$viewer, $viewer];
+        $requests = 'SELECT COUNT(*) FROM social_conversation_members m
+                     JOIN social_conversations c ON c.id = m.conversation_id
+                     WHERE m.user_id = ? AND m.hidden = 0 AND c.state = \'request\' AND c.requested_by <> ?
+                       AND c.last_message_id IS NOT NULL' . self::notBlocked($viewer, $blocked, $params);
+
+        return ['unread' => $unreadCount, 'requests' => (int) $this->db->query($requests, $params)->fetchColumn()];
+    }
+
+    /**
+     * Otevřené žádosti hráče (odeslané i příchozí), které příjemce nesmazal.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function openRequestsFor(int $viewer): array
+    {
+        return $this->db->fetchAll(
+            'SELECT c.* FROM social_conversations c
+             JOIN social_conversation_members r ON r.conversation_id = c.id AND r.user_id <> c.requested_by
+             WHERE (c.user_low = ? OR c.user_high = ?) AND c.state = \'request\' AND c.last_message_id IS NOT NULL AND r.declined_at IS NULL',
+            [$viewer, $viewer]
+        );
+    }
+
+    /** Přijme žádost (jen pokud ještě čeká, takže souběh nic nepokazí). */
+    public function activate(int $id, string $now): void
+    {
+        $this->db->update(
+            'social_conversations',
+            ['state' => 'active', 'accepted_at' => $now],
+            'id = :conversation_id AND state = \'request\'',
+            ['conversation_id' => $id]
+        );
+    }
+
+    /**
+     * Zprávy konverzace viditelné hráči (po jeho `cleared_message_id`). Vzestupně od `$after`, jinak nejnovější
+     * (před `$before`) sestupně; $limit už počítá s jednou zprávou navíc kvůli `hasMore`.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function messagesIn(int $conversationId, int $clearedId, ?int $after, ?int $before, int $limit): array
+    {
+        $params = [$conversationId, $clearedId];
+        $sql = 'SELECT * FROM social_messages WHERE conversation_id = ? AND id > ?';
+        if ($after !== null) {
+            $sql .= ' AND id > ? ORDER BY id ASC';
+            $params[] = $after;
+        } else {
+            if ($before !== null) {
+                $sql .= ' AND id < ?';
+                $params[] = $before;
+            }
+            $sql .= ' ORDER BY id DESC';
+        }
+
+        return $this->db->fetchAll($sql . ' LIMIT ' . $limit, $params);
+    }
+
     /** Sleduje $followerId hráče $followeeId (social_follows)? */
     public function follows(int $followerId, int $followeeId): bool
     {
@@ -117,6 +254,23 @@ final class MessageRepository
             'SELECT 1 AS x FROM social_follows WHERE follower_id = ? AND followee_id = ?',
             [$followerId, $followeeId]
         ) !== null;
+    }
+
+    /**
+     * Dodatek `AND druhý hráč NOT IN (...)` pro blokace; přidá parametry do $params.
+     *
+     * @param list<int> $blocked
+     * @param list<mixed> $params
+     */
+    private static function notBlocked(int $viewer, array $blocked, array &$params): string
+    {
+        if ($blocked === []) {
+            return '';
+        }
+        $params[] = $viewer;
+        array_push($params, ...$blocked);
+
+        return ' AND IF(c.user_low = ?, c.user_high, c.user_low) NOT IN (' . implode(', ', array_fill(0, count($blocked), '?')) . ')';
     }
 
     private static function uuid(): string

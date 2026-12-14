@@ -19,10 +19,11 @@ final class MessageRules
     }
 
     /**
+     * @param array<string, mixed>|null $conversation řádek konverzace načtený pod zámkem (jinak se načte)
      * @return array{can: bool, reason: ?string, box: 'inbox'|'request'}
      *   reason: self, blocked, private, unavailable, pending, declined
      */
-    public function canMessage(int $from, int $to): array
+    public function canMessage(int $from, int $to, ?array $conversation = null): array
     {
         if ($from === $to) {
             return self::no('self');
@@ -41,7 +42,7 @@ final class MessageRules
 
         // Přátelé a lidé, které příjemce sleduje, jdou rovnou do konverzací.
         $direct = in_array($to, $this->people->friendIds($from), true) || $this->repo->follows($to, $from);
-        $conversation = $this->repo->conversationByPair($from, $to);
+        $conversation ??= $this->repo->conversationByPair($from, $to);
         // Řádek bez zprávy (právě založený v transakci) se bere jako žádná konverzace.
         if ($conversation === null || $conversation['last_message_id'] === null) {
             return ['can' => true, 'reason' => null, 'box' => $direct ? 'inbox' : 'request'];

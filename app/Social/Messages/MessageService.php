@@ -14,6 +14,8 @@ final class MessageService
 {
     public const MAX_BODY = 1000;
     private const MAX_CLIENT_ID = 64;
+    private const PAGE = 30;
+    private const MESSAGES_PAGE = 50;
 
     private const REFUSALS = [
         'self' => 'Sám sobě psát nemůžeš.',
@@ -58,15 +60,19 @@ final class MessageService
         }
         $to = (int) $recipient['id'];
 
-        $messageId = $this->repo->transaction(function () use ($from, $to, $clientId, $text): int {
-            // Řádek konverzace + zámek: odpověď druhé strany nepřeběhne tuhle zprávu.
-            $this->repo->ensureConversation($from, $to, $from);
-            $conversation = $this->repo->conversationByPair($from, $to) ?? throw new SocialNotFound('Konverzace neexistuje.');
-            $conversationId = (int) $conversation['id'];
-            $this->repo->lockConversation($conversationId);
-            $conversation = $this->repo->conversationById($conversationId) ?? $conversation;
+        // Řádek konverzace se zakládá mimo transakci (je idempotentní), v transakci se pak zamyká existující.
+        $conversationId = $this->repo->ensureConversation($from, $to, $from);
 
-            $verdict = $this->rules->canMessage($from, $to);
+        $messageId = $this->repo->transaction(function () use ($from, $to, $clientId, $text, $conversationId): int {
+            // Zamykací čtení: odpověď druhé strany nepřeběhne tuhle zprávu a vidíme poslední potvrzený stav.
+            $conversation = $this->repo->lockedConversation($conversationId) ?? throw new SocialNotFound('Konverzace neexistuje.');
+            // Opakované odeslání, které čekalo na zámek, už najde zprávu uloženou prvním požadavkem.
+            $existing = $this->repo->messageByClientId($from, $clientId, true);
+            if ($existing !== null) {
+                return (int) $existing['id'];
+            }
+
+            $verdict = $this->rules->canMessage($from, $to, $conversation);
             if (!$verdict['can']) {
                 throw new InvalidArgumentException(self::REFUSALS[$verdict['reason']] ?? 'Zprávu nejde odeslat.');
             }
@@ -95,6 +101,178 @@ final class MessageService
         });
 
         return $this->result($from, $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.'));
+    }
+
+    /**
+     * Seznam konverzací (`inbox`) nebo příchozích žádostí (`requests`), nejnovější první, po 30.
+     *
+     * @return array{conversations: list<array<string, mixed>>, nextCursor: ?int, unread: int, requests: int}
+     */
+    public function list(int $viewer, string $box, ?int $before): array
+    {
+        $this->promoteRequests($viewer);
+        $rows = $this->repo->listFor($viewer, $box === 'requests' ? 'requests' : 'inbox', $before, $this->people->blockedIds($viewer), self::PAGE + 1);
+        $more = count($rows) > self::PAGE;
+        $rows = array_slice($rows, 0, self::PAGE);
+
+        return [
+            'conversations' => array_map(fn (array $row): array => $this->conversationPayload($viewer, $row), $rows),
+            'nextCursor' => $more ? (int) $rows[self::PAGE - 1]['last_message_id'] : null,
+        ] + $this->unread($viewer, false);
+    }
+
+    /**
+     * Počty pro odznak: nepřečtené konverzace (bez žádostí) a čekající žádosti.
+     *
+     * @return array{unread: int, requests: int}
+     */
+    public function unread(int $viewer, bool $promote = true): array
+    {
+        if ($promote) {
+            $this->promoteRequests($viewer);
+        }
+
+        return $this->repo->counts($viewer, $this->people->blockedIds($viewer));
+    }
+
+    /**
+     * Zprávy konverzace: s `$after` vzestupně od kurzoru, jinak posledních 50 (starší než `$before`).
+     *
+     * @return array{conversation: array<string, mixed>, messages: list<array<string, mixed>>, hasMore: bool}
+     */
+    public function messages(int $viewer, string $conversationUuid, ?int $after, ?int $before): array
+    {
+        [$row, $member] = $this->participant($viewer, $conversationUuid);
+        $rows = $this->repo->messagesIn((int) $row['id'], (int) ($member['cleared_message_id'] ?? 0), $after, $before, self::MESSAGES_PAGE + 1);
+        $more = count($rows) > self::MESSAGES_PAGE;
+        $rows = array_slice($rows, 0, self::MESSAGES_PAGE);
+        if ($after === null) {
+            $rows = array_reverse($rows);
+        }
+
+        return [
+            'conversation' => $this->conversationPayload($viewer, $row),
+            'messages' => array_map(fn (array $message): array => self::messagePayload($viewer, $message), $rows),
+            'hasMore' => $more,
+        ];
+    }
+
+    /** Označí konverzaci jako přečtenou po poslední zprávu. */
+    public function markRead(int $viewer, string $conversationUuid): void
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+        if ($row['last_message_id'] !== null) {
+            $this->repo->markRead((int) $row['id'], $viewer, (int) $row['last_message_id']);
+        }
+    }
+
+    /** Příjemce přijme žádost: konverzace se přesune do konverzací a oba si můžou psát. */
+    public function accept(int $viewer, string $conversationUuid): void
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+        $this->repo->transaction(function () use ($viewer, $row): void {
+            $locked = $this->repo->lockedConversation((int) $row['id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
+            if ($locked['state'] === 'active') {
+                return;
+            }
+            if ((int) $locked['requested_by'] === $viewer) {
+                throw new InvalidArgumentException('Vlastní žádost přijmout nejde.');
+            }
+            $this->repo->activate((int) $locked['id'], gmdate('Y-m-d H:i:s'));
+        });
+    }
+
+    /**
+     * Příjemce žádost smaže: zmizí mu a pisatel to nepozná (po 30 dnech smí poslat novou).
+     * Stará zpráva zůstane příjemci skrytá.
+     */
+    public function decline(int $viewer, string $conversationUuid): void
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+        $this->repo->transaction(function () use ($viewer, $row): void {
+            $locked = $this->repo->lockedConversation((int) $row['id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
+            if ($locked['state'] !== 'request' || (int) $locked['requested_by'] === $viewer) {
+                throw new InvalidArgumentException('Tohle není žádost k smazání.');
+            }
+            $this->clear($locked, $viewer, ['declined_at' => gmdate('Y-m-d H:i:s')]);
+        });
+    }
+
+    /** Smaže konverzaci jen mně: nová zpráva ji vrátí, starší historie zůstane skrytá. */
+    public function hide(int $viewer, string $conversationUuid): void
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+        $this->repo->transaction(function () use ($viewer, $row): void {
+            $locked = $this->repo->lockedConversation((int) $row['id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
+            $this->clear($locked, $viewer);
+        });
+    }
+
+    public function setMuted(int $viewer, string $conversationUuid, bool $muted): void
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+        $this->repo->updateMember((int) $row['id'], $viewer, ['muted' => $muted ? 1 : 0]);
+    }
+
+    /** Smaže vlastní zprávu pro oba (zůstane „Zpráva byla smazána“). */
+    public function deleteMessage(int $viewer, string $messageUuid): void
+    {
+        $message = $this->repo->messageByUuid($messageUuid) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        $conversation = $this->repo->conversationById((int) $message['conversation_id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
+        $this->participant($viewer, (string) $conversation['uuid']);
+        if ((int) $message['author_id'] !== $viewer) {
+            throw new InvalidArgumentException('Smazat jde jen vlastní zprávu.');
+        }
+        if ($message['deleted_at'] === null) {
+            $this->repo->softDeleteMessage((int) $message['id'], gmdate('Y-m-d H:i:s'));
+        }
+    }
+
+    /**
+     * Konverzace a můj řádek účastníka; neúčastník, neexistující konverzace i blokace (oběma směry) jsou „nenalezeno“.
+     *
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     */
+    private function participant(int $viewer, string $conversationUuid): array
+    {
+        $row = $this->repo->conversationByUuid($conversationUuid);
+        $member = $row === null ? null : $this->repo->member((int) $row['id'], $viewer);
+        if ($row === null || $member === null) {
+            throw new SocialNotFound('Konverzace neexistuje.');
+        }
+        $otherId = (int) $row['user_low'] === $viewer ? (int) $row['user_high'] : (int) $row['user_low'];
+        if ($this->people->blockedEitherWay($viewer, $otherId)) {
+            throw new SocialNotFound('Konverzace neexistuje.');
+        }
+
+        return [$row, $member];
+    }
+
+    /**
+     * Skryje konverzaci hráči včetně dosavadní historie.
+     *
+     * @param array<string, mixed> $conversation řádek načtený pod zámkem
+     * @param array<string, mixed> $extra další sloupce účastníka
+     */
+    private function clear(array $conversation, int $viewer, array $extra = []): void
+    {
+        $this->repo->updateMember((int) $conversation['id'], $viewer, $extra + [
+            'hidden' => 1,
+            'cleared_at' => gmdate('Y-m-d H:i:s'),
+            'cleared_message_id' => $conversation['last_message_id'],
+        ]);
+    }
+
+    /** Otevřená žádost se po vzniku přátelství nebo sledování příjemcem přesune do konverzací. */
+    private function promoteRequests(int $viewer): void
+    {
+        foreach ($this->repo->openRequestsFor($viewer) as $row) {
+            $from = (int) $row['requested_by'];
+            $to = (int) $row['user_low'] === $from ? (int) $row['user_high'] : (int) $row['user_low'];
+            if (in_array($to, $this->people->friendIds($from), true) || $this->repo->follows($to, $from)) {
+                $this->repo->activate((int) $row['id'], gmdate('Y-m-d H:i:s'));
+            }
+        }
     }
 
     /**
@@ -155,7 +333,7 @@ final class MessageService
             'box' => $row['state'] === 'request' && !$outgoing ? 'requests' : 'inbox',
             'outgoingRequest' => $outgoing,
             'last' => $last === null ? null : self::messagePayload($viewer, $last),
-            'unread' => $last !== null && (int) $last['author_id'] !== $viewer && (int) ($mine['last_read_message_id'] ?? 0) < (int) $last['id'],
+            'unread' => $last !== null && (int) $last['author_id'] !== $viewer && $last['deleted_at'] === null && (int) ($mine['last_read_message_id'] ?? 0) < (int) $last['id'],
             'muted' => (bool) ($mine['muted'] ?? false),
             // Dokud žádost nikdo nepřijal, pisatel neví, jestli ji druhý četl.
             'otherLastReadCursor' => $outgoing || ($theirs['last_read_message_id'] ?? null) === null ? null : (int) $theirs['last_read_message_id'],
@@ -191,10 +369,11 @@ final class MessageService
     /** Text zprávy oříznutý o mezery, 1 až 1000 znaků. */
     private static function cleanBody(string $body): string
     {
-        $text = trim(preg_replace('/\R{3,}/u', "\n\n", str_replace("\r\n", "\n", $body)) ?? '');
-        if (!mb_check_encoding($text, 'UTF-8')) {
+        // Kódování se ověřuje první: regex s /u by na neplatném UTF-8 vrátil null a zpráva by vypadala prázdná.
+        if (!mb_check_encoding($body, 'UTF-8')) {
             throw new InvalidArgumentException('Zpráva není platný text.');
         }
+        $text = trim(preg_replace('/\R{3,}/u', "\n\n", str_replace("\r\n", "\n", $body)) ?? '');
         if ($text === '') {
             throw new InvalidArgumentException('Zpráva je prázdná.');
         }

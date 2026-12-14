@@ -42,6 +42,18 @@ function check(string $name, bool $condition): void
     fwrite(STDERR, "FAIL: {$name}\n");
 }
 
+/** Vyhodí callback výjimku, jejíž text obsahuje $needle? @param callable(): mixed $fn */
+function throwsWith(callable $fn, string $needle): bool
+{
+    try {
+        $fn();
+    } catch (Throwable $e) {
+        return str_contains($e->getMessage(), $needle);
+    }
+
+    return false;
+}
+
 /** @param callable(): mixed $fn */
 function throws(callable $fn, string $class = InvalidArgumentException::class): bool
 {
@@ -52,6 +64,20 @@ function throws(callable $fn, string $class = InvalidArgumentException::class): 
     }
 
     return false;
+}
+
+// Podproces pro test souběhu: jen pošle zprávu a vypíše její kurzor; DB nemaže (dělá to rodič).
+if (($argv[1] ?? '') === 'child-send') {
+    $childCfg = require $root . '/config/database.php';
+    putenv('DB_DATABASE=' . $mainTest);
+    putenv('SOCIAL_DB_DATABASE=' . $socialTest);
+    putenv('CAREER_DB_DATABASE=' . $careerTest);
+    putenv('CAREER_DB_USERNAME=' . $childCfg['username']);
+    putenv('CAREER_DB_PASSWORD=' . $childCfg['password']);
+    Application::create();
+    $service = new MessageService(new MessageRepository(social_db()), new SocialPeople(db()));
+    echo json_encode($service->send((int) $argv[2], $argv[3], $argv[4], $argv[5])['message']['cursor']);
+    exit(0);
 }
 
 // Hlavní testovací DB ze schématu (bez CREATE DATABASE / USE dartiqo).
@@ -208,6 +234,198 @@ $cenek = $user('cenek');
 $msg2->send($cenek, $pid('bara'), 'c-22', 'Ahoj');
 $msg->send($bara, $pid('cenek'), 'c-23', 'Ahoj také');
 check('crossing sends reversed: one conversation, active', (int) $social->query('SELECT COUNT(*) FROM social_conversations WHERE user_low = ? AND user_high = ?', [min($bara, $cenek), max($bara, $cenek)])->fetchColumn() === 1);
+
+// ===== Úkol 2: seznam, čtení, žádosti a mazání =====
+$svc = static fn (): MessageService => new MessageService(new MessageRepository($social), new SocialPeople($main));
+$blocks = new App\Safety\Community\BlockService($social, $main);
+
+// Žádost v Žádostech příjemce; pisatel ji vidí v konverzacích a nepozná přečtení.
+$rben = $user('rben');
+$rdana = $user('rdana');
+$msg->send($rben, $pid('rdana'), 'l-1', 'Ahoj, zahrajeme si?');
+$s = $svc();
+$req = $s->list($rdana, 'requests', null);
+check('list requests: one request, count 1', count($req['conversations']) === 1 && $req['requests'] === 1 && $req['unread'] === 0 && $req['nextCursor'] === null);
+check('list requests: shape', $req['conversations'][0]['box'] === 'requests' && $req['conversations'][0]['unread'] === true && $req['conversations'][0]['last']['body'] === 'Ahoj, zahrajeme si?');
+check('requests not in recipient inbox', $s->list($rdana, 'inbox', null)['conversations'] === []);
+$out = $s->list($rben, 'inbox', null);
+check('sender sees outgoing request in inbox', count($out['conversations']) === 1 && $out['conversations'][0]['outgoingRequest'] === true && $out['conversations'][0]['otherLastReadCursor'] === null && $out['requests'] === 0);
+check('sender does not see it in requests', $s->list($rben, 'requests', null)['conversations'] === []);
+$rUuid = $req['conversations'][0]['id'];
+$s->markRead($rdana, $rUuid);
+check('markRead does not reveal read to sender', $s->list($rben, 'inbox', null)['conversations'][0]['otherLastReadCursor'] === null);
+check('markRead clears unread flag', $s->list($rdana, 'requests', null)['conversations'][0]['unread'] === false);
+check('unread excludes requests', $s->unread($rdana) === ['unread' => 0, 'requests' => 1]);
+
+// Přijetí: konverzace v Danině inboxu, pisatel smí psát dál a po přečtení vidí kurzor.
+$s->accept($rdana, $rUuid);
+$inbox = $s->list($rdana, 'inbox', null);
+check('accept moves to inbox', count($inbox['conversations']) === 1 && $inbox['conversations'][0]['state'] === 'active' && $inbox['requests'] === 0);
+check('after accept sender writes again', $s->send($rben, $pid('rdana'), 'l-2', 'Super')['conversation']['state'] === 'active');
+$s->markRead($rdana, $rUuid);
+check('after accept sender sees read cursor', is_int($s->list($rben, 'inbox', null)['conversations'][0]['otherLastReadCursor']));
+
+// Smazání žádosti: pisatel dostane tutéž hlášku, po 30 dnech projde nová zpráva a stará je skrytá.
+$sben = $user('sben');
+$sdana = $user('sdana');
+$msg->send($sben, $pid('sdana'), 'd-1', 'Stará zpráva');
+$s = $svc();
+$dUuid = $s->list($sdana, 'requests', null)['conversations'][0]['id'];
+$s->decline($sdana, $dUuid);
+check('decline removes request', $s->list($sdana, 'requests', null)['conversations'] === [] && $s->list($sdana, 'requests', null)['requests'] === 0);
+check('decline: sender gets generic pending message', throwsWith(fn () => $s->send($sben, $pid('sdana'), 'd-2', 'Haló?'), 'Počkej, až hráč žádost přijme.'));
+check('decline: sender still sees conversation', count($s->list($sben, 'inbox', null)['conversations']) === 1);
+$social->query('UPDATE social_conversation_members SET declined_at = ? WHERE user_id = ?', [gmdate('Y-m-d H:i:s', time() - 31 * 86400), $sdana]);
+$s->send($sben, $pid('sdana'), 'd-3', 'Nová zpráva');
+$seen = $s->messages($sdana, $dUuid, null, null);
+check('after 30 days recipient sees only the new message', count($seen['messages']) === 1 && $seen['messages'][0]['body'] === 'Nová zpráva');
+check('after 30 days it is a request again', $s->list($sdana, 'requests', null)['requests'] === 1);
+
+// Smazání u sebe: nová zpráva konverzaci vrátí, starší zůstanou skryté.
+$hanna = $user('hanna');
+$hdana = $user('hdana');
+$friends($hanna, $hdana);
+$s = $svc();
+$s->send($hdana, $pid('hanna'), 'h-1', 'Ahoj');
+$s->send($hanna, $pid('hdana'), 'h-2', 'Čau');
+$hUuid = $s->list($hanna, 'inbox', null)['conversations'][0]['id'];
+$s->hide($hanna, $hUuid);
+check('hide removes from own list', $s->list($hanna, 'inbox', null)['conversations'] === []);
+check('hide does not touch the other side', count($s->list($hdana, 'inbox', null)['conversations']) === 1);
+$s->send($hdana, $pid('hanna'), 'h-3', 'Jsi tu?');
+$back = $s->list($hanna, 'inbox', null);
+$hMsgs = $s->messages($hanna, $hUuid, null, null);
+check('new message brings it back', count($back['conversations']) === 1 && $back['conversations'][0]['unread'] === true);
+check('older messages stay hidden', count($hMsgs['messages']) === 1 && $hMsgs['messages'][0]['body'] === 'Jsi tu?');
+check('other side keeps whole history', count($s->messages($hdana, $hUuid, null, null)['messages']) === 3);
+
+// Mazání zpráv.
+$eben = $user('eben');
+$edana = $user('edana');
+$friends($eben, $edana);
+$s = $svc();
+$e1 = $s->send($eben, $pid('edana'), 'e-1', 'Tajemství');
+$eUuid = $e1['conversation']['id'];
+check('delete foreign message refused', throws(fn () => $s->deleteMessage($edana, $e1['message']['id'])));
+check('delete unknown message not found', throws(fn () => $s->deleteMessage($edana, '00000000-0000-4000-8000-000000000000'), SocialNotFound::class));
+$stranger = $user('estranger');
+check('delete by non-participant not found', throws(fn () => $s->deleteMessage($stranger, $e1['message']['id']), SocialNotFound::class));
+$s->deleteMessage($eben, $e1['message']['id']);
+$gone = $s->messages($edana, $eUuid, null, null)['messages'][0];
+check('deleted message has null body', $gone['body'] === null && $gone['deleted'] === true);
+check('deleted message preview in list', $s->list($edana, 'inbox', null)['conversations'][0]['last']['deleted'] === true);
+check('deleted last message is not unread', $s->unread($edana)['unread'] === 0);
+
+// Počet nepřečtených: jen konverzace v inboxu s cizí poslední zprávou.
+$uann = $user('uann');
+$ubob = $user('ubob');
+$ustr = $user('ustr');
+$friends($uann, $ubob);
+$s = $svc();
+$s->send($ubob, $pid('uann'), 'u-1', 'Ahoj');
+$s->send($ustr, $pid('uann'), 'u-2', 'Cizinec');
+check('unread counts inbox only, requests separately', $s->unread($uann) === ['unread' => 1, 'requests' => 1]);
+$uUuid = $s->list($uann, 'inbox', null)['conversations'][0]['id'];
+$s->markRead($uann, $uUuid);
+check('markRead zeroes unread', $s->unread($uann)['unread'] === 0);
+$s->send($uann, $pid('ubob'), 'u-3', 'Odpověď');
+check('own last message is not unread', $s->unread($uann)['unread'] === 0 && $s->unread($ubob)['unread'] === 1);
+
+// Samočinné přijetí žádosti, když příjemce pisatele začne sledovat.
+$pben = $user('pben');
+$pdana = $user('pdana');
+$msg->send($pben, $pid('pdana'), 'p-1', 'Ahoj');
+check('request is a request before follow', $svc()->list($pdana, 'requests', null)['requests'] === 1);
+$follows($pdana, $pben);
+$s = $svc();
+$promoted = $s->list($pdana, 'inbox', null);
+check('follow promotes request to inbox', count($promoted['conversations']) === 1 && $promoted['conversations'][0]['state'] === 'active' && $promoted['requests'] === 0);
+check('promoted request leaves requests box', $s->list($pdana, 'requests', null)['conversations'] === []);
+
+// Blokace skryje konverzaci oběma.
+$bben = $user('bben');
+$bdana = $user('bdana');
+$friends($bben, $bdana);
+$s = $svc();
+$bUuid = $s->send($bben, $pid('bdana'), 'b-1', 'Ahoj')['conversation']['id'];
+check('before block both see it', count($s->list($bben, 'inbox', null)['conversations']) === 1 && count($s->list($bdana, 'inbox', null)['conversations']) === 1);
+$blocks->block($bdana, $pid('bben'));
+$s = $svc();
+check('block hides conversation for both', $s->list($bben, 'inbox', null)['conversations'] === [] && $s->list($bdana, 'inbox', null)['conversations'] === []);
+check('block: messages not found for both', throws(fn () => $s->messages($bben, $bUuid, null, null), SocialNotFound::class) && throws(fn () => $s->messages($bdana, $bUuid, null, null), SocialNotFound::class));
+check('block: unread not counted', $s->unread($bdana) === ['unread' => 0, 'requests' => 0] && $s->unread($bben) === ['unread' => 0, 'requests' => 0]);
+
+// Čtení zpráv: stránkování a oprávnění.
+$gann = $user('gann');
+$gbob = $user('gbob');
+$gout = $user('gout');
+$friends($gann, $gbob);
+$s = $svc();
+for ($i = 1; $i <= 55; $i++) {
+    $s->send($gann, $pid('gbob'), 'g-' . $i, 'zpráva ' . $i);
+}
+$gUuid = $s->list($gbob, 'inbox', null)['conversations'][0]['id'];
+$page = $s->messages($gbob, $gUuid, null, null);
+check('messages: latest 50 ascending', count($page['messages']) === 50 && $page['hasMore'] === true && $page['messages'][0]['body'] === 'zpráva 6' && $page['messages'][49]['body'] === 'zpráva 55');
+check('messages: conversation in payload', $page['conversation']['id'] === $gUuid && $page['conversation']['other']['publicId'] === $pid('gann'));
+$older = $s->messages($gbob, $gUuid, null, $page['messages'][0]['cursor']);
+check('messages: before gives older, no more', count($older['messages']) === 5 && $older['hasMore'] === false && $older['messages'][0]['body'] === 'zpráva 1');
+$newer = $s->messages($gbob, $gUuid, $older['messages'][0]['cursor'], null);
+check('messages: after is ascending from cursor', count($newer['messages']) === 50 && $newer['hasMore'] === true && $newer['messages'][0]['body'] === 'zpráva 2');
+check('messages: after last has nothing', $s->messages($gbob, $gUuid, $page['messages'][49]['cursor'], null)['messages'] === []);
+check('messages: non-participant not found', throws(fn () => $s->messages($gout, $gUuid, null, null), SocialNotFound::class));
+check('messages: unknown uuid not found', throws(fn () => $s->messages($gbob, '00000000-0000-4000-8000-000000000000', null, null), SocialNotFound::class));
+// Seznam stránkuje po 30 kurzorem last_message_id.
+$many = $user('many');
+for ($i = 1; $i <= 32; $i++) {
+    $other = $user('mp' . chr(97 + intdiv($i, 26)) . chr(97 + $i % 26));
+    $friends($many, $other);
+    $svc()->send($other, $pid('many'), 'm-' . $i, 'Ahoj ' . $i);
+}
+$s = $svc();
+$p1 = $s->list($many, 'inbox', null);
+check('list: first page 30, newest first, cursor', count($p1['conversations']) === 30 && $p1['nextCursor'] !== null && $p1['conversations'][0]['last']['body'] === 'Ahoj 32');
+$p2 = $s->list($many, 'inbox', $p1['nextCursor']);
+check('list: second page 2, no cursor', count($p2['conversations']) === 2 && $p2['nextCursor'] === null);
+
+// Ztlumení.
+$s->setMuted($many, $p1['conversations'][0]['id'], true);
+check('muted flag in list', $s->list($many, 'inbox', null)['conversations'][0]['muted'] === true);
+$s->setMuted($many, $p1['conversations'][0]['id'], false);
+check('unmuted again', $s->list($many, 'inbox', null)['conversations'][0]['muted'] === false);
+
+// Opravy z revize úkolu 1: neplatné UTF-8 dostane chybu kódování, ne „prázdná“.
+$kbad = $user('kbad');
+$kfr = $user('kfr');
+$friends($kbad, $kfr);
+check('invalid utf-8 gets encoding error', throwsWith(fn () => $msg->send($kbad, $pid('kfr'), 'k-1', "\xC3\x28 ahoj"), 'není platný text'));
+check('invalid utf-8 only whitespace-ish still encoding error', throwsWith(fn () => $msg->send($kbad, $pid('kfr'), 'k-2', "\xff\xfe"), 'není platný text'));
+
+// Souběh: klient zopakuje odeslání, zatímco první požadavek drží zámek konverzace a už zprávu uložil.
+$rp = $user('rcp');
+$rq = $user('rcq');
+$friends($rp, $rq);
+$msg->send($rp, $pid('rcq'), 'r-0', 'start');
+$cid = (int) $social->query('SELECT id FROM social_conversations WHERE user_low = ? AND user_high = ?', [min($rp, $rq), max($rp, $rq)])->fetchColumn();
+$raw = (new App\Core\Database(require $root . '/config/social.php'))->pdo();
+$raw->beginTransaction();
+$raw->query('SELECT id FROM social_conversations WHERE id = ' . $cid . ' FOR UPDATE')->fetchAll();
+$proc = proc_open([PHP_BINARY, __FILE__, 'child-send', (string) $rp, $pid('rcq'), 'r-race', 'Ahoj z cesty'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+usleep(1_500_000);
+check('retry waits on the conversation lock', proc_get_status($proc)['running'] === true);
+$raw->prepare('INSERT INTO social_messages (uuid, conversation_id, author_id, client_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    ->execute(['11111111-2222-4333-8444-555555555555', $cid, $rp, 'r-race', 'Ahoj z cesty', gmdate('Y-m-d H:i:s')]);
+$firstId = (int) $raw->lastInsertId();
+$raw->prepare('UPDATE social_conversations SET last_message_id = ?, last_message_at = ? WHERE id = ?')->execute([$firstId, gmdate('Y-m-d H:i:s'), $cid]);
+$raw->commit();
+$childOut = stream_get_contents($pipes[1]);
+$childErr = stream_get_contents($pipes[2]);
+proc_close($proc);
+check('retry during in-flight send returns original message', trim($childOut) === (string) $firstId);
+check('retry stored no duplicate', (int) $social->query('SELECT COUNT(*) FROM social_messages WHERE author_id = ? AND client_id = ?', [$rp, 'r-race'])->fetchColumn() === 1);
+if (trim($childOut) !== (string) $firstId) {
+    fwrite(STDERR, 'child: ' . $childOut . $childErr . "\n");
+}
 
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);
