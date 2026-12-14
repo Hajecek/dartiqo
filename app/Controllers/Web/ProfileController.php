@@ -50,11 +50,14 @@ final class ProfileController
             if (isset($result['message'])) {
                 $payload['message'] = $result['message'];
             }
+            if (isset($result['moderation'])) {
+                $payload['moderation'] = $result['moderation'];
+            }
             $this->json($payload, $result['status']);
         }
 
         auth()->refreshUser();
-        $this->json(['ok' => true, 'user' => $result['user'], 'csrf' => auth()->csrfToken()]);
+        $this->json(['ok' => true, 'user' => $result['user'], 'moderation' => $result['moderation'] ?? null, 'csrf' => auth()->csrfToken()]);
     }
 
     /** Soukromý účet schová kamarádům statistiky. Veřejný je nechá viditelné. @param array<string, string> $params */

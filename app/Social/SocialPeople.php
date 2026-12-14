@@ -41,7 +41,20 @@ final class SocialPeople
      */
     public function hiddenAuthors(int $viewerId): array
     {
-        return $this->hiddenCache[$viewerId] ??= $this->loadHiddenAuthors($viewerId);
+        return $this->hiddenCache[$viewerId] ??= array_values(array_unique([...$this->loadHiddenAuthors($viewerId), ...$this->blocks()->hiddenFor($viewerId)]));
+    }
+
+    /** Blokování (Safety Shield) oběma směry: hráči se navzájem nevidí. */
+    public function blockedEitherWay(int $a, int $b): bool
+    {
+        return $this->blocks()->isBlockedEitherWay($a, $b);
+    }
+
+    private ?\App\Safety\Community\BlockService $blocks = null;
+
+    private function blocks(): \App\Safety\Community\BlockService
+    {
+        return $this->blocks ??= new \App\Safety\Community\BlockService(social_db(), $this->main);
     }
 
     /** @return list<int> */

@@ -6,6 +6,9 @@ namespace App\Social;
 
 use App\Repositories\MomentRepository;
 use App\Repositories\UserRepository;
+use App\Safety\Community\ReportService;
+use App\Safety\ModerationState;
+use App\Safety\SafetyShield;
 use App\Social\Types\CreateContext;
 use App\Social\Types\VotingType;
 use App\Social\Types\PresentContext;
@@ -217,6 +220,8 @@ final class SocialService
         if ($existing !== null) {
             return $this->existing($authorId, $existing);
         }
+        // Sankce a rate limit vynucuje server (Safety Shield), ne aplikace.
+        $this->shield()->assertCanPublish($authorId, 'post');
         $data = SocialPayload::post($input);
         if ($this->repo->postsByAuthorSince($authorId, gmdate('Y-m-d H:i:s', time() - 3600)) >= self::POSTS_PER_HOUR) {
             throw new InvalidArgumentException('Za poslední hodinu jsi přidal hodně příspěvků. Zkus to za chvíli.');
@@ -238,6 +243,9 @@ final class SocialService
             'author_id' => $authorId,
             'kind' => $data['kind'],
             'body' => $data['body'],
+            // Nový příspěvek je neveřejný, dokud ho neschválí Safety Shield (vidí ho jen autor).
+            'status' => 'hidden',
+            'moderation_state' => ModerationState::PENDING,
         ];
         $defaults = $this->repo->settings($authorId);
         $row['audience'] = $data['audience'] ?? $defaults['audience'];
@@ -274,8 +282,14 @@ final class SocialService
             }
             throw $e;
         }
+        $this->shield()->submit('post', $uuid, $authorId, 'create');
 
         return $this->single($authorId, (array) $this->repo->post($uuid));
+    }
+
+    private function shield(): SafetyShield
+    {
+        return SafetyShield::instance();
     }
 
     /**
@@ -288,6 +302,11 @@ final class SocialService
     {
         if ((int) $existing['author_id'] !== $authorId) {
             throw new InvalidArgumentException('Tohle id příspěvku už je obsazené.');
+        }
+        if (($existing['moderation_state'] ?? ModerationState::APPROVED) === ModerationState::PENDING && $this->shield()->latest('post', (string) $existing['uuid']) === null) {
+            // Předchozí pokus uložil příspěvek, ale kontrolu nezaložil: založí se teď (idempotentně).
+            $this->shield()->submit('post', (string) $existing['uuid'], $authorId, 'create');
+            $existing = (array) $this->repo->post((string) $existing['uuid']);
         }
 
         return $this->single($authorId, $existing);
@@ -398,7 +417,9 @@ final class SocialService
     public function comments(int $viewerId, string $uuid): array
     {
         $post = $this->visiblePost($viewerId, $uuid);
-        $rows = $this->repo->comments((int) $post['id'], $viewerId);
+        $hidden = array_flip($this->people->hiddenAuthors($viewerId));
+        // Komentáře zablokovaných hráčů (a skrytých účtů) divák nevidí.
+        $rows = array_values(array_filter($this->repo->comments((int) $post['id'], $viewerId), static fn (array $r): bool => !isset($hidden[(int) $r['author_id']])));
         $authors = $this->people->users(array_map(static fn (array $r): int => (int) $r['author_id'], $rows));
 
         return array_map(fn (array $r): array => $this->presentComment($viewerId, $post, $r, $authors), $rows);
@@ -413,6 +434,9 @@ final class SocialService
     public function comment(int $viewerId, string $postUuid, string $commentUuid, mixed $body, ?string $parentUuid = null): array
     {
         $post = $this->visiblePost($viewerId, $postUuid);
+        if ((int) $post['author_id'] !== $viewerId && $this->people->blockedEitherWay($viewerId, (int) $post['author_id'])) {
+            throw new SocialNotFound('Příspěvek neexistuje nebo ho nevidíš.');
+        }
         if (!$this->canComment($viewerId, $post)) {
             throw new InvalidArgumentException((string) $post['comment_policy'] === 'off' ? 'Komentáře jsou u příspěvku vypnuté.' : 'Komentovat můžou jen kamarádi autora.');
         }
@@ -432,7 +456,12 @@ final class SocialService
             throw new InvalidArgumentException('Tohle id komentáře už je obsazené.');
         }
         if ($existing === null) {
-            $this->repo->addComment((int) $post['id'], $commentUuid, $viewerId, $text, $parentId);
+            $this->shield()->assertCanPublish($viewerId, 'comment');
+            // Komentář je do schválení vidět jen autorovi.
+            $this->repo->addComment((int) $post['id'], $commentUuid, $viewerId, $text, $parentId, 'hidden');
+            $this->shield()->submit('comment', $commentUuid, $viewerId, 'create');
+        } elseif ($existing['moderation_state'] === ModerationState::PENDING && $this->shield()->latest('comment', $commentUuid) === null) {
+            $this->shield()->submit('comment', $commentUuid, $viewerId, 'create');
         }
         $row = (array) $this->repo->comment($commentUuid, $viewerId);
 
@@ -491,7 +520,8 @@ final class SocialService
         } elseif ((int) $post['author_id'] === $viewerId) {
             throw new InvalidArgumentException('Vlastní příspěvek nahlásit nejde.');
         }
-        $this->repo->report((int) $post['id'], $commentId, $viewerId, $data['reason'], $data['note']);
+        // Nahlášení jde do Safety Shieldu (vážené reporty, ruční kontrola); počet reportů sám nic neskrývá.
+        (new ReportService($this->shield()))->report($viewerId, $commentId === null ? 'post' : 'comment', $commentId === null ? $postUuid : (string) $commentUuid, $data['reason'], $data['note']);
     }
 
     /**
@@ -975,9 +1005,25 @@ final class SocialService
     public function saveBio(int $viewerId, mixed $bio): array
     {
         $text = SocialPayload::bio($bio);
-        $this->repo->saveBio($viewerId, $text);
+        $current = $this->repo->bio($viewerId);
+        if ($text === $current) {
+            return ['bio' => $text, 'moderation' => null];
+        }
+        if ($text === '') {
+            // Smazat bio jde vždy a hned.
+            $this->repo->saveBio($viewerId, '');
 
-        return ['bio' => $text];
+            return ['bio' => '', 'moderation' => null];
+        }
+        $this->shield()->assertCanPublish($viewerId, 'profile');
+        $job = $this->shield()->submit('bio', (string) $viewerId, $viewerId, 'edit', ['bio' => $text]);
+        $moderation = $this->shield()->present($job);
+        if ($job['state'] === ModerationState::REJECTED) {
+            throw new \App\Safety\Exceptions\ContentRejectedException((array) $moderation);
+        }
+
+        // Bio se uloží až po schválení; do té doby platí staré.
+        return ['bio' => $this->repo->bio($viewerId), 'moderation' => $job['state'] === ModerationState::APPROVED ? null : $moderation];
     }
 
     /** @param array<string, mixed> $post */
@@ -1044,7 +1090,9 @@ final class SocialService
     public function edit(int $viewerId, string $uuid, array $input): array
     {
         $post = $this->visiblePost($viewerId, $uuid);
-        if ((int) $post['author_id'] !== $viewerId || $post['status'] !== 'visible') {
+        // Zamítnutý příspěvek jde upravit a poslat znovu ke kontrole (bez nového psaní).
+        $editableState = $post['status'] === 'visible' || ($post['moderation_state'] ?? null) === ModerationState::REJECTED;
+        if ((int) $post['author_id'] !== $viewerId || !$editableState) {
             throw new SocialNotFound('Příspěvek neexistuje nebo ho nevidíš.');
         }
         $id = (int) $post['id'];
@@ -1101,7 +1149,14 @@ final class SocialService
         if ($touched('comments') && $input['comments'] !== null) {
             $fields['comment_policy'] = SocialPayload::commentPolicy($input['comments']);
         }
+        if ($edited) {
+            $this->shield()->assertCanPublish($viewerId, 'post');
+        }
         $this->repo->updatePost($id, $fields, $links, $edited, $voting && isset($fields['body']), $isChallenge && isset($fields['body']), $isOpponent && isset($fields['audience']));
+        if ($edited) {
+            // Úprava zveřejněného obsahu jde znovu přes Safety Shield; do schválení ho ostatní nevidí.
+            $this->shield()->submit('post', $uuid, $viewerId, 'edit');
+        }
 
         return $this->single($viewerId, (array) $this->repo->post($uuid));
     }
@@ -1371,7 +1426,11 @@ final class SocialService
             'reactions' => array_values(array_filter(array_map(static fn (array $x): ?array => isset($authors[$x['user_id']])
                 ? ['author' => $authors[$x['user_id']], 'photoKey' => basename($x['photo_path'], '.jpg')]
                 : null, $reactions))),
-        ] + ($authorId === $viewerId ? ['editable' => $r['status'] === 'visible' ? SocialPostTypes::get((string) $r['kind'])->editable($r, $ctx) : []] : [])
+            // Stav kontroly vidí jen autor; u schváleného obsahu null.
+            'moderation' => $authorId === $viewerId && ($r['moderation_state'] ?? ModerationState::APPROVED) !== ModerationState::APPROVED
+                ? $this->shield()->presentFor('post', (string) $r['uuid'])
+                : null,
+        ] + ($authorId === $viewerId ? ['editable' => $r['status'] === 'visible' || ($r['moderation_state'] ?? null) === ModerationState::REJECTED ? SocialPostTypes::get((string) $r['kind'])->editable($r, $ctx) : []] : [])
           + SocialPostTypes::get((string) $r['kind'])->present($r, $ctx) + [
             'moment' => null,
             'match' => null,
@@ -1455,6 +1514,9 @@ final class SocialService
             'parentId' => $r['parent_uuid'] ?? null,
             'likes' => (int) ($r['like_count'] ?? 0),
             'liked' => (bool) ($r['liked'] ?? false),
+            'moderation' => $authorId === $viewerId && ($r['moderation_state'] ?? ModerationState::APPROVED) !== ModerationState::APPROVED
+                ? $this->shield()->presentFor('comment', (string) $r['uuid'])
+                : null,
         ];
     }
 

@@ -43,4 +43,13 @@ abstract class ApiController
         echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
+
+    /** Odpověď na zásah Safety Shieldu (zákaz publikování, limit, zamítnutý obsah). */
+    protected function safetyError(\App\Safety\Exceptions\SafetyException $e): never
+    {
+        if ($e instanceof \App\Safety\Exceptions\RateLimitedException) {
+            header('Retry-After: ' . $e->retryAfter);
+        }
+        $this->json($e->body(), $e->status());
+    }
 }

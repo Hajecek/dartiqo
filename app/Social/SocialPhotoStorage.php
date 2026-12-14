@@ -24,6 +24,8 @@ final class SocialPhotoStorage
         if ($size <= 0 || $size > self::MAX_BYTES) {
             throw new InvalidArgumentException('Fotka může mít nejvýše 12 MB.');
         }
+        // Skutečný typ souboru a rozměry se ověří před dekódováním (ne podle přípony / Content-Type).
+        \App\Safety\Media\ImageInspector::assertSafeUpload($tmpFile, self::MAX_BYTES);
         $image = @imagecreatefromstring((string) file_get_contents($tmpFile));
         if ($image === false) {
             throw new InvalidArgumentException('Soubor není platná fotka.');
@@ -62,6 +64,8 @@ final class SocialPhotoStorage
         if ($size <= 0 || $size > self::MAX_BYTES) {
             throw new InvalidArgumentException('Fotka může mít nejvýše 12 MB.');
         }
+        // Skutečný typ souboru a rozměry se ověří před dekódováním (ne podle přípony / Content-Type).
+        \App\Safety\Media\ImageInspector::assertSafeUpload($tmpFile, self::MAX_BYTES);
         $image = @imagecreatefromstring((string) file_get_contents($tmpFile));
         if ($image === false) {
             throw new InvalidArgumentException('Soubor není platná fotka.');
