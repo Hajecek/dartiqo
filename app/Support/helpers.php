@@ -82,6 +82,17 @@ function url(string $path = '/'): string
     return app()->url($path);
 }
 
+/** Portrét bota z aplikace, úrovně 1–20. Jinak prázdný řetězec. */
+function bot_photo(mixed $level): string
+{
+    $level = (int) $level;
+    if ($level < 1 || $level > 20) {
+        return '';
+    }
+
+    return asset('images/bots/' . $level . '.jpg');
+}
+
 function asset(string $path): string
 {
     $path = ltrim($path, '/');

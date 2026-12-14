@@ -511,6 +511,7 @@ final class MatchInsights
             'stepsTitle' => $f['mode'] === 'countUp' ? 'Hra' : ($sets ? 'Sety a legy' : 'Legy'),
             'steps' => $this->steps($f),
             'doubles' => $this->doubleRows($f['doubles'], 6),
+            'botLevel' => $this->botLevel($f['opponents']),
         ];
     }
 
@@ -745,7 +746,7 @@ final class MatchInsights
         }
         $rows = $this->doubleRows($doubles, 8);
         $rated = array_values(array_filter($rows, static fn (array $r): bool => $r[2] >= 2)) ?: $rows;
-        usort($rated, static fn (array $a, array $b): int => $b[1] / max(1, $b[2]) <=> $a[1] / max(1, $a[2]));
+        [$best, $worst] = $this->extremeDoubles($rated);
 
         return [
             'rate' => $totals['checkoutRate'],
@@ -754,8 +755,8 @@ final class MatchInsights
             'count' => count($checkouts),
             'highest' => $checkouts === [] ? '—' : max($checkouts),
             'average' => $checkouts === [] ? '—' : (int) round(array_sum($checkouts) / count($checkouts)),
-            'best' => $rated[0] ?? ['—', 0, 0],
-            'worst' => $rated !== [] ? $rated[count($rated) - 1] : ['—', 0, 0],
+            'best' => $best,
+            'worst' => $worst,
             'doubles' => $rows,
             'ranges' => [['2–40', $ranges[0]], ['41–80', $ranges[1]], ['81–100', $ranges[2]], ['101+', $ranges[3]]],
         ];
@@ -866,6 +867,17 @@ final class MatchInsights
         return $darts > 0 ? (int) round($hits / $darts * 100) : 0;
     }
 
+    /** Úroveň jediného soupeře-bota. Web podle ní ukáže stejný portrét jako aplikace. */
+    private function botLevel(array $opponents): ?int
+    {
+        if (count($opponents) !== 1 || ($opponents[0]['kind'] ?? '') !== 'bot') {
+            return null;
+        }
+        $level = (int) ($opponents[0]['bot']['level'] ?? 0);
+
+        return $level >= 1 && $level <= 20 ? $level : null;
+    }
+
     private function opponentLine(array $f): string
     {
         if (!$f['versus']) {
@@ -919,6 +931,46 @@ final class MatchInsights
     private function bandRows(string $mode, array $counts): array
     {
         return array_map(static fn (array $band, int $i): array => [$band[1], $counts[$i] ?? 0, $band[2]], $this->bandsFor($mode), array_keys($this->bandsFor($mode)));
+    }
+
+    /**
+     * Nejlepší = nejvyšší úspěšnost, při shodě víc pokusů.
+     * Nejslabší = nejnižší úspěšnost, při shodě víc pokusů (0/10 je horší než 0/5).
+     *
+     * @param list<array{0:string,1:int,2:int}> $rows
+     * @return array{0:array{0:string,1:int,2:int},1:array{0:string,1:int,2:int}}
+     */
+    private function extremeDoubles(array $rows): array
+    {
+        $empty = ['—', 0, 0];
+        $best = $empty;
+        $worst = $empty;
+        foreach ($rows as $row) {
+            if ($best === $empty || $this->doubleOutranks($row, $best)) {
+                $best = $row;
+            }
+            if ($worst === $empty || $this->doubleUnderranks($row, $worst)) {
+                $worst = $row;
+            }
+        }
+
+        return [$best, $worst];
+    }
+
+    /** @param array{0:string,1:int,2:int} $a @param array{0:string,1:int,2:int} $b */
+    private function doubleOutranks(array $a, array $b): bool
+    {
+        $rate = ($a[1] * $b[2]) <=> ($b[1] * $a[2]);
+
+        return $rate > 0 || ($rate === 0 && $a[2] > $b[2]);
+    }
+
+    /** @param array{0:string,1:int,2:int} $a @param array{0:string,1:int,2:int} $b */
+    private function doubleUnderranks(array $a, array $b): bool
+    {
+        $rate = ($a[1] * $b[2]) <=> ($b[1] * $a[2]);
+
+        return $rate < 0 || ($rate === 0 && $a[2] > $b[2]);
     }
 
     /** @return list<array{0:string,1:int,2:int}> nejčastější doubly: název, zavření, pokusy */

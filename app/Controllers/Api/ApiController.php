@@ -34,6 +34,12 @@ abstract class ApiController
         http_response_code($status);
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
+        // Místní HTTP/1.1 si jinak nechá spojení otevřené. URLSession ho pak
+        // znovu použije už zavřené a požadavek čeká, dokud nevyprší čas.
+        $client = $_SERVER['REMOTE_ADDR'] ?? '';
+        if ($client === '127.0.0.1' || $client === '::1') {
+            header('Connection: close');
+        }
         echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }

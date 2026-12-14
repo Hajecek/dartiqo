@@ -105,6 +105,10 @@ final class LiveMatchPayload
             'out' => self::outRule($raw['out'] ?? ''),
             'marks' => $marks,
         ];
+        $level = is_int($raw['level'] ?? null) ? self::int($raw['level'], 1, 20) : 0;
+        if ($player['bot'] && $level >= 1) {
+            $player['level'] = $level;
+        }
         $photo = self::photo($raw['photo'] ?? '');
         if ($photo !== '') {
             $player['photo'] = $photo;
