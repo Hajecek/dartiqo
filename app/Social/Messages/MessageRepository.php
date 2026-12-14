@@ -35,9 +35,19 @@ final class MessageRepository
     }
 
     /** Zpráva se u obou smaže: text zůstane v DB (kvůli nahlášení), klientům se nevrací. */
+    /**
+     * Smazání autorem. Stav moderace se nastaví na APPROVED, takže pozdější schválení
+     * (MessageAdapter::apply vrací jen zprávy skryté moderací) zprávu nevrátí.
+     */
     public function softDeleteMessage(int $id, string $now): void
     {
-        $this->db->update('social_messages', ['deleted_at' => $now], 'id = :message_id', ['message_id' => $id]);
+        $this->db->update('social_messages', ['deleted_at' => $now, 'moderation_state' => 'APPROVED'], 'id = :message_id', ['message_id' => $id]);
+    }
+
+    /** Poslal `$authorId` v konverzaci aspoň jednu zprávu? */
+    public function hasMessageFrom(int $conversationId, int $authorId): bool
+    {
+        return $this->db->fetch('SELECT 1 FROM social_messages WHERE conversation_id = ? AND author_id = ? LIMIT 1', [$conversationId, $authorId]) !== null;
     }
 
     /** @return array<string, mixed>|null */

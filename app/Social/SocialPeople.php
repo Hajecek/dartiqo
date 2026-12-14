@@ -50,6 +50,12 @@ final class SocialPeople
         return $this->blocks()->isBlockedEitherWay($a, $b);
     }
 
+    /** Zablokoval `$blocker` hráče `$blocked` (jen tento směr)? */
+    public function hasBlocked(int $blocker, int $blocked): bool
+    {
+        return in_array($blocked, $this->blocks()->blockedBy($blocker), true);
+    }
+
     /** Hráči v blokaci s divákem (oba směry), bez ohledu na soukromí profilů. @return list<int> */
     public function blockedIds(int $viewerId): array
     {

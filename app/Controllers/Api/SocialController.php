@@ -348,7 +348,12 @@ final class SocialController extends ApiController
                 if (function_exists('fastcgi_finish_request')) {
                     fastcgi_finish_request();
                 }
-                (new \App\Services\PushService(db()))->setBadge($userId, \App\Social\SocialPush::make()->badgeFor($userId));
+                // Po odeslání odpovědi: chyba DB nesmí nic vypsat, jen se zaloguje.
+                try {
+                    (new \App\Services\PushService(db()))->setBadge($userId, \App\Social\SocialPush::make()->badgeFor($userId));
+                } catch (\Throwable $e) {
+                    error_log('Dartiqo social badge: ' . $e->getMessage());
+                }
             });
 
             return ['ok' => true];

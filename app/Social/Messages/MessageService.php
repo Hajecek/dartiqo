@@ -18,6 +18,7 @@ final class MessageService
     private const MAX_CLIENT_ID = 64;
     private const PAGE = 30;
     private const MESSAGES_PAGE = 50;
+    private const CLIENT_ID_REUSED = 'Neplatné id zprávy.';
 
     private const REFUSALS = [
         'self' => 'Sám sobě psát nemůžeš.',
@@ -52,6 +53,8 @@ final class MessageService
         }
         $existing = $this->repo->messageByClientId($from, $clientId);
         if ($existing !== null) {
+            $this->assertSamePair($existing, $from, $toPublicId);
+
             return $this->result($from, $existing);
         }
         $text = self::cleanBody($body);
@@ -83,6 +86,10 @@ final class MessageService
             // Opakované odeslání, které čekalo na zámek, už najde zprávu uloženou prvním požadavkem.
             $existing = $this->repo->messageByClientId($from, $clientId);
             if ($existing !== null) {
+                if ((int) $existing['conversation_id'] !== $conversationId) {
+                    throw new InvalidArgumentException(self::CLIENT_ID_REUSED);
+                }
+
                 return (int) $existing['id'];
             }
 
@@ -123,6 +130,22 @@ final class MessageService
         });
 
         return $this->result($from, $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.'));
+    }
+
+    /**
+     * Opakované `client_id` musí patřit stejné dvojici; jinak by odpověď vrátila zprávu z cizí konverzace.
+     *
+     * @param array<string, mixed> $message
+     */
+    private function assertSamePair(array $message, int $from, string $toPublicId): void
+    {
+        $conversation = $this->repo->conversationById((int) $message['conversation_id']);
+        $recipient = $this->people->userByPublicId($toPublicId);
+        $to = $recipient === null ? null : (int) $recipient['id'];
+        if ($conversation === null || $to === null
+            || (int) $conversation['user_low'] !== min($from, $to) || (int) $conversation['user_high'] !== max($from, $to)) {
+            throw new InvalidArgumentException(self::CLIENT_ID_REUSED);
+        }
     }
 
     private function shield(): SafetyShield
@@ -254,7 +277,8 @@ final class MessageService
         if ((int) $message['author_id'] !== $viewer) {
             throw new InvalidArgumentException('Smazat jde jen vlastní zprávu.');
         }
-        if ($message['deleted_at'] === null) {
+        // Vždy zápis, i když zprávu už skryla moderace: smazání autorem musí přežít pozdější schválení.
+        if ($message['deleted_at'] === null || $message['moderation_state'] !== 'APPROVED') {
             $this->repo->softDeleteMessage((int) $message['id'], gmdate('Y-m-d H:i:s'));
         }
     }
@@ -323,10 +347,16 @@ final class MessageService
             ? null
             : $this->repo->conversationByPair($viewer, $otherId);
 
+        $reason = $verdict['reason'];
+        // Zablokovaný se nemá dozvědět, že ho druhý zablokoval: vidí jen „nedostupný“.
+        if ($reason === 'blocked' && !$this->people->hasBlocked($viewer, $otherId)) {
+            $reason = 'unavailable';
+        }
+
         return [
             'conversation' => $row !== null && $row['last_message_id'] !== null ? $this->conversationPayload($viewer, $row) : null,
             'canMessage' => $verdict['can'],
-            'reason' => $verdict['reason'],
+            'reason' => $reason,
         ];
     }
 

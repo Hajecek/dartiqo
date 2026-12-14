@@ -193,7 +193,9 @@ check('sender following recipient is still a request', $msg->send($nina, $pid('o
 $pavla = $user('pavla');
 $radek = $user('radek');
 (new App\Safety\Community\BlockService($social, $main))->block($pavla, $pid('radek'));
-check('blocked: reason', $msg->with($radek, $pid('pavla'))['reason'] === 'blocked' && $msg->with($pavla, $pid('radek'))['reason'] === 'blocked');
+// Blokující vidí „blocked“, zablokovaný jen „unavailable“ (nepozná, že ho druhý zablokoval).
+check('blocked: blocker sees blocked', $msg->with($pavla, $pid('radek'))['reason'] === 'blocked');
+check('blocked: blocked party sees unavailable', $msg->with($radek, $pid('pavla'))['reason'] === 'unavailable' && $msg->with($radek, $pid('pavla'))['canMessage'] === false);
 check('blocked: send refused', throws(fn () => $msg->send($radek, $pid('pavla'), 'c-14', 'x')));
 $sara = $user('sara');
 $tom = $user('tom');
@@ -611,6 +613,16 @@ $msg->deleteMessage($da, $own['message']['id']);
 $adapter->apply($own['message']['id'], 'REMOVED', null);
 $adapter->apply($own['message']['id'], 'APPROVED', null);
 check('adapter: user-deleted message stays deleted after approve', $social->fetch('SELECT deleted_at FROM social_messages WHERE uuid = ?', [$own['message']['id']])['deleted_at'] !== null);
+// Moderace zprávu skryje, autor ji pak smaže: pozdější schválení ji nevrátí.
+$mhS = $svc();
+$mh = $mhS->send($da, $pid('sfdc'), 'rp-3', 'Skryje moderace, pak smažu');
+$adapter->apply($mh['message']['id'], 'REMOVED', null);
+$mhS->deleteMessage($da, $mh['message']['id']);
+$adapter->apply($mh['message']['id'], 'APPROVED', null);
+$row = $social->fetch('SELECT deleted_at FROM social_messages WHERE uuid = ?', [$mh['message']['id']]);
+check('adapter: author delete after moderation hide survives approve', $row['deleted_at'] !== null);
+$mhPage = $mhS->messages($dc, $mh['conversation']['id'], null, null)['messages'];
+check('adapter: author-deleted message has no body for reader', end($mhPage)['deleted'] === true && end($mhPage)['body'] === null);
 
 // Push: dedupe 10 s na konverzaci, ztlumení, tělo žádosti, odznak a vlákno.
 $pa = $user('sfpa');
@@ -667,6 +679,36 @@ $push->liked($ba, ['author_id' => $bb, 'uuid' => '0b0b0b0b-0000-4000-8000-000000
 $queue = App\Social\SocialPush::pending();
 check('like push carries unread conversations in badge', count($queue) === 1 && ($queue[0][4]['badge'] ?? '') === (string) ($notifyUnread + 1));
 App\Social\SocialPush::clearPending();
+
+// Soukromý hráč napsal první: cizí příjemce mu smí odpovědět; jiný cizí hráč pořád ne.
+$pa = $user('pva', 'private');
+$pb = $user('pvb');
+$pc = $user('pvc');
+$pvS = new MessageService(new MessageRepository($social), new SocialPeople($main));
+$pvFirst = $pvS->send($pa, $pid('pvb'), 'pv-1', 'Ahoj, zahrajem si?');
+check('private sender: request to stranger', $pvFirst['conversation']['state'] === 'request');
+check('private sender: stranger can reply (with)', $pvS->with($pb, $pid('pva'))['canMessage'] === true);
+$pvReply = $pvS->send($pb, $pid('pva'), 'pv-2', 'Jasně');
+check('private sender: stranger reply accepts', $pvReply['conversation']['state'] === 'active');
+check('private sender: other stranger still refused', $pvS->with($pc, $pid('pva'))['reason'] === 'private' && throws(fn () => $pvS->send($pc, $pid('pva'), 'pv-3', 'Ahoj')));
+// Přijetí tlačítkem a pak psaní.
+$pd = $user('pvd');
+$pvS->send($pa, $pid('pvd'), 'pv-4', 'Ahoj');
+$pvConv = $pvS->with($pd, $pid('pva'))['conversation']['id'];
+$pvS->accept($pd, $pvConv);
+check('private sender: accept then write', $pvS->send($pd, $pid('pva'), 'pv-5', 'Díky')['conversation']['state'] === 'active');
+
+// client_id znovu použité pro jiného příjemce: 422, ne cizí zpráva.
+$ra = $user('rca');
+$rb = $user('rcb');
+$rc = $user('rcc');
+$friends($ra, $rb);
+$friends($ra, $rc);
+$rcS = new MessageService(new MessageRepository($social), new SocialPeople($main));
+$rcFirst = $rcS->send($ra, $pid('rcb'), 'rc-1', 'Ahoj B');
+check('client_id replay same pair returns original', $rcS->send($ra, $pid('rcb'), 'rc-1', 'Ahoj B')['message']['id'] === $rcFirst['message']['id']);
+check('client_id replay other recipient refused', throws(fn () => $rcS->send($ra, $pid('rcc'), 'rc-1', 'Ahoj C')));
+check('client_id replay other recipient: no message to C', $rcS->with($ra, $pid('rcc'))['conversation'] === null);
 
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

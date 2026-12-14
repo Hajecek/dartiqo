@@ -35,14 +35,15 @@ final class MessageRules
         if ($recipient === null || $recipient['status'] !== 'active') {
             return self::no('unavailable');
         }
+        $conversation ??= $this->repo->conversationByPair($from, $to);
         // Kdo hráče nesmí vidět (soukromý profil bez přátelství), ten mu nesmí ani psát.
-        if (!$this->people->canSee($from, $to)) {
+        // Výjimka: soukromý hráč napsal první (nebo už v konverzaci psal), takže mu druhý smí odpovědět.
+        if (!$this->people->canSee($from, $to) && !$this->wroteFirst($to, $conversation)) {
             return self::no('private');
         }
 
         // Přátelé a lidé, které příjemce sleduje, jdou rovnou do konverzací.
         $direct = in_array($to, $this->people->friendIds($from), true) || $this->repo->follows($to, $from);
-        $conversation ??= $this->repo->conversationByPair($from, $to);
         // Řádek bez zprávy (právě založený v transakci) se bere jako žádná konverzace.
         if ($conversation === null || $conversation['last_message_id'] === null) {
             return ['can' => true, 'reason' => null, 'box' => $direct ? 'inbox' : 'request'];
@@ -64,6 +65,20 @@ final class MessageRules
         }
 
         return ['can' => true, 'reason' => null, 'box' => 'request'];
+    }
+
+    /**
+     * Psal `$who` v konverzaci (založil žádost, nebo poslal zprávu)? Řádek bez zprávy se nepočítá.
+     *
+     * @param array<string, mixed>|null $conversation
+     */
+    private function wroteFirst(int $who, ?array $conversation): bool
+    {
+        if ($conversation === null || $conversation['last_message_id'] === null) {
+            return false;
+        }
+
+        return (int) $conversation['requested_by'] === $who || $this->repo->hasMessageFrom((int) $conversation['id'], $who);
     }
 
     /** @return array{can: bool, reason: string, box: 'request'} */
