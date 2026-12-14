@@ -115,11 +115,18 @@ final class AuthController extends ApiController
             if (isset($result['message'])) {
                 $payload['message'] = $result['message'];
             }
+            if (isset($result['moderation'])) {
+                $payload['moderation'] = $result['moderation'];
+            }
+            if (isset($result['safety'])) {
+                $payload += $result['safety'];
+            }
             $this->json($payload, $result['status']);
         }
 
         $fresh = $users->findById((int) $user['id']) ?? $user;
-        $this->json(['ok' => true, 'user' => $this->publicUser($fresh)]);
+        // moderation: změny jména/fotky, které ještě čekají na kontrolu (aplikace ukáže stav).
+        $this->json(['ok' => true, 'user' => $this->publicUser($fresh), 'moderation' => $result['moderation'] ?? null]);
     }
 
     /**

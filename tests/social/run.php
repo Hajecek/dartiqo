@@ -122,6 +122,15 @@ foreach ($social->fetchAll('SHOW TABLES') as $row) {
 }
 (new CareerMigrator($social, $socialTest, $mainTest, $root . '/database/social/migrations', 'social_schema_migrations'))->migrate();
 
+// Safety Shield: náhradní klasifikátor (vše bezpečné), aby se tu testovala sociální logika.
+// Moderace samotná má vlastní testy v tests/safety/run.php. Limity jsou volné kvůli rychlým testům.
+require_once $root . '/tests/safety/FakeModeration.php';
+$safetySettings = new App\Safety\SafetySettings($social);
+foreach (['rate_posts_per_hour' => 100000, 'rate_comments_per_minute' => 100000, 'rate_comments_per_hour' => 100000, 'rate_stories_per_hour' => 100000, 'rate_profile_changes_per_hour' => 100000, 'duplicate_max' => 100000, 'reports_per_day' => 100000, 'report_min_account_age_hours' => 0, 'unverified_media_policy' => 'approve'] as $key => $value) {
+    $safetySettings->set($key, $value, null);
+}
+App\Safety\SafetyShield::setInstance(new App\Safety\SafetyShield($social, $main, $safetySettings, new Tests\Safety\FakeModeration()));
+
 $colType = static fn (string $t, string $c): string => (string) $social->pdo()->query("SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{$socialTest}' AND TABLE_NAME = '{$t}' AND COLUMN_NAME = '{$c}'")->fetchColumn();
 $hasTable = static fn (string $t): bool => (int) $social->pdo()->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{$socialTest}' AND TABLE_NAME = '{$t}'")->fetchColumn() === 1;
 check('kind is varchar', $colType('social_posts', 'kind') === 'varchar');
@@ -394,14 +403,27 @@ $svc->report($ben, $textId, null, ['reason' => 'spam']);
 $svc->report($dana, $textId, null, ['reason' => 'abuse']);
 check('two reporters keep post visible', $svc->show($ben, $textId)['hidden'] === false);
 $svc->report($cyril, $textId, null, ['reason' => 'inappropriate']);
-check('three reporters hide post', throws(fn () => $svc->show($ben, $textId), SocialNotFound::class));
-check('author still sees hidden post', $svc->show($anna, $textId)['hidden'] === true);
-check('hidden post not in feed', !in_array($textId, $ids($svc->feed($ben, 'all', null)), true));
+// Safety Shield: počet reportů sám o porušení nerozhoduje — 3 reporty pošlou obsah moderátorům, ale neskryjí ho.
+$reportJob = App\Safety\SafetyShield::instance()->latest('post', $textId);
+check('three reporters queue review', $reportJob !== null && $reportJob['trigger_source'] === 'report' && $reportJob['state'] === App\Safety\ModerationState::UNDER_REVIEW);
+check('three reporters keep post visible', $svc->show($ben, $textId)['hidden'] === false);
+check('one report per reporter', (int) $social->fetch('SELECT COUNT(*) AS n FROM moderation_reports WHERE content_id = ?', [$textId])['n'] === 3);
+// Při dosažení váhy pro skrytí se obsah do rozhodnutí moderátora skryje.
+$safetySettings->set('report_hide_weight', 3.0, null);
+$hideId = uuid();
+$svc->create($anna, $hideId, ['kind' => 'text', 'body' => 'Druhý text na report'], null);
+foreach ([$ben, $dana, $cyril] as $reporter) {
+    $svc->report($reporter, $hideId, null, ['reason' => 'spam']);
+}
+check('heavy reports hide post', throws(fn () => $svc->show($ben, $hideId), SocialNotFound::class));
+check('author still sees hidden post', $svc->show($anna, $hideId)['hidden'] === true);
+check('hidden post not in feed', !in_array($hideId, $ids($svc->feed($ben, 'all', null)), true));
 $c3 = uuid();
 $svc->comment($ben, $photoId, $c3, 'spam spam');
 foreach ([$anna, $dana, $cyril] as $reporter) {
     $svc->report($reporter, $photoId, $c3, ['reason' => 'spam']);
 }
+$safetySettings->set('report_hide_weight', 5.0, null);
 check('reported comment hidden for others', $svc->comments($anna, $photoId) === []);
 check('comment author still sees it', ($svc->comments($ben, $photoId)[0]['hidden'] ?? false) === true);
 

@@ -569,6 +569,8 @@ final class SocialController extends ApiController
             $this->json(['ok' => false, 'message' => $e->getMessage()], 429);
         } catch (InvalidArgumentException $e) {
             $this->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        } catch (\App\Safety\Exceptions\SafetyException $e) {
+            $this->safetyError($e);
         }
     }
 

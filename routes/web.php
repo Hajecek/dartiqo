@@ -7,6 +7,7 @@ use App\Controllers\Api\CareerController as ApiCareerController;
 use App\Controllers\Api\DeviceController;
 use App\Controllers\Api\MatchController;
 use App\Controllers\Api\MomentController;
+use App\Controllers\Api\SafetyController;
 use App\Controllers\Api\SocialController;
 use App\Controllers\Api\LiveMatchController;
 use App\Controllers\Api\OnlineMatchController;
@@ -35,6 +36,9 @@ $router->get('/about', [PageController::class, 'about']);
 $router->get('/features', [PageController::class, 'features']);
 $router->get('/funkce', [PageController::class, 'features']);
 $router->get('/contact', [PageController::class, 'contact']);
+$router->get('/community-guidelines', [PageController::class, 'guidelines']);
+$router->get('/terms', [PageController::class, 'terms']);
+$router->get('/privacy', [PageController::class, 'privacy']);
 $router->get('/leaderboards', [PageController::class, 'leaderboards']);
 $router->get('/tournaments', [PageController::class, 'tournaments']);
 $router->get('/app', [PageController::class, 'dashboard']);
@@ -136,6 +140,19 @@ $router->post('/api/v1/moments/{id}/media', [MomentController::class, 'media']);
 $router->post('/api/v1/moments/{id}/delete', [MomentController::class, 'destroy']);
 $router->get('/api/v1/moments/{id}/video', [MomentController::class, 'video']);
 $router->get('/api/v1/moments/{id}/thumbnail', [MomentController::class, 'thumbnail']);
+
+// Safety Shield (moderace obsahu, nahlášení, blokování, odvolání)
+$router->get('/api/v1/safety/guidelines', [SafetyController::class, 'guidelines']);
+$router->get('/api/v1/safety/me', [SafetyController::class, 'me']);
+$router->get('/api/v1/safety/content/{type}/{id}', [SafetyController::class, 'content']);
+$router->post('/api/v1/safety/appeals', [SafetyController::class, 'appeal']);
+$router->get('/api/v1/safety/reports', [SafetyController::class, 'reports']);
+$router->post('/api/v1/safety/reports', [SafetyController::class, 'report']);
+$router->get('/api/v1/safety/blocks', [SafetyController::class, 'blocks']);
+$router->post('/api/v1/safety/users/{publicId}/block', [SafetyController::class, 'block']);
+$router->post('/api/v1/safety/users/{publicId}/unblock', [SafetyController::class, 'unblock']);
+$router->post('/api/v1/safety/hide', [SafetyController::class, 'hide']);
+$router->post('/api/v1/safety/unhide', [SafetyController::class, 'unhide']);
 
 // Dartiqo Social (vlastní DB dartiqo_social)
 $router->get('/api/v1/social/feed', [SocialController::class, 'feed']);

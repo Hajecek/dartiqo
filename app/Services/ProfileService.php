@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Repositories\UserRepository;
+use App\Safety\Exceptions\SafetyException;
+use App\Safety\ModerationState;
+use App\Safety\SafetyShield;
 use PDOException;
 
 /**
  * Úprava profilu z webu i z aplikace. Server je zdroj pravdy včetně fotky.
+ * Jméno, přezdívka a fotka projdou Safety Shieldem: zapíšou se až po schválení,
+ * do té doby (a při zamítnutí) platí původní hodnoty.
  */
 final class ProfileService
 {
@@ -51,13 +56,24 @@ final class ProfileService
         $newAvatar = $oldAvatar;
         $photoTouched = array_key_exists('photo', $input);
 
+        $namesChanged = $username !== (string) $user['username'] || $first !== (string) $user['first_name'] || $last !== (string) $user['last_name'];
+        $photoUpload = $photoTouched && is_string($input['photo']) && str_starts_with($input['photo'], 'data:image/');
+        if ($errors === [] && ($namesChanged || $photoUpload)) {
+            try {
+                $this->shield()->assertCanPublish($id, 'profile');
+            } catch (SafetyException $e) {
+                return ['ok' => false, 'message' => $e->getMessage(), 'status' => $e->status(), 'safety' => $e->body()];
+            }
+        }
+
         if ($photoTouched) {
             $photo = $input['photo'];
             if ($photo === null || $photo === '') {
                 $newAvatar = null;
             } elseif (is_string($photo) && str_starts_with($photo, 'data:image/')) {
                 try {
-                    $newAvatar = $avatars->storeDataUrl($photo);
+                    // Nová fotka čeká mimo veřejnou složku, dokud ji kontrola neschválí.
+                    $newAvatar = $avatars->storeDataUrl($photo, true);
                 } catch (\InvalidArgumentException $e) {
                     $errors['photo'] = $e->getMessage();
                 } catch (\RuntimeException $e) {
@@ -78,13 +94,14 @@ final class ProfileService
             return ['ok' => false, 'errors' => $errors, 'status' => 422];
         }
 
+        $pendingAvatar = $photoUpload && $newAvatar !== null ? $newAvatar : null;
         try {
             $this->users->updateProfile($id, [
-                'first_name' => $first,
-                'last_name' => $last,
-                'username' => $username,
+                'first_name' => $namesChanged ? (string) $user['first_name'] : $first,
+                'last_name' => $namesChanged ? (string) $user['last_name'] : $last,
+                'username' => $namesChanged ? (string) $user['username'] : $username,
                 'email' => $email,
-                'avatar_path' => $newAvatar,
+                'avatar_path' => $pendingAvatar !== null ? $oldAvatar : $newAvatar,
             ]);
         } catch (PDOException $e) {
             if ($newAvatar !== $oldAvatar && $newAvatar !== null) {
@@ -104,8 +121,32 @@ final class ProfileService
             throw $e;
         }
 
-        if ($photoTouched && $oldAvatar !== null && $oldAvatar !== $newAvatar) {
+        if ($photoTouched && $pendingAvatar === null && $oldAvatar !== null && $oldAvatar !== $newAvatar) {
             $avatars->delete($oldAvatar);
+        }
+
+        $moderation = [];
+        $rejected = [];
+        if ($namesChanged) {
+            $job = $this->shield()->submit('profile_name', (string) $id, $id, 'edit', ['mode' => 'pending', 'username' => $username, 'first' => $first, 'last' => $last]);
+            if ($job['state'] !== ModerationState::APPROVED) {
+                $moderation['name'] = $this->shield()->present($job);
+                if ($job['state'] === ModerationState::REJECTED) {
+                    $rejected['username'] = 'Jméno nebo přezdívka neodpovídá pravidlům komunity Dartiqo.';
+                }
+            }
+        }
+        if ($pendingAvatar !== null) {
+            $job = $this->shield()->submit('avatar', (string) $id, $id, 'edit', ['path' => $pendingAvatar]);
+            if ($job['state'] !== ModerationState::APPROVED) {
+                $moderation['photo'] = $this->shield()->present($job);
+                if ($job['state'] === ModerationState::REJECTED) {
+                    $rejected['photo'] = 'Profilová fotka neodpovídá pravidlům komunity Dartiqo.';
+                }
+            }
+        }
+        if ($rejected !== []) {
+            return ['ok' => false, 'errors' => $rejected, 'moderation' => $moderation, 'status' => 422];
         }
 
         $fresh = $this->users->findById($id);
@@ -113,7 +154,12 @@ final class ProfileService
             return ['ok' => false, 'message' => 'Účet se nepodařilo načíst.', 'status' => 500];
         }
 
-        return ['ok' => true, 'user' => UserRepository::toPublic($fresh), 'status' => 200];
+        return ['ok' => true, 'user' => UserRepository::toPublic($fresh), 'moderation' => $moderation === [] ? null : $moderation, 'status' => 200];
+    }
+
+    private function shield(): SafetyShield
+    {
+        return SafetyShield::instance();
     }
 
     private function usernameError(string $username, int $exceptId): ?string
