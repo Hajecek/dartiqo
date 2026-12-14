@@ -723,6 +723,9 @@ check('ban needs confirmation', throws(fn () => $acct->perform($dana, 'ban', ['r
 check('ban needs reason', throws(fn () => $acct->perform($dana, 'ban', ['reason' => '', 'confirm' => 'BAN'], $admin)));
 check('admin cannot sanction self', throws(fn () => $acct->perform($admin, 'warn', [], $admin)));
 check('non-admin cannot act on accounts', throws(fn () => $acct->perform($dana, 'note', ['note' => 'x y'], $ben), ForbiddenException::class));
+check('media inline only for safe raster/video types', SafetyAdminController::mediaType('image/jpeg') === ['image/jpeg', true] && SafetyAdminController::mediaType('video/mp4') === ['video/mp4', true]
+    && SafetyAdminController::mediaType('image/svg+xml') === ['application/octet-stream', false] && SafetyAdminController::mediaType('text/html') === ['application/octet-stream', false]
+    && SafetyAdminController::mediaType('image/x-icon') === ['application/octet-stream', false]);
 check('back redirect stays in center', SafetyAdminController::safeBack('/app/admin/safety/queue?state%5B%5D=ERROR#job-1') === '/app/admin/safety/queue?state%5B%5D=ERROR#job-1'
     && SafetyAdminController::safeBack('//evil.example') === '/app/admin/safety' && SafetyAdminController::safeBack('/app/admin/safety/../career') === '/app/admin/safety'
     && SafetyAdminController::safeBack('https://evil.example/app/admin/safety') === '/app/admin/safety');
