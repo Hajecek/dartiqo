@@ -607,5 +607,46 @@ $adapter->apply($own['message']['id'], 'REMOVED', null);
 $adapter->apply($own['message']['id'], 'APPROVED', null);
 check('adapter: user-deleted message stays deleted after approve', $social->fetch('SELECT deleted_at FROM social_messages WHERE uuid = ?', [$own['message']['id']])['deleted_at'] !== null);
 
+// Push: dedupe 10 s na konverzaci, ztlumení, tělo žádosti, odznak a vlákno.
+$pa = $user('sfpa');
+$pb = $user('sfpb');
+$friends($pa, $pb);
+$push = App\Social\SocialPush::make();
+App\Social\SocialPush::clearPending();
+$first = $msg->send($pa, $pid('sfpb'), 'pp-1', str_repeat('Dlouhá zpráva ', 20));
+$push->message($pa, $pb, $first['conversation'], $first['message']['body'], false);
+$second = $msg->send($pa, $pid('sfpb'), 'pp-2', 'Druhá hned po ní');
+$push->message($pa, $pb, $second['conversation'], $second['message']['body'], false);
+$convUuid = $first['conversation']['id'];
+check('push: two messages in 10 s = one log row', (int) $social->fetch('SELECT COUNT(*) AS c FROM social_push_log WHERE user_id = ? AND dedupe_key = ?', [$pb, 'msg:' . $convUuid])['c'] === 1);
+$queue = App\Social\SocialPush::pending();
+check('push: one queued item', count($queue) === 1);
+check('push: type social.message', ($queue[0][3] ?? '') === 'social.message');
+check('push: title is sender name', ($queue[0][1] ?? '') === 'Sfpa Test');
+check('push: body shortened to 100', mb_strlen((string) ($queue[0][2] ?? '')) <= 100 && str_ends_with((string) ($queue[0][2] ?? ''), '…'));
+check('push: data has thread and conversation', ($queue[0][4]['threadId'] ?? '') === $convUuid && ($queue[0][4]['conversationId'] ?? '') === $convUuid);
+check('push: badge counts unread conversation', ($queue[0][4]['badge'] ?? '') === '1');
+App\Social\SocialPush::clearPending();
+
+// Ztlumená konverzace nic nezařadí (a nezapíše dedupe).
+$pc = $user('sfpc');
+$friends($pa, $pc);
+$mute = $msg->send($pa, $pid('sfpc'), 'pp-3', 'Ahoj');
+$msg->setMuted($pc, $mute['conversation']['id'], true);
+$push->message($pa, $pc, $mute['conversation'], 'Ahoj', false);
+check('push: muted conversation queues nothing', App\Social\SocialPush::pending() === []);
+
+// Žádost: pevné tělo bez textu zprávy, odznak bez žádostí.
+$pd = $user('sfpd');
+$req = $msg->send($pa, $pid('sfpd'), 'pp-4', 'Tajný text cizince');
+check('push: request is outgoing request', $req['conversation']['outgoingRequest'] === true);
+$push->message($pa, $pd, $req['conversation'], 'Tajný text cizince', true);
+$queue = App\Social\SocialPush::pending();
+check('push: request body fixed', ($queue[0][2] ?? '') === 'Chce ti poslat zprávu.');
+check('push: request type', ($queue[0][3] ?? '') === 'social.message_request');
+check('push: request does not raise badge', ($queue[0][4]['badge'] ?? '') === '0');
+App\Social\SocialPush::clearPending();
+
+
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

@@ -6,6 +6,8 @@ namespace App\Social;
 
 use App\Core\Database;
 use App\Services\PushService;
+use App\Social\Messages\MessageRepository;
+use App\Social\Messages\MessageService;
 
 /**
  * Push k upozorněním Social: lajk, komentář, odpověď, sdílení, sledování, zmínka a lajk komentáře.
@@ -16,6 +18,12 @@ final class SocialPush
 {
     /** Stejný lajk, sledování nebo sdílení znovu nejdřív po tolika sekundách (lajk/odlajk dokola). */
     private const REPEAT_AFTER = 6 * 3600;
+
+    /** Nejvýš jeden push na konverzaci za tolik sekund. */
+    private const MESSAGE_REPEAT_AFTER = 10;
+
+    /** Délka náhledu zprávy v pushi. */
+    private const MESSAGE_PREVIEW = 100;
 
     /** @var list<array{0: int, 1: string, 2: string, 3: string, 4: array<string, string>}> */
     private static array $queue = [];
@@ -97,14 +105,57 @@ final class SocialPush
         }
     }
 
-    private function notify(int $to, int $actorId, string $type, string $key, string $text, ?string $postUuid, int $repeatAfter = self::REPEAT_AFTER): void
+    /**
+     * Push o nové zprávě. `$conversation` je odpověď `MessageService::send` (z pohledu pisatele), `$request` říká,
+     * že jde o žádost o zprávu: tělo je pak jen „Chce ti poslat zprávu.“ (text cizího člověka se na zamčené obrazovce neukáže).
+     * Ztlumená konverzace příjemce push nepošle, nejvýš jeden push na konverzaci za 10 s.
+     *
+     * @param array<string, mixed> $conversation
+     */
+    public function message(int $from, int $to, array $conversation, ?string $body, bool $request): void
+    {
+        try {
+            $uuid = (string) ($conversation['id'] ?? '');
+            $repo = new MessageRepository($this->social);
+            $row = $uuid === '' ? null : $repo->conversationByUuid($uuid);
+            $member = $row === null ? null : $repo->member((int) $row['id'], $to);
+            if ($member === null || (int) ($member['muted'] ?? 0) === 1) {
+                return;
+            }
+            if ($request) {
+                $text = 'Chce ti poslat zprávu.';
+            } else {
+                $clean = trim((string) preg_replace('/\s+/u', ' ', (string) $body));
+                $text = mb_strlen($clean) > self::MESSAGE_PREVIEW ? rtrim(mb_substr($clean, 0, self::MESSAGE_PREVIEW - 1)) . '…' : $clean;
+            }
+            // Skrytí kvůli soukromému profilu pisatele se tu nepoužije: příjemce je v konverzaci a pravidla zpráv
+            // už rozhodla, že psát smí. Blokace oběma směry push potlačí dál.
+            $this->notify($to, $from, $request ? 'message_request' : 'message', 'msg:' . $uuid, $text, null, self::MESSAGE_REPEAT_AFTER, $uuid, false);
+        } catch (\Throwable $e) {
+            error_log('Dartiqo social push: ' . $e->getMessage());
+        }
+    }
+
+    /** Fronta pushů čekajících na odeslání (pro testy). @return list<array{0: int, 1: string, 2: string, 3: string, 4: array<string, string>}> */
+    public static function pending(): array
+    {
+        return self::$queue;
+    }
+
+    /** Zahodí frontu bez odeslání (pro testy). */
+    public static function clearPending(): void
+    {
+        self::$queue = [];
+    }
+
+    private function notify(int $to, int $actorId, string $type, string $key, string $text, ?string $postUuid, int $repeatAfter = self::REPEAT_AFTER, ?string $threadId = null, bool $skipHidden = true): void
     {
         try {
             if ($to < 1 || $to === $actorId) {
                 return;
             }
             // Blokovaní a skrytí hráči push neposílají (stejně jako v seznamu upozornění).
-            if ($this->people->blockedEitherWay($to, $actorId) || in_array($actorId, $this->people->hiddenAuthors($to), true)) {
+            if ($this->people->blockedEitherWay($to, $actorId) || ($skipHidden && in_array($actorId, $this->people->hiddenAuthors($to), true))) {
                 return;
             }
             $key = mb_substr($key, 0, 120);
@@ -129,6 +180,11 @@ final class SocialPush
             // Číslo na ikoně = nepřečtená upozornění, včetně tohohle.
             $badge = (new SocialNotifications($this->social, $this->people))->list($to)['unread'];
             $data = ['badge' => (string) $badge] + ($postUuid === null ? [] : ['postId' => $postUuid]);
+            if ($threadId !== null) {
+                // Ikona = nepřečtená upozornění + konverzace s nepřečtenými zprávami (žádosti se nepočítají).
+                $messages = (new MessageService(new MessageRepository($this->social), $this->people))->unread($to, false)['unread'];
+                $data = ['conversationId' => $threadId, 'threadId' => $threadId, 'badge' => (string) ($badge + $messages)];
+            }
             self::enqueue($to, $name, $text, 'social.' . $type, $data);
         } catch (\Throwable $e) {
             error_log('Dartiqo social push: ' . $e->getMessage());

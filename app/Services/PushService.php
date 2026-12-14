@@ -227,6 +227,10 @@ final class PushService
         if ($badge !== null) {
             $aps['badge'] = $badge;
         }
+        if (isset($data['threadId']) && (string) $data['threadId'] !== '') {
+            // iOS složí pushy se stejným vláknem pod sebe.
+            $aps['thread-id'] = (string) $data['threadId'];
+        }
         $message = [
             'token' => $deviceToken,
             'data' => ['type' => $type] + array_map('strval', $data),

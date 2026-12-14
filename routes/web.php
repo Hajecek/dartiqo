@@ -9,6 +9,7 @@ use App\Controllers\Api\MatchController;
 use App\Controllers\Api\MomentController;
 use App\Controllers\Api\SafetyController;
 use App\Controllers\Api\SocialController;
+use App\Controllers\Api\SocialMessagesController;
 use App\Controllers\Api\LiveMatchController;
 use App\Controllers\Api\OnlineMatchController;
 use App\Controllers\Api\RankedController;
@@ -228,6 +229,18 @@ $router->post('/api/v1/social/comments/{id}/edit', [SocialController::class, 'ed
 $router->post('/api/v1/social/comments/{id}/delete', [SocialController::class, 'deleteComment']);
 $router->post('/api/v1/social/comments/{id}/like', [SocialController::class, 'likeComment']);
 $router->post('/api/v1/social/comments/{id}/unlike', [SocialController::class, 'unlikeComment']);
+// Zprávy 1:1. Pevné cesty musí být před `/messages/{uuid}` (první shoda vyhrává).
+$router->get('/api/v1/social/messages/conversations', [SocialMessagesController::class, 'conversations']);
+$router->get('/api/v1/social/messages/unread', [SocialMessagesController::class, 'unread']);
+$router->get('/api/v1/social/messages/with/{publicId}', [SocialMessagesController::class, 'with']);
+$router->post('/api/v1/social/messages/to/{publicId}', [SocialMessagesController::class, 'send']);
+$router->post('/api/v1/social/messages/item/{uuid}/delete', [SocialMessagesController::class, 'deleteMessage']);
+$router->get('/api/v1/social/messages/{uuid}', [SocialMessagesController::class, 'show']);
+$router->post('/api/v1/social/messages/{uuid}/read', [SocialMessagesController::class, 'read']);
+$router->post('/api/v1/social/messages/{uuid}/accept', [SocialMessagesController::class, 'accept']);
+$router->post('/api/v1/social/messages/{uuid}/decline', [SocialMessagesController::class, 'decline']);
+$router->post('/api/v1/social/messages/{uuid}/hide', [SocialMessagesController::class, 'hide']);
+$router->post('/api/v1/social/messages/{uuid}/mute', [SocialMessagesController::class, 'mute']);
 
 $router->get('/api/v1/careers', [ApiCareerController::class, 'index']);
 $router->post('/api/v1/careers', [ApiCareerController::class, 'store']);
