@@ -36,6 +36,10 @@ final class CommentAdapter implements ContentAdapter
     {
         $status = ModerationState::isPublic($state) ? 'visible' : 'hidden';
         $this->social->query('UPDATE social_comments SET moderation_state = ?, status = ? WHERE uuid = ?', [$state, $status, $id]);
+        // Zveřejněný komentář: push autorovi příspěvku (u odpovědi autorovi komentáře), jen jednou.
+        if ($status === 'visible') {
+            \App\Social\SocialPush::make()->commentPublished($id);
+        }
     }
 
     public function describe(string $id, ?array $pendingPayload): array

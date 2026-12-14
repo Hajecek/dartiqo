@@ -82,6 +82,10 @@ final class PostAdapter implements ContentAdapter
     {
         $status = ModerationState::isPublic($state) ? 'visible' : 'hidden';
         $this->social->query('UPDATE social_posts SET moderation_state = ?, status = ? WHERE uuid = ?', [$state, $status, $id]);
+        // Zveřejněný příspěvek: push zmíněným hráčům, jen jednou.
+        if ($status === 'visible') {
+            \App\Social\SocialPush::make()->postPublished($id);
+        }
     }
 
     public function describe(string $id, ?array $pendingPayload): array

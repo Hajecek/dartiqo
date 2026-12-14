@@ -24,16 +24,18 @@ final class PushService
         $this->tokens = new FcmTokenRepository($db);
     }
 
-    public function send(int $userId, string $title, string $body, string $type): void
+    /** @param array<string, string> $data další údaje pro aplikaci (např. postId) */
+    public function send(int $userId, string $title, string $body, string $type, array $data = []): void
     {
         try {
-            $this->deliverToUser($userId, $title, $body, $type);
+            $this->deliverToUser($userId, $title, $body, $type, $data);
         } catch (\Throwable $e) {
             error_log('Dartiqo push: ' . $e->getMessage());
         }
     }
 
-    private function deliverToUser(int $userId, string $title, string $body, string $type): void
+    /** @param array<string, string> $data */
+    private function deliverToUser(int $userId, string $title, string $body, string $type, array $data = []): void
     {
         if ($userId < 1 || $title === '' || $body === '') {
             return;
@@ -51,7 +53,7 @@ final class PushService
             return;
         }
         foreach ($deviceTokens as $deviceToken) {
-            $this->postFcm($account, $accessToken, $deviceToken, $title, $body, $type);
+            $this->postFcm($account, $accessToken, $deviceToken, $title, $body, $type, $data);
         }
     }
 
@@ -185,8 +187,9 @@ final class PushService
         string $title,
         string $body,
         string $type,
+        array $data = [],
     ): void {
-        $status = $this->deliverFcm($account, $accessToken, $deviceToken, $title, $body, $type);
+        $status = $this->deliverFcm($account, $accessToken, $deviceToken, $title, $body, $type, $data);
         if ($status !== 401) {
             return;
         }
@@ -195,7 +198,7 @@ final class PushService
         if ($fresh === null) {
             return;
         }
-        $this->deliverFcm($account, $fresh, $deviceToken, $title, $body, $type);
+        $this->deliverFcm($account, $fresh, $deviceToken, $title, $body, $type, $data);
     }
 
     /** @param array{project_id:string,client_email:string,private_key:string} $account */
@@ -206,10 +209,11 @@ final class PushService
         string $title,
         string $body,
         string $type,
+        array $data = [],
     ): int {
         $message = [
             'token' => $deviceToken,
-            'data' => ['type' => $type],
+            'data' => ['type' => $type] + array_map('strval', $data),
             'notification' => [
                 'title' => $title,
                 'body' => $body,

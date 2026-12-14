@@ -169,7 +169,12 @@ final class SocialService
             throw new InvalidArgumentException('Tenhle příspěvek autor sdílet nedovolil.');
         }
 
-        return ['reposts' => $this->repo->setRepost((int) $post['id'], $viewerId, $on), 'reposted' => $on];
+        $reposts = $this->repo->setRepost((int) $post['id'], $viewerId, $on);
+        if ($on) {
+            SocialPush::make()->reposted($viewerId, $post);
+        }
+
+        return ['reposts' => $reposts, 'reposted' => $on];
     }
 
     /** @return array{bookmarked: bool} */
@@ -361,6 +366,9 @@ final class SocialService
         }
         $this->photos->delete($result['replaced']);
         $row = $this->repo->like($postId, $viewerId);
+        if ($like && $row !== null) {
+            SocialPush::make()->liked($viewerId, $post, $row['emoji'] ?? null, ($row['photo_path'] ?? null) !== null);
+        }
 
         return [
             'likes' => $result['likes'],
@@ -485,7 +493,12 @@ final class SocialService
             throw new SocialNotFound('Komentář neexistuje.');
         }
 
-        return ['likes' => $this->repo->likeComment((int) $comment['id'], $viewerId, $like), 'liked' => $like];
+        $likes = $this->repo->likeComment((int) $comment['id'], $viewerId, $like);
+        if ($like) {
+            SocialPush::make()->commentLiked($viewerId, $comment, $post);
+        }
+
+        return ['likes' => $likes, 'liked' => $like];
     }
 
     /**
@@ -956,6 +969,9 @@ final class SocialService
             throw new InvalidArgumentException('Sám sebe sledovat nejde.');
         }
         $this->repo->setFollow($viewerId, $userId, $on);
+        if ($on) {
+            SocialPush::make()->followed($viewerId, $userId);
+        }
 
         return ['isFollowing' => $on, 'followers' => $this->repo->followCounts($userId)['followers']];
     }
