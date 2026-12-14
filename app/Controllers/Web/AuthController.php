@@ -7,6 +7,7 @@ namespace App\Controllers\Web;
 use App\Core\Request;
 use App\Repositories\UserRepository;
 use App\Services\AvatarStorage;
+use App\Safety\SafetyShield;
 use PDOException;
 
 final class AuthController
@@ -33,6 +34,16 @@ final class AuthController
             'password' => $request->input('password'),
         ];
         $errors = $this->validateRegistration($data, $request->input('confirm'), (bool) ($request->all()['terms'] ?? false));
+        if ($errors === []) {
+            // Safety Shield: zjevně urážlivé jméno se odmítne hned (místní filtr, bez čekání na AI).
+            $filter = SafetyShield::instance()->filter();
+            if ($filter->check(str_replace('_', ' ', $data['username']))['action'] === 'reject') {
+                $errors['username'] = 'Toto uživatelské jméno neodpovídá pravidlům komunity Dartiqo.';
+            }
+            if ($filter->check($data['first_name'] . ' ' . $data['last_name'])['action'] === 'reject') {
+                $errors['first'] = 'Jméno neodpovídá pravidlům komunity Dartiqo.';
+            }
+        }
         if ($errors !== []) {
             $this->json(['ok' => false, 'errors' => $errors], 422);
         }
@@ -40,7 +51,9 @@ final class AuthController
         $avatars = new AvatarStorage();
         $photo = $request->input('photo');
         try {
-            $data['avatar_path'] = $photo !== '' ? $avatars->storeDataUrl($photo) : null;
+            // Fotka čeká mimo veřejnou složku, dokud ji kontrola neschválí.
+            $pendingAvatar = $photo !== '' ? $avatars->storeDataUrl($photo, true) : null;
+            $data['avatar_path'] = null;
         } catch (\InvalidArgumentException $e) {
             $this->json(['ok' => false, 'errors' => ['photo' => $e->getMessage()]], 422);
         } catch (\RuntimeException $e) {
@@ -51,13 +64,20 @@ final class AuthController
         try {
             $id = $this->users->create($data);
         } catch (PDOException $e) {
-            $avatars->delete($data['avatar_path']);
+            $avatars->delete($pendingAvatar);
             // 23000 = porušení unikátního klíče, když se dva lidé registrují se stejným jménem současně
             if ($e->getCode() === '23000') {
                 $field = str_contains($e->getMessage(), 'users_email_unique') ? 'email' : 'username';
                 $this->json(['ok' => false, 'errors' => [$field => $this->takenMessage($field)]], 422);
             }
             throw $e;
+        }
+
+        // Úplná kontrola (AI) jména už platného účtu; při zamítnutí se jméno nahradí neutrálním.
+        $shield = SafetyShield::instance();
+        $shield->submit('profile_name', (string) $id, $id, 'create', ['mode' => 'applied', 'username' => $data['username'], 'first' => $data['first_name'], 'last' => $data['last_name']]);
+        if ($pendingAvatar !== null) {
+            $shield->submit('avatar', (string) $id, $id, 'create', ['path' => $pendingAvatar]);
         }
 
         $user = (array) $this->users->findById($id);

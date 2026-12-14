@@ -464,6 +464,9 @@ final class SocialRepository
         $where = ['(p.status = \'visible\' OR p.author_id = ?)'];
         // První tři ? patří do LEFT JOINů, další do WHERE.
         $params = [$viewerId, $viewerId, $viewerId, $viewerId];
+        // „Skrýt příspěvek“ (Safety Shield): skryté jen pro toho, kdo je skryl.
+        $where[] = 'p.uuid NOT IN (SELECT h.content_id FROM user_hidden_content h WHERE h.user_id = ? AND h.content_type = \'post\')';
+        $params[] = $viewerId;
         // Publikum: vlastní vždy, „kamarádi“ jen kamarádům autora, „jen já“ nikomu dalšímu.
         $where[] = $friends === []
             ? '(p.author_id = ? OR p.audience = \'everyone\')'
@@ -726,12 +729,13 @@ final class SocialRepository
     }
 
     /** Přidá komentář, s $parentId jako odpověď. Stejné uuid podruhé nic nepřidá. */
-    public function addComment(int $postId, string $uuid, int $authorId, string $body, ?int $parentId = null): void
+    public function addComment(int $postId, string $uuid, int $authorId, string $body, ?int $parentId = null, string $status = 'visible'): void
     {
-        $this->db->transaction(function () use ($postId, $uuid, $authorId, $body, $parentId): void {
+        $this->db->transaction(function () use ($postId, $uuid, $authorId, $body, $parentId, $status): void {
+            // Komentář čekající na Safety Shield má status hidden a stav PENDING.
             $added = $this->db->query(
-                'INSERT IGNORE INTO social_comments (uuid, post_id, parent_id, author_id, body) VALUES (?, ?, ?, ?, ?)',
-                [$uuid, $postId, $parentId, $authorId, $body]
+                'INSERT IGNORE INTO social_comments (uuid, post_id, parent_id, author_id, body, status, moderation_state) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [$uuid, $postId, $parentId, $authorId, $body, $status, $status === 'visible' ? 'APPROVED' : 'PENDING']
             )->rowCount();
             if ($added > 0) {
                 $this->db->query('UPDATE social_posts SET comment_count = comment_count + 1 WHERE id = ?', [$postId]);

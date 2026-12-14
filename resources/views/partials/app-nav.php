@@ -18,7 +18,7 @@ $activeFor = static function (string $id) use ($path): bool {
         'stats' => $path === '/app/statistics',
         'ranked' => $path === '/app/ranked',
         'games' => $path === '/app/games' || str_starts_with($path, '/app/games/'),
-        'career' => $path === '/app/career' || str_starts_with($path, '/app/career/') || $path === '/app/admin/career',
+        'career' => $path === '/app/career' || str_starts_with($path, '/app/career/') || $path === '/app/admin/career' || str_starts_with($path, '/app/admin/safety'),
         'friends' => $path === '/app/friends',
         'home' => $path === '/app',
         default => false,

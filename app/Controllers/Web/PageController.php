@@ -80,6 +80,40 @@ final class PageController
         $this->page('public.contact', 'Objev svou hru | Dartiqo');
     }
 
+    /** Pravidla komunity Dartiqo (odkazuje na ně aplikace i rozhodnutí moderace). @param array<string, string> $params */
+    public function guidelines(Request $request, array $params = []): void
+    {
+        $this->page('public.legal-guidelines', 'Pravidla komunity | Dartiqo', '', 'layouts.public', $this->legalData());
+    }
+
+    /** @param array<string, string> $params */
+    public function terms(Request $request, array $params = []): void
+    {
+        $this->page('public.legal-terms', 'Podmínky používání | Dartiqo', '', 'layouts.public', $this->legalData());
+    }
+
+    /** @param array<string, string> $params */
+    public function privacy(Request $request, array $params = []): void
+    {
+        $this->page('public.legal-privacy', 'Ochrana osobních údajů | Dartiqo', '', 'layouts.public', $this->legalData());
+    }
+
+    /** @return array<string, mixed> */
+    private function legalData(): array
+    {
+        $settings = \App\Safety\SafetyShield::instance()->settings();
+
+        return [
+            'contactEmail' => (string) $settings->get('contact_email'),
+            'aiConfigured' => $settings->aiConfigured(),
+            'retention' => [
+                'rejected' => $settings->int('retention_rejected_days'),
+                'results' => $settings->int('retention_results_days'),
+                'audit' => $settings->int('retention_audit_days'),
+            ],
+        ];
+    }
+
     /** @param array<string, string> $params */
     public function leaderboards(Request $request, array $params = []): void
     {

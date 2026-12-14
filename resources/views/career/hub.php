@@ -10,7 +10,7 @@ require_once __DIR__ . '/_helpers.php';
 <p class="mt-1 max-w-xl text-sm text-zinc-400">Začni jako amatér a probojuj se na profesionální okruh. Každá kariéra má vlastní herní kalendář, který jde dál jen tehdy, když hraješ.</p>
 </div>
 <div class="flex flex-wrap gap-2">
-<?php if ($isAdmin): ?><a class="btn-ghost" href="<?= e(url('/app/admin/career')) ?>"><?= dartiqo_i('gear') ?>Správa kariéry</a><?php endif; ?>
+<?php if ($isAdmin): ?><a class="btn-ghost" href="<?= e(url('/app/admin/career')) ?>"><?= dartiqo_i('gear') ?>Správa kariéry</a><a class="btn-ghost" href="<?= e(url('/app/admin/safety')) ?>"><?= dartiqo_i('lock') ?>Trust &amp; Safety</a><?php endif; ?>
 <span class="pill"><?= dartiqo_i('trophy', 'text-accent') ?><span>Novou kariéru založíš v aplikaci Dartiqo</span></span>
 </div>
 </header>

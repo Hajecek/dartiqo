@@ -14,6 +14,8 @@ use App\Social\SocialQuotaExceeded;
 use App\Social\SocialRepository;
 use App\Social\SocialService;
 use App\Social\Types\CreateContext;
+use App\Safety\ModerationState;
+use App\Safety\SafetyShield;
 use InvalidArgumentException;
 
 /** Stories: 24hodinové příběhy (pozadí fotka/video/přechod + vrstvy). */
@@ -52,6 +54,8 @@ final class StoryService
         if ($existing !== null) {
             return $this->existing($authorId, $existing);
         }
+        // Safety Shield: zákaz publikování (strike, suspendace) se vynucuje na serveru.
+        SafetyShield::instance()->assertCanPublish($authorId, 'story');
 
         // Vstupy, které nepotřebují soubory.
         $kind = $input['background'] ?? null;
@@ -126,6 +130,8 @@ final class StoryService
             'bytes' => 0,
             'created_at' => $nowSql,
             'expires_at' => gmdate('Y-m-d H:i:s', $now + self::LIFETIME),
+            // Story je do schválení vidět jen autorovi.
+            'moderation_state' => ModerationState::PENDING,
         ];
 
         // Soubory se ukládají před vložením; při jakékoli chybě se smažou soubory tohoto pokusu.
@@ -160,6 +166,7 @@ final class StoryService
             }
             throw $e;
         }
+        SafetyShield::instance()->submit('story', $uuid, $authorId, 'create');
         $this->cleaner?->maybeRun();
 
         return $this->presentOne($authorId, (array) $this->stories->byUuid($uuid));
@@ -184,8 +191,12 @@ final class StoryService
         }
 
         $rows = [];
+        $hiddenStories = array_flip($this->blocks()->hiddenContent($viewerId, 'story'));
         foreach ($this->stories->activeByAuthors(array_keys($candidates), gmdate('Y-m-d H:i:s')) as $row) {
             $authorId = (int) $row['author_id'];
+            if ($authorId !== $viewerId && (!self::approved($row) || isset($hiddenStories[(string) $row['uuid']]))) {
+                continue; // neschválenou nebo skrytou Story vidí jen autor
+            }
             if ($authorId === $viewerId || $row['audience'] === 'everyone' || isset($friendSet[$authorId])) {
                 $rows[] = $row;
             }
@@ -327,7 +338,9 @@ final class StoryService
         if ($row !== null) {
             $authorId = (int) $row['author_id'];
             if ($authorId === $viewerId
-                || (!in_array($authorId, $this->people->hiddenAuthors($viewerId), true)
+                || (self::approved($row)
+                    && !in_array((string) $row['uuid'], $this->blocks()->hiddenContent($viewerId, 'story'), true)
+                    && !in_array($authorId, $this->people->hiddenAuthors($viewerId), true)
                     && ($row['audience'] === 'everyone' || in_array($authorId, $this->people->friendIds($viewerId), true)))) {
                 return $row;
             }
@@ -365,6 +378,9 @@ final class StoryService
         }
         if ((string) $existing['expires_at'] <= gmdate('Y-m-d H:i:s')) {
             throw new SocialNotFound('Story už vypršela.');
+        }
+        if (($existing['moderation_state'] ?? ModerationState::APPROVED) === ModerationState::PENDING && SafetyShield::instance()->latest('story', (string) $existing['uuid']) === null) {
+            SafetyShield::instance()->submit('story', (string) $existing['uuid'], $authorId, 'create');
         }
 
         return $this->presentOne($authorId, $existing);
@@ -430,6 +446,7 @@ final class StoryService
         ];
         if ($mine) {
             $out['viewCount'] = (int) $row['view_count'];
+            $out['moderation'] = self::approved($row) ? null : SafetyShield::instance()->presentFor('story', (string) $row['uuid']);
         }
 
         return $out;
@@ -444,6 +461,19 @@ final class StoryService
         $layers = json_decode((string) ($row['layers'] ?? '[]'), true);
 
         return is_array($layers) ? array_values($layers) : [];
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function approved(array $row): bool
+    {
+        return ($row['moderation_state'] ?? ModerationState::APPROVED) === ModerationState::APPROVED;
+    }
+
+    private ?\App\Safety\Community\BlockService $blocks = null;
+
+    private function blocks(): \App\Safety\Community\BlockService
+    {
+        return $this->blocks ??= new \App\Safety\Community\BlockService(social_db(), db());
     }
 
     private static function int(mixed $v): ?int
