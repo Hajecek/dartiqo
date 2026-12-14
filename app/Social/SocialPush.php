@@ -194,7 +194,8 @@ final class SocialPush
             $badge = $this->badgeFor($to);
             $data = ['badge' => (string) $badge] + ($postUuid === null ? [] : ['postId' => $postUuid]);
             if ($threadId !== null) {
-                $data = ['conversationId' => $threadId, 'threadId' => $threadId, 'badge' => (string) $badge];
+                // senderPublicId: aplikace podle něj potlačí push i v otevřeném chatu, který ještě nemá id konverzace.
+                $data = ['conversationId' => $threadId, 'threadId' => $threadId, 'senderPublicId' => (string) ($actor['publicId'] ?? ''), 'badge' => (string) $badge];
             }
             self::enqueue($to, $name, $text, 'social.' . $type, $data);
         } catch (\Throwable $e) {

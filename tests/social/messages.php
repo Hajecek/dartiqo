@@ -630,6 +630,7 @@ check('push: type social.message', ($queue[0][3] ?? '') === 'social.message');
 check('push: title is sender name', ($queue[0][1] ?? '') === 'Sfpa Test');
 check('push: body shortened to 100', mb_strlen((string) ($queue[0][2] ?? '')) <= 100 && str_ends_with((string) ($queue[0][2] ?? ''), '…'));
 check('push: data has thread and conversation', ($queue[0][4]['threadId'] ?? '') === $convUuid && ($queue[0][4]['conversationId'] ?? '') === $convUuid);
+check('push: data has sender publicId', ($queue[0][4]['senderPublicId'] ?? '') === $pid('sfpa'));
 check('push: badge counts unread conversation', ($queue[0][4]['badge'] ?? '') === '1');
 App\Social\SocialPush::clearPending();
 
