@@ -24,7 +24,17 @@ final class PushService
         $this->tokens = new FcmTokenRepository($db);
     }
 
-    /** @param array<string, string> $data další údaje pro aplikaci (např. postId) */
+    /** Jen číslo na ikoně aplikace (bez banneru a zvuku), např. 0 po přečtení upozornění. */
+    public function setBadge(int $userId, int $count): void
+    {
+        try {
+            $this->deliverToUser($userId, '', '', 'badge', ['badge' => (string) max(0, $count)]);
+        } catch (\Throwable $e) {
+            error_log('Dartiqo push: ' . $e->getMessage());
+        }
+    }
+
+    /** @param array<string, string> $data další údaje pro aplikaci (např. postId; badge = číslo na ikoně) */
     public function send(int $userId, string $title, string $body, string $type, array $data = []): void
     {
         try {
@@ -37,7 +47,8 @@ final class PushService
     /** @param array<string, string> $data */
     private function deliverToUser(int $userId, string $title, string $body, string $type, array $data = []): void
     {
-        if ($userId < 1 || $title === '' || $body === '') {
+        $badgeOnly = $title === '' && $body === '' && isset($data['badge']);
+        if ($userId < 1 || (!$badgeOnly && ($title === '' || $body === ''))) {
             return;
         }
         $deviceTokens = $this->tokens->activeTokens($userId);
@@ -211,6 +222,11 @@ final class PushService
         string $type,
         array $data = [],
     ): int {
+        $badge = isset($data['badge']) ? max(0, (int) $data['badge']) : null;
+        $aps = ['sound' => 'default'];
+        if ($badge !== null) {
+            $aps['badge'] = $badge;
+        }
         $message = [
             'token' => $deviceToken,
             'data' => ['type' => $type] + array_map('strval', $data),
@@ -224,9 +240,17 @@ final class PushService
             ],
             'apns' => [
                 'headers' => ['apns-priority' => '10'],
-                'payload' => ['aps' => ['sound' => 'default']],
+                'payload' => ['aps' => $aps],
             ],
         ];
+        if ($title === '' && $body === '') {
+            // Jen badge: iOS přepíše číslo na ikoně potichu, nic se neukáže.
+            unset($message['notification'], $message['android']);
+            $message['apns'] = [
+                'headers' => ['apns-priority' => '5', 'apns-push-type' => 'alert'],
+                'payload' => ['aps' => ['badge' => $badge ?? 0]],
+            ];
+        }
         $url = 'https://fcm.googleapis.com/v1/projects/' . rawurlencode($account['project_id']) . '/messages:send';
         $raw = $this->http($url, [
             'Authorization: Bearer ' . $accessToken,

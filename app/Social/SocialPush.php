@@ -126,7 +126,10 @@ final class SocialPush
             );
             $name = trim((string) ($actor['first'] ?? '') . ' ' . (string) ($actor['last'] ?? ''));
             $name = $name !== '' ? $name : (string) ($actor['username'] ?? 'Někdo');
-            self::enqueue($to, $name, $text, 'social.' . $type, $postUuid === null ? [] : ['postId' => $postUuid]);
+            // Číslo na ikoně = nepřečtená upozornění, včetně tohohle.
+            $badge = (new SocialNotifications($this->social, $this->people))->list($to)['unread'];
+            $data = ['badge' => (string) $badge] + ($postUuid === null ? [] : ['postId' => $postUuid]);
+            self::enqueue($to, $name, $text, 'social.' . $type, $data);
         } catch (\Throwable $e) {
             error_log('Dartiqo social push: ' . $e->getMessage());
         }

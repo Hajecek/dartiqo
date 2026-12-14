@@ -342,6 +342,14 @@ final class SocialController extends ApiController
         $user = $this->requireUser($request);
         $this->run(function () use ($user): array {
             $this->notificationsService()->markSeen((int) $user['id']);
+            // Ostatní zařízení hráče: číslo na ikoně taky na nulu.
+            $userId = (int) $user['id'];
+            register_shutdown_function(static function () use ($userId): void {
+                if (function_exists('fastcgi_finish_request')) {
+                    fastcgi_finish_request();
+                }
+                (new \App\Services\PushService(db()))->setBadge($userId, 0);
+            });
 
             return ['ok' => true];
         });
