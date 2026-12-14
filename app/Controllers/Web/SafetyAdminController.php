@@ -146,6 +146,7 @@ final class SafetyAdminController
         $result = (new TrustCenter(SafetyShield::instance()))->media((string) ($params['job'] ?? ''), (int) ($params['index'] ?? -1), (int) $admin['id']);
         header('Cache-Control: no-store, private');
         header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: default-src 'none'; img-src 'self'; media-src 'self'; sandbox");
         header('X-Robots-Tag: noindex');
         if ($result['status'] === 'restricted') {
             http_response_code(403);
@@ -160,14 +161,9 @@ final class SafetyAdminController
             exit;
         }
         $path = (string) $result['path'];
-        $mime = (string) (new \finfo(FILEINFO_MIME_TYPE))->file($path);
-        if (!preg_match('~^(image|video)/[a-z0-9.+-]+$~', $mime)) {
-            // Soubory bez rozpoznaného obrázku/videa se jako stránka nevydají (ochrana proti XSS).
-            $mime = 'application/octet-stream';
-            header('Content-Disposition: attachment');
-        } else {
-            header('Content-Disposition: inline');
-        }
+        [$mime, $inline] = self::mediaType((string) (new \finfo(FILEINFO_MIME_TYPE))->file($path));
+        // Inline jen bezpečné rastrové obrázky a videa; SVG, HTML a vše ostatní jen ke stažení (ochrana proti XSS).
+        header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment'));
         $size = (int) filesize($path);
         $start = 0;
         $end = $size - 1;
@@ -411,6 +407,17 @@ final class SafetyAdminController
         }
         $back = is_string($_POST['_back'] ?? null) ? (string) $_POST['_back'] : '';
         app()->redirect(self::safeBack($back));
+    }
+
+    /** Typy médií, které se smí vydat inline (bez skriptovatelných formátů jako SVG). */
+    public const INLINE_MEDIA = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime'];
+
+    /** @return array{0: string, 1: bool} Content-Type a zda jde vydat inline */
+    public static function mediaType(string $mime): array
+    {
+        $mime = strtolower(trim($mime));
+
+        return in_array($mime, self::INLINE_MEDIA, true) ? [$mime, true] : ['application/octet-stream', false];
     }
 
     /** Návrat jen na stránky Trust & Safety Center (žádné otevřené přesměrování). */
