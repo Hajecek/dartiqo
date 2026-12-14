@@ -98,6 +98,10 @@ $verdict = (string) $game['label'];
 </div>
 <div class="num px-1 text-3xl leading-none text-zinc-700 sm:px-2 sm:text-6xl" aria-hidden="true">:</div>
 <div class="min-w-0 pl-1 sm:pl-8">
+<?php $botPhoto = bot_photo($game['botLevel'] ?? 0); ?>
+<?php if ($botPhoto !== ''): ?>
+<img class="mb-3 size-14 rounded-full object-cover ring-1 ring-white/15 sm:size-16" src="<?= e($botPhoto) ?>" alt="">
+<?php endif; ?>
 <span class="eyebrow"><?= e($oppCaption) ?></span>
 <strong class="mt-1 block truncate text-base font-semibold sm:text-xl"><?= e($oppTitle) ?></strong>
 <div class="num mt-4 text-5xl leading-none sm:text-8xl lg:text-9xl <?= e($oppScoreClass) ?>"><?= e($oppScore) ?></div>

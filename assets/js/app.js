@@ -553,8 +553,11 @@ if(liveBanner&&typeof EventSource!=='undefined'){
   const progress=m=>(m.setsToWin>1?'Set '+m.set+' · ':'')+'Leg '+m.leg;
   const dartValue=d=>{if(d==='MISS')return 0;if(d==='BULL')return 50;if(d==='25')return 25;return +d.slice(1)*({S:1,D:2,T:3}[d[0]]||1)};
   const safePhoto=src=>/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(String(src||''))?String(src):'';
+  const botPhoto=p=>{const level=+p?.level;return p?.bot&&level>=1&&level<=20?url('/assets/images/bots/'+level+'.jpg'):''};
+  const portrait=p=>botPhoto(p)||safePhoto(p?.photo);
   const face=(name,photo,box,ink='')=>{
-    const src=safePhoto(photo);
+    const raw=String(photo||'');
+    const src=safePhoto(raw)||(raw.includes('/assets/images/bots/')?raw:'');
     const letter=escapeHtml(String(name||'?').slice(0,1).toUpperCase());
     const inner=src?`<img class="size-full object-cover" src="${src}" alt="">`:`<span class="font-semibold leading-none">${letter}</span>`;
     return `<span class="grid shrink-0 place-items-center overflow-hidden rounded-full ${box}" ${ink}>${inner}</span>`;
@@ -574,7 +577,7 @@ if(liveBanner&&typeof EventSource!=='undefined'){
     const active=!finished&&m.active===i&&m.winner==null;
     const won=m.winner===i;
     const right=align==='right';
-    const src=safePhoto(p.photo);
+    const src=portrait(p);
     const avatar=src
       ?`<span class="grid size-10 shrink-0 overflow-hidden rounded-2xl ${won?'ring-2 ring-emerald-400':active?'ring-2 ring-accent':''}"><img class="size-full object-cover" src="${src}" alt=""></span>`
       :`<span class="grid size-10 shrink-0 place-items-center rounded-2xl text-sm font-bold ${won?'bg-emerald-400 text-black':active?'bg-accent text-black shadow-[0_0_24px_-4px_#faff00aa]':'bg-white/[.07] text-zinc-300'}">${escapeHtml(p.name.slice(0,1).toUpperCase())}</span>`;
@@ -589,7 +592,7 @@ ${heroLegs(m,p,align)}
     const finished=m.status==='finished';
     const active=!finished&&m.active===i&&m.winner==null;
     const won=m.winner===i;
-    const src=safePhoto(p.photo);
+    const src=portrait(p);
     const avatar=src
       ?`<span class="grid size-8 shrink-0 overflow-hidden rounded-xl"><img class="size-full object-cover" src="${src}" alt=""></span>`
       :`<span class="grid size-8 shrink-0 place-items-center rounded-xl text-xs font-bold ${won?'bg-emerald-400 text-black':active?'bg-accent text-black':'bg-white/[.07] text-zinc-300'}">${escapeHtml(p.name.slice(0,1).toUpperCase())}</span>`;
@@ -775,7 +778,7 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
     m.players.forEach((p,i)=>{
       const panel=grid.querySelector(`article[data-i="${i}"]`);
       const avatar=$('[data-avatar]',panel);
-      const src=safePhoto(p.photo);
+      const src=portrait(p);
       if(avatar&&avatar.dataset.src!==src){
         avatar.dataset.src=src;
         avatar.innerHTML=src?`<img class="size-full object-cover" src="${src}" alt="">`:escapeHtml(p.name.slice(0,1).toUpperCase());
@@ -881,8 +884,8 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
   const visitRow=(m,v,open,n)=>{
     const name=m.players[v.player]?.name||'';
     const tint=playerColor(v.player);
-    const who=safePhoto(m.players[v.player]?.photo)
-      ?face(name,m.players[v.player].photo,'size-6 text-[10px] text-white',`style="background:${tint}"`)
+    const who=portrait(m.players[v.player])
+      ?face(name,portrait(m.players[v.player]),'size-6 text-[10px] text-white',`style="background:${tint}"`)
       :`<i class="size-2 shrink-0 rounded-full" style="background:${tint}" aria-hidden="true"></i>`;
     const total=v.darts.reduce((s,d)=>s+dartValue(d),0);
     const score=open?total:v.bust?null:v.score;
@@ -898,12 +901,29 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
 </div>`;
   };
 
+  const visitPoints=v=>v.bust?0:(+v.score||0);
+  // Tříšipkový průměr z kol jednoho legu. Přehoz body nepřidá, šipky se počítají.
+  const averageFromRows=(rows,i)=>{
+    let points=0,darts=0;
+    for(const v of rows){
+      if(v._open||v.player!==i) continue;
+      points+=visitPoints(v);
+      darts+=(v.darts||[]).length;
+    }
+    return darts?points/darts*3:null;
+  };
   const legHeader=(m,sheet,live)=>{
     const playsSets=m.setsToWin>1;
     const title=playsSets?`Set ${sheet.set} · Leg ${sheet.leg}`:`Leg ${sheet.leg}`;
     const bits=(sheet.score||[]).map((n,i)=>`${i?'<span class="px-0.5 text-white/30">:</span>':''}<span class="inline-flex items-center gap-1"><i class="size-1.5 rounded-full" style="background:${playerColor(i)}" aria-hidden="true"></i><b class="tabular-nums" style="color:${playerColor(i)}">${n}</b></span>`).join('');
     const winner=sheet.winner!=null&&m.players[sheet.winner]?`<span class="mt-0.5 block text-[10px] font-semibold tracking-normal text-white/45 normal-case 2xl:text-xs">${escapeHtml(m.players[sheet.winner].name)} · ${sheet.checkoutScore==null?'bere leg':'zavřeno '+sheet.checkoutScore}</span>`:'';
-    return `<div class="mt-3 shrink-0 first:mt-0"><div class="flex items-center gap-2"><span class="text-[11px] font-extrabold tracking-[.14em] text-white/70 uppercase 2xl:text-sm">${title}</span>${live?'<span class="rounded bg-[#fefc03] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide text-black uppercase">teď</span>':''}<i class="h-px flex-1 bg-white/10" aria-hidden="true"></i><span class="flex items-center leading-none font-extrabold" style="font-size:clamp(18px,2.4vh,36px)">${bits}</span></div>${winner}</div>`;
+    const averages=sheet.winner==null||m.mode!=='x01'?'':m.players.map((p,i)=>{
+      const n=averageFromRows(sheet.rows,i);
+      if(n==null) return '';
+      return `<span class="inline-flex min-w-0 items-baseline gap-1.5"><span class="max-w-[8em] truncate font-semibold text-white/55">${escapeHtml(p.name)}</span><b class="tabular-nums" style="color:${playerColor(i)}">${n.toFixed(1)}</b></span>`;
+    }).filter(Boolean).join('');
+    const avgLine=averages?`<div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[clamp(16px,2.1vh,30px)]"><span class="text-[10px] font-bold tracking-[.14em] text-white/35 uppercase 2xl:text-xs">Ø za leg</span>${averages}</div>`:'';
+    return `<div class="mt-3 shrink-0 first:mt-0"><div class="flex items-center gap-2"><span class="text-[11px] font-extrabold tracking-[.14em] text-white/70 uppercase 2xl:text-sm">${title}</span>${live?'<span class="rounded bg-[#fefc03] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide text-black uppercase">teď</span>':''}<i class="h-px flex-1 bg-white/10" aria-hidden="true"></i><span class="flex items-center leading-none font-extrabold" style="font-size:clamp(18px,2.4vh,36px)">${bits}</span></div>${winner}${avgLine}</div>`;
   };
 
   // Když telefon ještě neposílá leg u kola, odhadneme ho podle zavření
@@ -960,15 +980,18 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
 
   const czWord=(n,one,few,many)=>n===1?one:(n>=2&&n<=4)?few:many;
   const cz=(n,one,few,many)=>`${n} ${czWord(n,one,few,many)}`;
-  const legAverage=(m,i)=>{
+  const legAverages=(m,leg,set)=>{
+    if(m.mode!=='x01') return m.players.map(()=>null);
+    const rows=withLegs(m,m.visits||[]).filter(v=>+v.leg===+leg&&+v.set===+(set||1));
+    return m.players.map((_,i)=>averageFromRows(rows,i));
+  };
+  const legAvgSig=m=>m.mode==='x01'?legAverages(m,m.leg,m.set||1).map(n=>n==null?'-':n.toFixed(1)).join(','):'';
+  // Poslední uzavřený leg, když už běží další a na hřišti ještě není šipka.
+  const previousLeg=(m)=>{
     if(m.mode!=='x01') return null;
-    let points=0,darts=0;
-    for(const v of m.visits||[]){
-      if(v.player!==i||(v.leg||1)!==m.leg||(v.set||1)!==(m.set||1)) continue;
-      points+=+v.score||0;
-      darts+=(v.darts||[]).length;
-    }
-    return darts?points/darts*3:null;
+    const prev=legSheets(m,withLegs(m,m.visits||[])).find(s=>s.winner!=null&&(s.leg!==m.leg||s.set!==(m.set||1)));
+    if(!prev) return null;
+    return {leg:prev.leg,set:prev.set,winner:prev.winner,avgs:m.players.map((_,i)=>averageFromRows(prev.rows,i))};
   };
   // Telefon po zavření legu chvíli drží ceremonii. Než přijde další leg, legWinner sedí na vítězi.
   const ceremonyOf=m=>{
@@ -1008,7 +1031,7 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
     const rows=m.players.map((p,i)=>{
       const on=m.legWinner==null&&m.active===i;
       const avg=m.mode==='x01'?`<span class="flex flex-col items-center gap-1"><b class="text-base font-bold tabular-nums">${formatAverage(liveAverage(m,p,i))??'—'}</b><span class="text-[10px] font-bold tracking-wide text-white/45 uppercase">Ø</span></span>`:'';
-      return `<article class="rounded-[22px] p-4 ${on?'bg-[#ff5233]/12 ring-1 ring-[#ff5233]/55':'bg-white/[.05]'}"><div class="flex items-center gap-3">${face(p.name,p.photo,'size-11 text-base text-white',`style="background:${playerColor(i)}"`)}<div class="min-w-0 flex-1"><b class="block truncate text-lg">${escapeHtml(p.name)}</b>${on?'<span class="mt-1 inline-flex rounded-full bg-[#ff5233] px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#0b1a13] uppercase">Na tahu</span>':''}</div><div class="text-right"><b class="block text-[clamp(32px,4vh,48px)] leading-none font-extrabold tabular-nums" style="color:${on?MC.coral:'#fff'}">${escapeHtml(String(p.score))}</b><span class="text-[10px] font-bold tracking-wide text-white/45 uppercase">${caption}</span></div></div><div class="mt-3 flex border-t border-white/10 pt-3">${avg}<span class="flex flex-1 flex-col items-center gap-1"><b class="text-base font-bold tabular-nums">${p.last??'—'}</b><span class="text-[10px] font-bold tracking-wide text-white/45 uppercase">Max</span></span><span class="flex flex-1 flex-col items-center gap-1"><b class="text-base font-bold tabular-nums">${p.darts||0}</b><span class="text-[10px] font-bold tracking-wide text-white/45 uppercase">Šipky</span></span></div></article>`;
+      return `<article class="rounded-[22px] p-4 ${on?'bg-[#ff5233]/12 ring-1 ring-[#ff5233]/55':'bg-white/[.05]'}"><div class="flex items-center gap-3">${face(p.name,portrait(p),'size-11 text-base text-white',`style="background:${playerColor(i)}"`)}<div class="min-w-0 flex-1"><b class="block truncate text-lg">${escapeHtml(p.name)}</b>${on?'<span class="mt-1 inline-flex rounded-full bg-[#ff5233] px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#0b1a13] uppercase">Na tahu</span>':''}</div><div class="text-right"><b class="block text-[clamp(32px,4vh,48px)] leading-none font-extrabold tabular-nums" style="color:${on?MC.coral:'#fff'}">${escapeHtml(String(p.score))}</b><span class="text-[10px] font-bold tracking-wide text-white/45 uppercase">${caption}</span></div></div><div class="mt-3 flex border-t border-white/10 pt-3">${avg}<span class="flex flex-1 flex-col items-center gap-1"><b class="text-base font-bold tabular-nums">${p.last??'—'}</b><span class="text-[10px] font-bold tracking-wide text-white/45 uppercase">Max</span></span><span class="flex flex-1 flex-col items-center gap-1"><b class="text-base font-bold tabular-nums">${p.darts||0}</b><span class="text-[10px] font-bold tracking-wide text-white/45 uppercase">Šipky</span></span></div></article>`;
     }).join('');
     const hero=`<section class="flex min-h-[280px] flex-col items-center justify-center rounded-[22px] px-6 py-8 text-center lg:h-full 2xl:rounded-[32px]" style="background:radial-gradient(ellipse at top, rgba(255,153,26,.45), #0e1a14 68%)"><div class="inline-flex items-center gap-2 rounded-full bg-[#ff991a]/16 px-4 py-2 text-sm font-semibold text-[#ff991a]">Pozastaveno</div><div class="mt-6 flex items-start justify-center gap-3">${unit(String(parts.h),'hod','h')}<span class="pt-3 text-4xl font-bold text-white/25" data-clock-colon ${parts.h<1?'hidden':''}>:</span>${unit(parts.h>0?pad(parts.m):String(parts.m),'min','m')}<span class="pt-3 text-4xl font-bold text-white/25">:</span>${unit(pad(parts.s),'s','s')}</div><p class="mt-4 text-sm text-white/60">${escapeHtml(status)}</p></section>`;
     const side=`<aside class="match-glass flex min-h-0 flex-col gap-3 overflow-y-auto rounded-[22px] p-4 lg:h-full lg:[scrollbar-width:none] 2xl:rounded-[32px] 2xl:p-5"><h3 class="shrink-0 text-xs font-bold tracking-wider text-white/55 uppercase">Hráči</h3><div class="flex flex-col gap-3">${rows}</div></aside>`;
@@ -1020,10 +1043,18 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
     const name=m.players[c.winner].name;
     const badge=c.matchFinished?'Konec zápasu':c.setClosed?'Set hotový':c.byBullOff?`Leg ${c.leg} · rozhoz na střed`:c.isCheckout?`Leg ${c.leg} · zavřeno`:`Leg ${c.leg}`;
     const outcome=c.matchFinished?'vyhrává zápas':c.setClosed?'vyhrává set':`vyhrává leg ${c.leg}`;
-    const own=m.legAverage!=null&&Number.isFinite(+m.legAverage)?(+m.legAverage).toFixed(1):null;
-    const mined=legAverage(m,c.winner);
-    const avg=own||(mined==null?null:mined.toFixed(1));
-    const avgLine=avg?(own?`Tvůj průměr za leg ${avg}`:`Průměr za leg ${avg}`):'';
+    const mined=legAverages(m,c.leg,m.set||1);
+    const hasEach=mined.some(n=>n!=null);
+    const phone=m.mode==='x01'&&m.legAverage!=null&&Number.isFinite(+m.legAverage)?(+m.legAverage).toFixed(1):null;
+    const cols=m.players.length>3?2:m.players.length;
+    const numClass=m.players.length>2?'text-[clamp(40px,6.5vh,84px)]':'text-[clamp(64px,11vh,132px)]';
+    const averageBoard=hasEach
+      ?`<div class="mt-4 w-full max-w-3xl"><div class="text-[11px] font-bold tracking-[.18em] text-white/50 uppercase">Průměr za leg · na 3 šipky</div><div class="mt-2 grid gap-2" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${m.players.map((p,i)=>{
+          const win=i===c.winner;
+          const text=mined[i]==null?'—':mined[i].toFixed(1);
+          return `<div class="min-w-0 rounded-[22px] px-4 py-3 ${win?'bg-white/15':'bg-black/25'}"><div class="truncate text-[11px] font-bold tracking-[.12em] uppercase" style="color:${win?accent:'rgba(255,255,255,.5)'}">${escapeHtml(p.name)}</div><b class="mt-1 block leading-none font-extrabold tabular-nums ${numClass}" style="color:${win?accent:'rgba(255,255,255,.84)'}">${text}</b></div>`;
+        }).join('')}</div></div>`
+      :(phone?`<div class="mt-4"><div class="text-[11px] font-bold tracking-[.18em] text-white/50 uppercase">Průměr za leg · na 3 šipky</div><b class="mt-1 block text-[clamp(72px,12vh,140px)] leading-none font-extrabold tabular-nums" style="color:${accent}">${phone}</b></div>`:'');
     const pips=(value,total,pulse)=>total>7?'':`<span class="flex items-center gap-1" aria-hidden="true">${Array.from({length:total},(_,n)=>{
       const on=n<value,newest=pulse&&value>0&&n===value-1;
       return `<i class="rounded-full ${newest&&!reduced?'live-pip':''}" style="width:${newest?10:8}px;height:${newest?10:8}px;background:${on?accent:'rgba(255,255,255,.15)'}"></i>`;
@@ -1031,12 +1062,13 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
     const cell=(value,total,pulse)=>`<span class="flex min-w-24 items-center justify-end gap-2">${pips(value,total,pulse)}<b class="min-w-6 text-right text-[clamp(22px,3.2vh,40px)] leading-none tabular-nums" style="color:${pulse?accent:'#fff'}">${value}</b></span>`;
     const rows=m.players.map((p,i)=>{
       const win=i===c.winner;
-      return `<div class="flex items-center gap-3 px-4 py-3 ${i?'border-t border-white/10':''}">${face(p.name,p.photo,'size-10 text-sm text-white',`style="background:${playerColor(i)}"`)}<span class="min-w-0 flex-1 truncate text-[clamp(15px,1.8vh,22px)] ${win?'font-semibold text-white':'text-white/70'}">${escapeHtml(p.name)}</span>${c.playsSets?cell(c.sets[i]||0,c.setSlots,win&&c.setJustWon):''}${cell(c.legs[i]||0,c.legSlots,win)}</div>`;
+      const avg=!hasEach?'':`<span class="min-w-[4.2rem] text-right text-[clamp(22px,3.2vh,40px)] leading-none font-extrabold tabular-nums" style="color:${win?accent:'#fff'}">${mined[i]==null?'—':mined[i].toFixed(1)}</span>`;
+      return `<div class="flex items-center gap-3 px-4 py-3 ${i?'border-t border-white/10':''}">${face(p.name,portrait(p),'size-10 text-sm text-white',`style="background:${playerColor(i)}"`)}<span class="min-w-0 flex-1 truncate text-[clamp(15px,1.8vh,22px)] ${win?'font-semibold text-white':'text-white/70'}">${escapeHtml(p.name)}</span>${avg}${c.playsSets?cell(c.sets[i]||0,c.setSlots,win&&c.setJustWon):''}${cell(c.legs[i]||0,c.legSlots,win)}</div>`;
     }).join('');
-    const heads=c.playsSets?`<div class="flex items-center gap-3 px-4 pt-3 text-[10px] font-bold tracking-wide text-white/45 uppercase"><span class="flex-1"></span><span class="min-w-24 text-right">Sety</span><span class="min-w-24 text-right">Legy</span></div>`:'';
+    const heads=(c.playsSets||hasEach)?`<div class="flex items-center gap-3 px-4 pt-3 text-[10px] font-bold tracking-wide text-white/45 uppercase"><span class="flex-1"></span>${hasEach?'<span class="min-w-[4.2rem] text-right">Za leg</span>':''}${c.playsSets?'<span class="min-w-24 text-right">Sety</span>':''}<span class="min-w-24 text-right">Legy</span></div>`:'';
     const checkout=c.isCheckout&&c.checkoutScore>0?`<div class="rounded-[22px] bg-white/[.07] px-4 py-5 text-center"><div class="text-[11px] font-bold tracking-[.14em] text-white/55 uppercase">Checkout</div><div class="mt-1 text-[clamp(52px,8vh,92px)] leading-none font-extrabold tabular-nums" style="color:${accent}">${c.checkoutScore}</div>${c.checkoutDarts.length?`<div class="mt-3 flex flex-wrap justify-center gap-2">${c.checkoutDarts.map(d=>`<span class="rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold tabular-nums">${escapeHtml(d)}</span>`).join('')}</div>`:''}</div>`:'';
-    const mark=face(name,m.players[c.winner].photo,'size-[clamp(88px,14vh,148px)] text-4xl text-white',`style="background:${accent}24;box-shadow:0 0 0 6px ${accent}24"`);
-    const hero=`<section class="flex min-h-[280px] flex-col items-center justify-center rounded-[22px] px-6 py-8 text-center lg:h-full 2xl:rounded-[32px]" style="background:radial-gradient(ellipse at top, ${accent}73, #0e1a14 68%)"><div class="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold" style="color:${accent};background:${accent}29">${c.matchFinished?trophy:''}${escapeHtml(badge)}</div>${avgLine?`<div class="mt-3 rounded-full bg-white/10 px-4 py-2 text-sm font-bold tabular-nums">${escapeHtml(avgLine)}</div>`:''}<div class="relative mt-6 w-fit">${mark}${c.matchFinished?`<span class="absolute -right-1 -bottom-1 grid size-9 place-items-center rounded-full text-[#0b1a13]" style="background:${accent}">${trophy}</span>`:''}</div><h2 class="mt-5 text-[clamp(40px,6vh,76px)] leading-none font-extrabold">${escapeHtml(name)}</h2><p class="mt-2 text-[clamp(18px,2.4vh,30px)] text-white/65">${outcome}</p></section>`;
+    const mark=face(name,portrait(m.players[c.winner]),`${averageBoard?'size-[clamp(64px,9vh,104px)] text-3xl':'size-[clamp(88px,14vh,148px)] text-4xl'} text-white`,`style="background:${accent}24;box-shadow:0 0 0 6px ${accent}24"`);
+    const hero=`<section class="flex min-h-[280px] flex-col overflow-y-auto rounded-[22px] px-6 py-6 text-center lg:h-full 2xl:rounded-[32px]" style="background:radial-gradient(ellipse at top, ${accent}73, #0e1a14 68%)"><div class="m-auto flex w-full flex-col items-center"><div class="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold" style="color:${accent};background:${accent}29">${c.matchFinished?trophy:''}${escapeHtml(badge)}</div>${averageBoard}<div class="relative mt-5 w-fit">${mark}${c.matchFinished?`<span class="absolute -right-1 -bottom-1 grid size-9 place-items-center rounded-full text-[#0b1a13]" style="background:${accent}">${trophy}</span>`:''}</div><h2 class="mt-4 text-[clamp(32px,4.6vh,56px)] leading-none font-extrabold">${escapeHtml(name)}</h2><p class="mt-1 text-[clamp(16px,2.2vh,26px)] text-white/65">${outcome}</p></div></section>`;
     const side=`<aside class="match-glass flex min-h-0 flex-col justify-center gap-4 overflow-y-auto rounded-[22px] p-4 lg:h-full lg:[scrollbar-width:none] 2xl:rounded-[32px] 2xl:p-5">${checkout}<div class="overflow-hidden rounded-[20px] bg-white/[.07]">${heads}${rows}</div></aside>`;
     return `<div class="${stageGrid} bg-[#0e1a14]">${hero}${side}</div>`;
   };
@@ -1053,7 +1085,7 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
     const line=m.players.map((p,i)=>{
       const primary=playsSets?p.sets:p.legs;
       const word=playsSets?czWord(primary,'set','sety','setů'):czWord(primary,'leg','legy','legů');
-      return `<div class="flex min-w-0 flex-1 flex-col items-center gap-1">${face(p.name,p.photo,'size-11 text-base text-white','style="background:rgba(255,255,255,.08)"')}<b class="text-[clamp(40px,6vh,72px)] leading-none font-extrabold tabular-nums" style="color:${winner===i?MC.amber:'#fff'}">${primary}</b><span class="text-[11px] font-bold tracking-wide text-white/45 uppercase">${word}</span><span class="max-w-full truncate text-sm text-white/70">${escapeHtml(p.name)}</span></div>${i<m.players.length-1?'<span class="self-center px-1 text-3xl font-bold text-white/30">:</span>':''}`;
+      return `<div class="flex min-w-0 flex-1 flex-col items-center gap-1">${face(p.name,portrait(p),'size-11 text-base text-white','style="background:rgba(255,255,255,.08)"')}<b class="text-[clamp(40px,6vh,72px)] leading-none font-extrabold tabular-nums" style="color:${winner===i?MC.amber:'#fff'}">${primary}</b><span class="text-[11px] font-bold tracking-wide text-white/45 uppercase">${word}</span><span class="max-w-full truncate text-sm text-white/70">${escapeHtml(p.name)}</span></div>${i<m.players.length-1?'<span class="self-center px-1 text-3xl font-bold text-white/30">:</span>':''}`;
     }).join('');
     const chip=(value,label)=>`<span class="flex flex-col items-center gap-1 rounded-2xl bg-white/[.06] px-2 py-3"><b class="text-[clamp(20px,2.6vh,32px)] leading-none font-extrabold tabular-nums">${value}</b><span class="text-center text-[10px] font-bold tracking-wide text-white/45 uppercase">${label}</span></span>`;
     const cards=order.map(i=>{
@@ -1071,10 +1103,10 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
         ?chip(best,'Nejlepší kolo')+chip(checkout||'—','Checkout')+chip(n180,'180')+chip(busts,'Přehozy')+chip(darts,'Šipky')+chip(checks.length,'Zavření')
         :chip(escapeHtml(String(p.score)),'Skóre')+chip(visits.length,'Kola')+chip(darts,'Šipky');
       const record=playsSets?`${cz(p.sets,'set','sety','setů')} · ${cz(p.legs,'leg','legy','legů')}`:cz(p.legs,'leg','legy','legů');
-      return `<article class="rounded-[22px] p-4 ${win?'bg-white/[.07] ring-1 ring-[#ff991a]/40':'bg-white/[.05]'}"><div class="flex items-center gap-3">${face(p.name,p.photo,'size-11 text-base text-white','style="background:rgba(255,255,255,.08)"')}<div class="min-w-0 flex-1"><div class="flex items-center gap-2"><b class="truncate text-lg">${escapeHtml(p.name)}</b>${win?`<span class="text-[#ff991a]">${trophy}</span>`:''}</div><div class="text-sm text-white/55">${record}${darts?` · ${cz(darts,'šipka','šipky','šipek')}`:''}</div></div>${avg!=null?`<div class="text-right"><b class="block text-3xl leading-none font-extrabold text-[#4dd984] tabular-nums">${avg}</b><span class="text-xs text-white/45">průměr</span></div>`:''}</div><div class="mt-4 grid grid-cols-3 gap-2">${stats}</div></article>`;
+      return `<article class="rounded-[22px] p-4 ${win?'bg-white/[.07] ring-1 ring-[#ff991a]/40':'bg-white/[.05]'}"><div class="flex items-center gap-3">${face(p.name,portrait(p),'size-11 text-base text-white','style="background:rgba(255,255,255,.08)"')}<div class="min-w-0 flex-1"><div class="flex items-center gap-2"><b class="truncate text-lg">${escapeHtml(p.name)}</b>${win?`<span class="text-[#ff991a]">${trophy}</span>`:''}</div><div class="text-sm text-white/55">${record}${darts?` · ${cz(darts,'šipka','šipky','šipek')}`:''}</div></div>${avg!=null?`<div class="text-right"><b class="block text-3xl leading-none font-extrabold text-[#4dd984] tabular-nums">${avg}</b><span class="text-xs text-white/45">průměr</span></div>`:''}</div><div class="mt-4 grid grid-cols-3 gap-2">${stats}</div></article>`;
     }).join('');
     const hero=winner!=null
-      ?`<div class="relative mx-auto w-fit">${face(name,m.players[winner].photo,'size-[clamp(88px,14vh,148px)] text-4xl text-white','style="background:rgba(255,153,26,.16);box-shadow:0 0 0 3px #ff991a"')}<span class="absolute -right-1 -bottom-1 grid size-9 place-items-center rounded-full bg-[#ff991a] text-[#0b1a13]">${trophy}</span></div>`
+      ?`<div class="relative mx-auto w-fit">${face(name,portrait(m.players[winner]),'size-[clamp(88px,14vh,148px)] text-4xl text-white','style="background:rgba(255,153,26,.16);box-shadow:0 0 0 3px #ff991a"')}<span class="absolute -right-1 -bottom-1 grid size-9 place-items-center rounded-full bg-[#ff991a] text-[#0b1a13]">${trophy}</span></div>`
       :`<span class="grid size-24 place-items-center rounded-full bg-white/10 text-4xl font-bold text-white/70">=</span>`;
     const spot=`<section class="flex min-h-[280px] flex-col items-center justify-center rounded-[22px] px-6 py-8 text-center lg:h-full 2xl:rounded-[32px]" style="background:radial-gradient(ellipse at top, rgba(255,153,26,.45), #0e1a14 68%)">${hero}<div class="mt-5 text-sm font-semibold text-[#ff991a]">${winner!=null?'Vítěz zápasu':'Remíza'}</div><h2 class="mt-1 text-[clamp(40px,6vh,76px)] leading-none font-extrabold">${escapeHtml(name)}</h2><p class="mt-2 text-sm text-white/55">${escapeHtml([m.mode==='x01'?'X01':m.mode==='cricket'?'Cricket':m.mode==='aroundClock'?'Kolem hodin':'Count Up',m.title].filter(Boolean).join(' · '))}</p><div class="mx-auto mt-6 flex w-full max-w-xl items-center justify-center">${line}</div></section>`;
     const side=`<aside class="match-glass flex min-h-0 flex-col gap-3 overflow-y-auto rounded-[22px] p-4 lg:h-full lg:[scrollbar-width:none] 2xl:rounded-[32px] 2xl:p-5"><h3 class="shrink-0 text-xs font-bold tracking-wider text-white/55 uppercase">Hráči</h3><div class="flex flex-col gap-3">${cards}</div></aside>`;
@@ -1110,7 +1142,7 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
       return;
     }
     const ceremony=ceremonyOf(m);
-    const photos=m.players.map(p=>safePhoto(p.photo)?1:0).join('');
+    const photos=m.players.map(p=>portrait(p)?1:0).join('');
     if(m.status==='finished'){
       const known=cover.key==='c:'+m.id||cover.key==='r:'+m.id;
       if(!known){
@@ -1125,14 +1157,31 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
         }else cover.key='r:'+m.id;
       }
       const phase=cover.key.startsWith('c:')?'ceremony':'result';
-      if(phase==='ceremony'&&ceremony) showCover('c:'+m.id+':'+photos,ceremonyView(m,ceremony));
+      if(phase==='ceremony'&&ceremony) showCover('c:'+m.id+':'+photos+':'+legAvgSig(m),ceremonyView(m,ceremony));
       else showCover('r:'+m.id+':'+photos,resultView(m));
       return;
     }
     clearTimeout(cover.timer);
     cover={key:'',timer:0};
-    if(ceremony) showCover('l:'+m.id+':'+m.set+':'+m.leg+':'+ceremony.winner+':'+photos,ceremonyView(m,ceremony));
+    if(ceremony) showCover('l:'+m.id+':'+m.set+':'+m.leg+':'+ceremony.winner+':'+photos+':'+legAvgSig(m),ceremonyView(m,ceremony));
     else hideCover();
+  };
+
+  // Než padne první šipka dalšího legu, průměr toho předchozího zůstane pod scoreboardem.
+  const lastLegBar=m=>{
+    if(m.mode!=='x01'||m.status!=='live'||m.paused||m.winner!=null) return '';
+    if((m.currentDarts||[]).length||ceremonyOf(m)) return '';
+    const started=withLegs(m,m.visits||[]).some(v=>+v.leg===+m.leg&&+v.set===(m.set||1));
+    if(started) return '';
+    const prev=previousLeg(m);
+    if(!prev||prev.avgs.every(n=>n==null)) return '';
+    const title=(m.setsToWin>1?`Set ${prev.set} · `:'')+`Leg ${prev.leg}`;
+    const bits=m.players.map((p,i)=>{
+      const n=prev.avgs[i];
+      const win=i===prev.winner;
+      return `<span class="flex min-w-0 items-center gap-[.35em]"><i class="size-[.35em] shrink-0 rounded-full" style="background:${playerColor(i)}" aria-hidden="true"></i><span class="max-w-[8em] truncate font-semibold text-white/70" style="font-size:.42em">${escapeHtml(p.name)}</span><b class="leading-none font-extrabold tabular-nums" style="color:${win?playerColor(i):'#fff'}">${n==null?'—':n.toFixed(1)}</b></span>`;
+    }).join('');
+    return `<div class="match-glass flex flex-wrap items-center justify-center gap-x-[.8em] gap-y-1 rounded-[14px] px-[.55em] py-[.35em] text-[clamp(28px,4.2vh,64px)] 2xl:rounded-[20px]" aria-label="Průměr za předchozí leg"><span class="font-bold tracking-[.14em] text-white/45 uppercase" style="font-size:.34em">${escapeHtml(title)} · průměr</span>${bits}</div>`;
   };
 
   const paintBadge=m=>{
@@ -1163,7 +1212,7 @@ ${finished?hint:`<span class="flex items-center gap-3"><span class="text-[10px] 
     $('#live-title').textContent=matchup(m);
     $('#live-progress').innerHTML=progressStrip(m);
     paintPlayers(m);
-    $('#live-strip').innerHTML=(m.mode==='cricket'&&m.numbers.length?cricketCard(m):'')+(finished?'':throwStrip(m));
+    $('#live-strip').innerHTML=(m.mode==='cricket'&&m.numbers.length?cricketCard(m):'')+(finished?'':lastLegBar(m)+throwStrip(m));
     const box=$('#live-visits');
     const nearTop=box.scrollTop<48;
     const height=box.scrollHeight,top=box.scrollTop;
