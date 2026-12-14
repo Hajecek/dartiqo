@@ -366,6 +366,13 @@ final class SafetyAdminController
         });
     }
 
+    /** /app/admin: vstup do administrace. */
+    public function home(): never
+    {
+        $this->requireAdmin();
+        app()->redirect('/app/admin/safety');
+    }
+
     // ------------------------------------------------------------------ Pomocné
 
     /** @return array<string, mixed> */

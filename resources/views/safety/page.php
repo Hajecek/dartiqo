@@ -4,14 +4,13 @@ require_once __DIR__ . '/_helpers.php';
 /** @var string $tab @var array<string, string> $tabs @var bool $installed @var array{status: string, message: string}|null $flash */
 ?>
 <main class="mx-auto w-full max-w-6xl">
-<a class="link-accent mb-6" href="<?= e(url('/app/career')) ?>"><?= dartiqo_i('back') ?>Kariéra</a>
 <header class="flex flex-wrap items-end justify-between gap-3">
 <div>
 <p class="eyebrow">Safety Shield</p>
 <h1>Trust &amp; Safety Center</h1>
 <p class="mt-1 text-sm text-zinc-400">Moderace obsahu, reporty, sankce hráčů a nastavení kontrol. Každý zásah se zapisuje do auditu.</p>
 </div>
-<a class="btn-ghost" href="<?= e(url('/app/admin/career')) ?>"><?= dartiqo_i('gear') ?>Správa kariéry</a>
+<a class="btn-ghost" href="<?= e(url('/app')) ?>"><?= dartiqo_i('back') ?>Zpět do aplikace</a>
 </header>
 
 <nav class="seg mt-6" aria-label="Sekce Trust &amp; Safety Center">

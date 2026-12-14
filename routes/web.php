@@ -61,6 +61,8 @@ $router->post('/app/career/{id}/sponsors/{sponsorId}', [CareerController::class,
 $router->get('/app/career/{id}/players/{playerId}', [CareerController::class, 'section']);
 $router->get('/app/career/{id}/tournaments/{tournamentId}', [CareerController::class, 'section']);
 $router->get('/app/career/{id}/{section}', [CareerController::class, 'section']);
+// Administrace: vstup vede do Trust & Safety Center (ostatním 404, řeší controller).
+$router->get('/app/admin', [SafetyAdminController::class, 'home']);
 $router->get('/app/admin/career', [CareerController::class, 'admin']);
 $router->post('/app/admin/career/import', [CareerController::class, 'import']);
 $router->post('/app/admin/career/ranking/{code}', [CareerController::class, 'adminUpdate']);

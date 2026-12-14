@@ -46,7 +46,35 @@ final class TrustCenter
     // ------------------------------------------------------------------ Přehled
 
     /** @return array<string, mixed> */
-    public function overview(string $period): array
+/**
+     * Kolik čeká na člověka: obsah k posouzení, nahlášený obsah, odvolání. Pro odznaky v menu admina.
+     * Bez nainstalovaných tabulek nebo při chybě DB vrátí nuly, menu se kvůli tomu nesmí rozbít.
+     *
+     * @return array{queue: int, reports: int, appeals: int, total: int}
+     */
+    public static function pendingCounts(): array
+    {
+        static $cached = null;
+        if ($cached !== null) {
+            return $cached;
+        }
+        $zero = ['queue' => 0, 'reports' => 0, 'appeals' => 0, 'total' => 0];
+        try {
+            $db = social_db();
+            if (!self::installedIn($db)) {
+                return $cached = $zero;
+            }
+            $queue = (int) ($db->fetch("SELECT COUNT(*) AS n FROM moderation_jobs WHERE superseded = 0 AND state IN ('UNDER_REVIEW', 'ERROR')")['n'] ?? 0);
+            $reports = (int) ($db->fetch("SELECT COUNT(*) AS n FROM (SELECT 1 FROM moderation_reports WHERE status IN ('open', 'reviewing') GROUP BY content_type, content_id) g")['n'] ?? 0);
+            $appeals = (int) ($db->fetch("SELECT COUNT(*) AS n FROM moderation_appeals WHERE status = 'pending'")['n'] ?? 0);
+
+            return $cached = ['queue' => $queue, 'reports' => $reports, 'appeals' => $appeals, 'total' => $queue + $reports + $appeals];
+        } catch (\Throwable) {
+            return $cached = $zero;
+        }
+    }
+
+        public function overview(string $period): array
     {
         $hours = self::PERIODS[$period] ?? self::PERIODS['7d'];
         $since = gmdate('Y-m-d H:i:s', time() - $hours * 3600);
