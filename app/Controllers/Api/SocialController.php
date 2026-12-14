@@ -216,7 +216,7 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true, 'settings' => $this->service()->settings((int) $user['id'])]);
     }
 
-    /** POST /social/settings  {"audience"?, "comments"?, "reposts"?} */
+    /** POST /social/settings  {"audience"?, "comments"?, "reposts"?, "activity"?} */
     public function saveSettings(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);

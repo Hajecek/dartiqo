@@ -116,6 +116,26 @@ final class MessageRepository
         return $this->db->fetch('SELECT * FROM social_conversations WHERE id = ? FOR UPDATE', [$id]);
     }
 
+    /**
+     * Kdo z hráčů vypnul „Ukazovat, kdy jsem aktivní“ (bez řádku nastavení = zapnuto).
+     *
+     * @param list<int> $userIds
+     * @return array<int, true>
+     */
+    public function activityHidden(array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_map('intval', $userIds)));
+        if ($userIds === []) {
+            return [];
+        }
+        $rows = $this->db->fetchAll(
+            'SELECT user_id FROM social_settings WHERE show_activity = 0 AND user_id IN (' . implode(',', array_fill(0, count($userIds), '?')) . ')',
+            $userIds
+        );
+
+        return array_fill_keys(array_map(static fn (array $r): int => (int) $r['user_id'], $rows), true);
+    }
+
     /** @return array<string, mixed>|null */
     public function member(int $conversationId, int $userId): ?array
     {

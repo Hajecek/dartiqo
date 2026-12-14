@@ -165,8 +165,10 @@ final class MessageService
         $more = count($rows) > self::PAGE;
         $rows = array_slice($rows, 0, self::PAGE);
 
+        $activity = $this->lastActive($viewer, $rows);
+
         return [
-            'conversations' => array_map(fn (array $row): array => $this->conversationPayload($viewer, $row), $rows),
+            'conversations' => array_map(fn (array $row): array => $this->conversationPayload($viewer, $row, $activity), $rows),
             'nextCursor' => $more ? (int) $rows[self::PAGE - 1]['last_message_id'] : null,
         ] + $this->unread($viewer, false);
     }
@@ -372,12 +374,55 @@ final class MessageService
     }
 
     /**
+     * Kdy byl druhý hráč naposledy aktivní, pro každou konverzaci (jedním dotazem na stránku).
+     * Jen přijaté konverzace, jen když to mají zapnuté oba a nejsou v blokaci.
+     *
+     * @param list<array<string, mixed>> $rows řádky social_conversations
+     * @return array<int, string> id konverzace => ISO 8601 (UTC)
+     */
+    private function lastActive(int $viewer, array $rows): array
+    {
+        $others = [];
+        foreach ($rows as $row) {
+            if ($row['state'] === 'active') {
+                $others[(int) $row['id']] = self::otherId($viewer, $row);
+            }
+        }
+        if ($others === []) {
+            return [];
+        }
+        $hidden = $this->repo->activityHidden([$viewer, ...array_values($others)]);
+        if (isset($hidden[$viewer])) {
+            return [];
+        }
+        $blocked = array_flip($this->people->blockedIds($viewer));
+        $others = array_filter($others, static fn (int $id): bool => !isset($hidden[$id]) && !isset($blocked[$id]));
+        $seen = $this->people->lastActive(array_values($others));
+        $out = [];
+        foreach ($others as $conversationId => $otherId) {
+            if (isset($seen[$otherId])) {
+                $out[$conversationId] = self::iso($seen[$otherId]);
+            }
+        }
+
+        return $out;
+    }
+
+    /** @param array<string, mixed> $row řádek social_conversations */
+    private static function otherId(int $viewer, array $row): int
+    {
+        return (int) $row['user_low'] === $viewer ? (int) $row['user_high'] : (int) $row['user_low'];
+    }
+
+    /**
      * @param array<string, mixed> $row řádek social_conversations
+     * @param array<int, string>|null $activity předpočítané lastActive() pro stránku; null = spočítat pro tento řádek
      * @return array<string, mixed>
      */
-    private function conversationPayload(int $viewer, array $row): array
+    private function conversationPayload(int $viewer, array $row, ?array $activity = null): array
     {
-        $otherId = (int) $row['user_low'] === $viewer ? (int) $row['user_high'] : (int) $row['user_low'];
+        $activity ??= $this->lastActive($viewer, [$row]);
+        $otherId = self::otherId($viewer, $row);
         $id = (int) $row['id'];
         $mine = $this->repo->member($id, $viewer) ?? [];
         $theirs = $this->repo->member($id, $otherId) ?? [];
@@ -399,6 +444,8 @@ final class MessageService
             // Dokud žádost nikdo nepřijal, pisatel neví, jestli ji druhý četl.
             'otherLastReadCursor' => $outgoing || ($theirs['last_read_message_id'] ?? null) === null ? null : (int) $theirs['last_read_message_id'],
             'updatedAt' => self::iso((string) ($row['last_message_at'] ?? $row['created_at'])),
+            // Kdy byl druhý naposledy v aplikaci (ISO 8601 UTC), nebo null: žádost, vypnuté u kohokoli z nich, neznámé.
+            'lastActiveAt' => $activity[$id] ?? null,
         ];
     }
 

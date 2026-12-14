@@ -139,6 +139,32 @@ final class SocialPeople
         return $out;
     }
 
+    /**
+     * Kdy byli hráči naposledy v aplikaci: nejnovější použití jejich přihlašovacího tokenu (UTC).
+     * Token se zapisuje nejvýš jednou za 5 min, takže čas je přesný jen na minuty.
+     *
+     * @param list<int> $ids
+     * @return array<int, string> id => DATETIME (UTC); kdo token nikdy nepoužil, chybí
+     */
+    public function lastActive(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->main->fetchAll(
+            'SELECT user_id, MAX(last_used_at) AS at FROM api_tokens
+             WHERE last_used_at IS NOT NULL AND user_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')
+             GROUP BY user_id',
+            $ids
+        ) as $row) {
+            $out[(int) $row['user_id']] = (string) $row['at'];
+        }
+
+        return $out;
+    }
+
     /** @return array<string, mixed>|null řádek Momentu autora */
     public function moment(int $userId, string $clientId): ?array
     {

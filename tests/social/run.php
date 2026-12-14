@@ -460,7 +460,7 @@ check('public post can be reposted', $svcP->show($dana, $open)['canRepost'] === 
 check('privacy only by author', throws(fn () => $svcP->privacy($dana, $open, ['audience' => 'me'])));
 $changed = $svcP->privacy($eva, $onlyMe, ['audience' => 'everyone', 'comments' => 'friends']);
 check('privacy changed', $changed['audience'] === 'everyone' && $changed['commentPolicy'] === 'friends' && $svcP->show($dana, $onlyMe)['canComment'] === false);
-check('settings default', $svcP->settings($eva) === ['audience' => 'everyone', 'comments' => 'everyone', 'reposts' => true, 'privateProfile' => false]);
+check('settings default', $svcP->settings($eva) === ['audience' => 'everyone', 'comments' => 'everyone', 'reposts' => true, 'activity' => true, 'privateProfile' => false]);
 $saved = $svcP->saveSettings($eva, ['audience' => 'friends', 'reposts' => false]);
 check('settings saved', $saved['audience'] === 'friends' && $saved['comments'] === 'everyone' && $saved['reposts'] === false);
 check('bad settings refused', throws(fn () => $svcP->saveSettings($eva, ['comments' => 'all'])));

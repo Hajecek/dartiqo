@@ -390,7 +390,7 @@ final class SocialRepository
         $this->db->query('UPDATE social_posts SET audience = ?, comment_policy = ? WHERE id = ?', [$audience, $comments, $postId]);
     }
 
-    /** @return array{audience: string, comments: string, reposts: bool} */
+    /** @return array{audience: string, comments: string, reposts: bool, activity: bool} */
     public function settings(int $userId): array
     {
         $row = $this->db->fetch('SELECT * FROM social_settings WHERE user_id = :u', ['u' => $userId]);
@@ -399,6 +399,7 @@ final class SocialRepository
             'audience' => (string) ($row['default_audience'] ?? 'everyone'),
             'comments' => (string) ($row['default_comments'] ?? 'everyone'),
             'reposts' => (bool) ($row['allow_reposts'] ?? true),
+            'activity' => (bool) ($row['show_activity'] ?? true),
         ];
     }
 
@@ -416,13 +417,14 @@ final class SocialRepository
         return array_fill_keys(array_map(static fn (array $r): int => (int) $r['user_id'], $rows), true);
     }
 
-    /** @param array{audience: string, comments: string, reposts: bool} $settings */
+    /** @param array{audience: string, comments: string, reposts: bool, activity: bool} $settings */
     public function saveSettings(int $userId, array $settings): void
     {
         $this->db->query(
-            'INSERT INTO social_settings (user_id, default_audience, default_comments, allow_reposts) VALUES (?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE default_audience = VALUES(default_audience), default_comments = VALUES(default_comments), allow_reposts = VALUES(allow_reposts)',
-            [$userId, $settings['audience'], $settings['comments'], (int) $settings['reposts']]
+            'INSERT INTO social_settings (user_id, default_audience, default_comments, allow_reposts, show_activity) VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE default_audience = VALUES(default_audience), default_comments = VALUES(default_comments),
+                allow_reposts = VALUES(allow_reposts), show_activity = VALUES(show_activity)',
+            [$userId, $settings['audience'], $settings['comments'], (int) $settings['reposts'], (int) $settings['activity']]
         );
     }
 

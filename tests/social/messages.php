@@ -710,5 +710,50 @@ check('client_id replay same pair returns original', $rcS->send($ra, $pid('rcb')
 check('client_id replay other recipient refused', throws(fn () => $rcS->send($ra, $pid('rcc'), 'rc-1', 'Ahoj C')));
 check('client_id replay other recipient: no message to C', $rcS->with($ra, $pid('rcc'))['conversation'] === null);
 
+// Kdy byl hráč naposledy aktivní: jen přijatá konverzace a jen když to mají zapnuté oba.
+$token = static function (int $userId, ?string $lastUsed) use ($main): void {
+    $main->insert('api_tokens', ['user_id' => $userId, 'token_hash' => bin2hex(random_bytes(32)), 'name' => 'test', 'last_used_at' => $lastUsed, 'expires_at' => gmdate('Y-m-d H:i:s', time() + 86400)]);
+};
+$laS = new MessageService(new MessageRepository($social), new SocialPeople($main));
+$laSettings = new App\Social\SocialService(new App\Social\SocialRepository($social), new SocialPeople($main), new App\Social\SocialPhotoStorage());
+$la = $user('laa');
+$lb = $user('lab');
+$friends($la, $lb);
+$token($lb, '2026-12-14 10:00:00');
+$token($lb, '2026-12-14 11:30:00');
+$token($lb, null);
+$token($la, '2026-12-14 09:00:00');
+$laFirst = $laS->send($la, $pid('lab'), 'la-1', 'Ahoj');
+check('last active: active conversation shows latest token use', $laFirst['conversation']['state'] === 'active' && $laFirst['conversation']['lastActiveAt'] === '2026-12-14T11:30:00Z');
+check('last active: other side sees mine', $laS->with($lb, $pid('laa'))['conversation']['lastActiveAt'] === '2026-12-14T09:00:00Z');
+$laList = array_values(array_filter($laS->list($la, 'inbox', null)['conversations'], fn (array $c): bool => $c['id'] === $laFirst['conversation']['id']));
+check('last active: list carries it', ($laList[0]['lastActiveAt'] ?? null) === '2026-12-14T11:30:00Z');
+check('last active: messages carries it', $laS->messages($la, $laFirst['conversation']['id'], null, null)['conversation']['lastActiveAt'] === '2026-12-14T11:30:00Z');
+check('settings: activity default on', $laSettings->settings($lb)['activity'] === true);
+// Druhý to vypne: nevidím ho já, a on nevidí mě.
+$offSaved = $laSettings->saveSettings($lb, ['activity' => false]);
+check('settings: activity saved off', $offSaved['activity'] === false && $laSettings->settings($lb)['activity'] === false && $offSaved['reposts'] === true);
+check('last active: other off -> null', $laS->with($la, $pid('lab'))['conversation']['lastActiveAt'] === null);
+check('last active: viewer off -> null', $laS->with($lb, $pid('laa'))['conversation']['lastActiveAt'] === null);
+$laList = array_values(array_filter($laS->list($la, 'inbox', null)['conversations'], fn (array $c): bool => $c['id'] === $laFirst['conversation']['id']));
+check('last active: list null when other off', array_key_exists('lastActiveAt', $laList[0] ?? []) && $laList[0]['lastActiveAt'] === null);
+check('settings: activity back on', $laSettings->saveSettings($lb, ['activity' => 'true'])['activity'] === true);
+check('last active: back on shows again', $laS->with($la, $pid('lab'))['conversation']['lastActiveAt'] === '2026-12-14T11:30:00Z');
+$laSettings->saveSettings($la, ['activity' => false]);
+check('last active: my own switch off hides theirs', $laS->with($la, $pid('lab'))['conversation']['lastActiveAt'] === null);
+$laSettings->saveSettings($la, ['activity' => true]);
+// Žádost (oba směry) nic neukazuje.
+$lc = $user('lac');
+$token($lc, '2026-12-14 11:00:00');
+$laReq = $laS->send($la, $pid('lac'), 'la-2', 'Ahoj cizinče');
+check('last active: outgoing request -> null', $laReq['conversation']['state'] === 'request' && $laReq['conversation']['lastActiveAt'] === null);
+check('last active: incoming request -> null', $laS->with($lc, $pid('laa'))['conversation']['lastActiveAt'] === null);
+$laReqs = $laS->list($lc, 'requests', null)['conversations'];
+check('last active: requests list -> null', $laReqs !== [] && array_reduce($laReqs, fn (bool $ok, array $c): bool => $ok && $c['lastActiveAt'] === null, true));
+// Bez tokenu = neznámé.
+$ld = $user('lad');
+$friends($la, $ld);
+check('last active: never used token -> null', $laS->send($la, $pid('lad'), 'la-3', 'Ahoj')['conversation']['lastActiveAt'] === null);
+
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

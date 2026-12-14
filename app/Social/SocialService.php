@@ -1210,7 +1210,7 @@ final class SocialService
     /**
      * Moje nastavení soukromí; privateProfile je z hlavního účtu (mění se přes /me).
      *
-     * @return array{audience: string, comments: string, reposts: bool, privateProfile: bool}
+     * @return array{audience: string, comments: string, reposts: bool, activity: bool, privateProfile: bool}
      */
     public function settings(int $userId): array
     {
@@ -1219,7 +1219,7 @@ final class SocialService
 
     /**
      * @param array<string, mixed> $input jen pole, která se mění
-     * @return array{audience: string, comments: string, reposts: bool, privateProfile: bool}
+     * @return array{audience: string, comments: string, reposts: bool, activity: bool, privateProfile: bool}
      */
     public function saveSettings(int $userId, array $input): array
     {
@@ -1232,6 +1232,9 @@ final class SocialService
         }
         if (array_key_exists('reposts', $input)) {
             $settings['reposts'] = filter_var($input['reposts'], FILTER_VALIDATE_BOOLEAN);
+        }
+        if (array_key_exists('activity', $input)) {
+            $settings['activity'] = filter_var($input['activity'], FILTER_VALIDATE_BOOLEAN);
         }
         $this->repo->saveSettings($userId, $settings);
 
