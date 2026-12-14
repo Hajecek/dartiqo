@@ -23,7 +23,7 @@ use InvalidArgumentException;
 final class ReportService
 {
     public const REASONS = ['spam', 'offensive_language', 'harassment', 'hate_speech', 'nudity', 'violence', 'impersonation', 'scam', 'other'];
-    public const TARGETS = ['post', 'comment', 'story', 'profile'];
+    public const TARGETS = ['post', 'comment', 'story', 'profile', 'message'];
     /** Starší aplikace posílá původní důvody. */
     private const LEGACY = ['abuse' => 'harassment', 'inappropriate' => 'nudity', 'spam' => 'spam', 'other' => 'other'];
 

@@ -9,6 +9,7 @@ use App\Safety\Adapters\AvatarAdapter;
 use App\Safety\Adapters\BioAdapter;
 use App\Safety\Adapters\CommentAdapter;
 use App\Safety\Adapters\ContentAdapter;
+use App\Safety\Adapters\MessageAdapter;
 use App\Safety\Adapters\PostAdapter;
 use App\Safety\Adapters\ProfileAdapter;
 use App\Safety\Adapters\ProfileNameAdapter;
@@ -69,7 +70,7 @@ final class SafetyShield
         $names = new ProfileNameAdapter($main);
         $bio = new BioAdapter($social);
         $avatar = new AvatarAdapter($main);
-        foreach ([new PostAdapter($social, $main), new CommentAdapter($social), new StoryAdapter($social), $bio, $names, $avatar, new ProfileAdapter($main, $names, $bio, $avatar)] as $adapter) {
+        foreach ([new PostAdapter($social, $main), new CommentAdapter($social), new MessageAdapter($social), new StoryAdapter($social), $bio, $names, $avatar, new ProfileAdapter($main, $names, $bio, $avatar)] as $adapter) {
             $this->register($adapter);
         }
     }
@@ -177,7 +178,7 @@ final class SafetyShield
     /**
      * Smí hráč teď publikovat? Kontroluje sankce a rate limit dané akce (vynucuje server, ne klient).
      *
-     * @param 'post'|'comment'|'story'|'profile'|'report' $action
+     * @param 'post'|'comment'|'story'|'profile'|'report'|'message' $action
      */
     public function assertCanPublish(int $userId, string $action): void
     {
@@ -188,6 +189,7 @@ final class SafetyShield
                 $this->rates->hit($userId, 'comment_m', $this->settings->int('rate_comments_per_minute'), 60);
                 $this->rates->hit($userId, 'comment_h', $this->settings->int('rate_comments_per_hour'), 3600);
             })(),
+            'message' => $this->rates->hit($userId, 'message_m', $this->settings->int('rate_messages_per_minute'), 60),
             'story' => $this->rates->hit($userId, 'story', $this->settings->int('rate_stories_per_hour'), 3600),
             'profile' => $this->rates->hit($userId, 'profile', $this->settings->int('rate_profile_changes_per_hour'), 3600),
             default => null,

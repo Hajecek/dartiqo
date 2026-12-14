@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Social\Messages;
 
+use App\Safety\Exceptions\ContentRejectedException;
+use App\Safety\ModerationState;
 use App\Safety\SafetyShield;
 use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
@@ -28,7 +30,6 @@ final class MessageService
 
     private readonly MessageRules $rules;
 
-    // $shield zatím nepoužité: Safety Shield (lexikon, limity) se napojí v dalším kroku.
     public function __construct(
         private readonly MessageRepository $repo,
         private readonly SocialPeople $people,
@@ -54,6 +55,19 @@ final class MessageService
             return $this->result($from, $existing);
         }
         $text = self::cleanBody($body);
+        // Lexikon: čistý text bez vedlejších účinků, proto před založením konverzace. Automatický sken zpráv
+        // není, zprávy se kontrolují jen na nahlášení (ReportService).
+        if ($this->shield()->filter()->check($text)['action'] === 'reject') {
+            throw new ContentRejectedException([
+                'state' => ModerationState::REJECTED,
+                'jobId' => null,
+                'reason' => 'community_guidelines',
+                'canAppeal' => false,
+                'canEdit' => true,
+                'appeal' => null,
+                'support' => false,
+            ]);
+        }
         $recipient = $this->people->userByPublicId($toPublicId);
         if ($recipient === null) {
             throw new SocialNotFound('Hráč neexistuje.');
@@ -75,6 +89,14 @@ final class MessageService
             $verdict = $this->rules->canMessage($from, $to, $conversation);
             if (!$verdict['can']) {
                 throw new InvalidArgumentException(self::REFUSALS[$verdict['reason']] ?? 'Zprávu nejde odeslat.');
+            }
+
+            // Sankce a limity až pro skutečně novou zprávu: opakování (idempotence) i odmítnutí pravidly se nepočítají.
+            // Počítadla jsou ve stejné DB jako transakce, takže pád dalšího kroku jejich zvýšení vrátí zpět.
+            $this->shield()->assertCanPublish($from, 'message');
+            if ($verdict['box'] !== 'inbox') {
+                // Povolená zpráva mimo inbox je vždy nová žádost (druhá zpráva před přijetím skončila v pravidlech).
+                $this->shield()->rates()->hit($from, 'message_request', $this->shield()->settings()->int('rate_message_requests_per_day'), 86400);
             }
 
             $now = gmdate('Y-m-d H:i:s');
@@ -101,6 +123,11 @@ final class MessageService
         });
 
         return $this->result($from, $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.'));
+    }
+
+    private function shield(): SafetyShield
+    {
+        return $this->shield ?? SafetyShield::instance();
     }
 
     /**

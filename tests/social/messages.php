@@ -106,6 +106,14 @@ foreach ($social->fetchAll('SHOW TABLES') as $row) {
 }
 (new CareerMigrator($social, $socialTest, $mainTest, $root . '/database/social/migrations', 'social_schema_migrations'))->migrate();
 
+// Safety Shield: náhradní klasifikátor, volné limity (konkrétní limity se testují zvlášť s vlastní instancí).
+require_once $root . '/tests/safety/FakeModeration.php';
+$safetySettings = new App\Safety\SafetySettings($social);
+foreach (['rate_messages_per_minute' => 100000, 'rate_message_requests_per_day' => 100000, 'reports_per_day' => 100000, 'report_min_account_age_hours' => 0] as $key => $value) {
+    $safetySettings->set($key, $value, null);
+}
+App\Safety\SafetyShield::setInstance(new App\Safety\SafetyShield($social, $main, $safetySettings, new Tests\Safety\FakeModeration()));
+
 $user = static function (string $name, string $visibility = 'public') use ($main): int {
     return $main->insert('users', [
         'public_id' => str_pad($name, 24, '0'),
@@ -520,6 +528,72 @@ $s->hide($cb, $hcUuid);
 $s->accept($cb, $hcUuid);
 $acc = $s->list($cb, 'inbox', null);
 check('accept on hidden request restores it with history', count($acc['conversations']) === 1 && $acc['conversations'][0]['state'] === 'active' && count($s->messages($cb, $hcUuid, null, null)['messages']) === 1);
+
+// Safety Shield: lexikon, sankce, limity, nahlášení.
+$sa = $user('sfa');
+$sb = $user('sfb');
+$lex = throws(fn () => $msg->send($sa, $pid('sfb'), 'sf-1', 'Ty jsi ale kokot'), App\Safety\Exceptions\ContentRejectedException::class);
+check('lexicon: forbidden word rejected', $lex);
+check('lexicon: nothing stored', (int) $social->query('SELECT COUNT(*) FROM social_messages WHERE author_id = ' . $sa)->fetchColumn() === 0 && $social->fetch('SELECT 1 FROM social_conversations WHERE user_low = ? OR user_high = ?', [$sa, $sa]) === null);
+check('lexicon: clean text passes', !throws(fn () => $msg->send($sa, $pid('sfb'), 'sf-2', 'Ahoj, dáme zápas?')));
+
+$ban = $user('sfban');
+$bf = $user('sfbf');
+$friends($ban, $bf);
+$social->insert('user_restrictions', ['public_id' => App\Safety\Strikes\StrikeService::uuid(), 'user_id' => $ban, 'type' => 'publish_ban', 'reason' => 'test', 'ends_at' => gmdate('Y-m-d H:i:s', time() + 3600)]);
+check('publish_ban: send refused', throws(fn () => $msg->send($ban, $pid('sfbf'), 'sf-3', 'Ahoj'), App\Safety\Exceptions\RestrictedException::class));
+check('publish_ban: nothing stored', (int) $social->query('SELECT COUNT(*) FROM social_messages WHERE author_id = ' . $ban)->fetchColumn() === 0);
+
+// Konkrétní limity: vlastní instance Shieldu s přísnými hodnotami, po testu se vrací volná.
+$strict = new App\Safety\SafetySettings($social);
+$strict->set('rate_message_requests_per_day', 2, null);
+$strict->set('rate_messages_per_minute', 3, null);
+$strictShield = new App\Safety\SafetyShield($social, $main, $strict, new Tests\Safety\FakeModeration());
+$limited = new MessageService(new MessageRepository($social), new SocialPeople($main), $strictShield);
+$ra = $user('sfra');
+$r1 = $user('sfr1');
+$r2 = $user('sfr2');
+$r3 = $user('sfr3');
+$limited->send($ra, $pid('sfr1'), 'rl-1', 'Ahoj');
+$limited->send($ra, $pid('sfr2'), 'rl-2', 'Ahoj');
+check('request limit: third new request limited', throws(fn () => $limited->send($ra, $pid('sfr3'), 'rl-3', 'Ahoj'), App\Safety\Exceptions\RateLimitedException::class));
+check('request limit: refused request stored nothing', $social->fetch('SELECT 1 FROM social_messages WHERE author_id = ? AND client_id = ?', [$ra, 'rl-3']) === null);
+$hits = static fn (int $uid, string $action): int => (int) ($social->fetch('SELECT COALESCE(SUM(hits), 0) AS h FROM moderation_rate_counters WHERE user_id = ? AND action = ?', [$uid, $action])['h'] ?? 0);
+$before = $hits($ra, 'message_request');
+$limited->send($ra, $pid('sfr1'), 'rl-1', 'Ahoj');
+check('request limit: retry with same client_id does not count', $hits($ra, 'message_request') === $before && $before === 2);
+// Odmítnutá pravidly (druhá zpráva před přijetím) se do limitu nezapočítá.
+$m0 = $hits($ra, 'message_m');
+check('rules refusal: second message refused', throws(fn () => $limited->send($ra, $pid('sfr1'), 'rl-4', 'Haló?')));
+check('rules refusal: no rate hit', $hits($ra, 'message_m') === $m0 && $hits($ra, 'message_request') === 2);
+// Odpověď a zprávy v přijaté konverzaci nejsou žádosti; minutový limit platí.
+$mf = $user('sfm1');
+$mg = $user('sfm2');
+$friends($mf, $mg);
+$limited->send($mf, $pid('sfm2'), 'rm-1', 'a');
+$limited->send($mf, $pid('sfm2'), 'rm-2', 'b');
+$limited->send($mf, $pid('sfm2'), 'rm-3', 'c');
+check('minute limit: fourth message limited', throws(fn () => $limited->send($mf, $pid('sfm2'), 'rm-4', 'd'), App\Safety\Exceptions\RateLimitedException::class));
+check('friends messages are not requests', $hits($mf, 'message_request') === 0);
+$strict->set('rate_message_requests_per_day', 100000, null);
+$strict->set('rate_messages_per_minute', 100000, null);
+
+// Nahlášení zprávy.
+$da = $user('sfda');
+$db_ = $user('sfdb');
+$sent = $msg->send($da, $pid('sfdb'), 'rp-1', 'Nabízím sázky na zápasy');
+$reports = new App\Safety\Community\ReportService(App\Safety\SafetyShield::instance());
+check('report message passes', !throws(fn () => $reports->report($db_, 'message', $sent['message']['id'], 'spam', '')));
+check('report stored', $social->fetch("SELECT 1 FROM moderation_reports WHERE content_type = 'message' AND content_id = ? AND reporter_id = ?", [$sent['message']['id'], $db_]) !== null);
+check('report own message refused', throws(fn () => $reports->report($da, 'message', $sent['message']['id'], 'spam', '')));
+$adapter = App\Safety\SafetyShield::instance()->adapter('message');
+check('adapter: author', $adapter->authorOf($sent['message']['id']) === $da);
+check('adapter: describe text', str_contains($adapter->describe($sent['message']['id'], null)['text'], 'Nabízím sázky'));
+$adapter->apply($sent['message']['id'], 'APPROVED', null);
+check('adapter: public state keeps message', $social->fetch('SELECT deleted_at FROM social_messages WHERE uuid = ?', [$sent['message']['id']])['deleted_at'] === null);
+$adapter->apply($sent['message']['id'], 'REMOVED', null);
+$row = $social->fetch('SELECT deleted_at, moderation_state FROM social_messages WHERE uuid = ?', [$sent['message']['id']]);
+check('adapter: removed state hides message', $row['deleted_at'] !== null && $row['moderation_state'] === 'REMOVED');
 
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

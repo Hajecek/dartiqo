@@ -60,6 +60,9 @@ final class SafetySettings
         'rate_comments_per_minute' => 6,
         'rate_comments_per_hour' => 120,
         'rate_stories_per_hour' => 20,
+        // Zprávy 1:1: za minutu celkem a nové žádosti (první zpráva cizímu hráči) za den
+        'rate_messages_per_minute' => 30,
+        'rate_message_requests_per_day' => 20,
         'rate_profile_changes_per_hour' => 10,
         'duplicate_window_hours' => 24,
         'duplicate_max' => 3,
