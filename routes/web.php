@@ -206,6 +206,8 @@ $router->post('/api/v1/social/posts/{id}/opponent/lobby', [SocialController::cla
 $router->get('/api/v1/social/posts/{id}/challenge/leaderboard', [SocialController::class, 'challengeLeaderboard']);
 $router->get('/api/v1/social/posts/{id}/poll/voters', [SocialController::class, 'pollVoters']);
 $router->get('/api/v1/social/bookmarks', [SocialController::class, 'bookmarks']);
+$router->get('/api/v1/social/notifications', [SocialController::class, 'notifications']);
+$router->post('/api/v1/social/notifications/seen', [SocialController::class, 'notificationsSeen']);
 $router->get('/api/v1/social/posts/{id}/reactions', [SocialController::class, 'reactions']);
 $router->get('/api/v1/social/posts/{id}/reactions/{publicId}/photo', [SocialController::class, 'reactionPhoto']);
 $router->get('/api/v1/social/posts/{id}/comments', [SocialController::class, 'comments']);

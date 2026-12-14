@@ -10,6 +10,7 @@ use App\Social\SocialCareerAchievements;
 use App\Social\SocialMediaStorage;
 use App\Social\SocialMatchReader;
 use App\Social\SocialNotFound;
+use App\Social\SocialNotifications;
 use App\Social\SocialPayload;
 use App\Social\SocialPeople;
 use App\Social\SocialPhotoStorage;
@@ -328,6 +329,24 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true, 'options' => $this->service()->pollVoters((int) $user['id'], $this->uuid($params))]);
     }
 
+    /** GET /social/notifications: lajky, komentáře, odpovědi, sdílení, sledování a zmínky; počet nepřečtených. */
+    public function notifications(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->notificationsService()->list((int) $user['id']));
+    }
+
+    /** POST /social/notifications/seen: všechno do teď je přečtené. */
+    public function notificationsSeen(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(function () use ($user): array {
+            $this->notificationsService()->markSeen((int) $user['id']);
+
+            return ['ok' => true];
+        });
+    }
+
     /** GET /social/bookmarks?before= : moje uložené příspěvky. */
     public function bookmarks(Request $request, array $params = []): void
     {
@@ -588,6 +607,11 @@ final class SocialController extends ApiController
         $service->setClientKinds($kinds === [] ? null : array_values($kinds));
 
         return $service;
+    }
+
+    private function notificationsService(): SocialNotifications
+    {
+        return new SocialNotifications(social_db(), new SocialPeople(db()));
     }
 
     private function storyService(): StoryService
