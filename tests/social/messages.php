@@ -599,7 +599,9 @@ check('adapter: removed state hides message', $row['deleted_at'] !== null && $ro
 $adapter->apply($sent['message']['id'], 'APPROVED', null);
 $row = $social->fetch('SELECT deleted_at, moderation_state FROM social_messages WHERE uuid = ?', [$sent['message']['id']]);
 check('adapter: approve restores moderation-hidden message', $row['deleted_at'] === null && $row['moderation_state'] === 'APPROVED');
-$own = $msg->send($da, $pid('sfdb'), 'rp-2', 'Smazu to sám');
+$dc = $user('sfdc');
+$friends($da, $dc);
+$own = $msg->send($da, $pid('sfdc'), 'rp-2', 'Smazu to sám');
 $msg->deleteMessage($da, $own['message']['id']);
 $adapter->apply($own['message']['id'], 'REMOVED', null);
 $adapter->apply($own['message']['id'], 'APPROVED', null);
