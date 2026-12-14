@@ -7,10 +7,8 @@ namespace App\Controllers\Api;
 use App\Core\Request;
 use App\Social\Messages\MessageRepository;
 use App\Social\Messages\MessageService;
-use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
 use App\Social\SocialPush;
-use InvalidArgumentException;
 
 /** Dartiqo Social: zprávy 1:1 (konverzace, žádosti, chat). */
 final class SocialMessagesController extends ApiController
@@ -99,7 +97,12 @@ final class SocialMessagesController extends ApiController
     /** POST /social/messages/{uuid}/mute (on=1|0) */
     public function mute(Request $request, array $params = []): void
     {
-        $on = filter_var($request->input('on'), FILTER_VALIDATE_BOOLEAN);
+        $raw = strtolower($request->input('on'));
+        $on = in_array($raw, ['1', 'true'], true) ? true : (in_array($raw, ['0', 'false'], true) ? false : null);
+        if ($on === null) {
+            $this->requireUser($request);
+            $this->json(['ok' => false, 'message' => 'Chybí platná hodnota „on“ (1 nebo 0).'], 422);
+        }
         $this->act($request, $params, fn (int $user, string $uuid) => $this->service()->setMuted($user, $uuid, $on));
     }
 
@@ -123,19 +126,6 @@ final class SocialMessagesController extends ApiController
     private function int(mixed $value): ?int
     {
         return is_string($value) && ctype_digit($value) ? (int) $value : null;
-    }
-
-    private function run(callable $action): never
-    {
-        try {
-            $this->json($action());
-        } catch (SocialNotFound $e) {
-            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
-        } catch (InvalidArgumentException $e) {
-            $this->json(['ok' => false, 'message' => $e->getMessage()], 422);
-        } catch (\App\Safety\Exceptions\SafetyException $e) {
-            $this->safetyError($e);
-        }
     }
 
     private function service(): MessageService

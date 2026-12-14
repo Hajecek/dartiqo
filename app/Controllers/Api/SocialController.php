@@ -348,7 +348,7 @@ final class SocialController extends ApiController
                 if (function_exists('fastcgi_finish_request')) {
                     fastcgi_finish_request();
                 }
-                (new \App\Services\PushService(db()))->setBadge($userId, 0);
+                (new \App\Services\PushService(db()))->setBadge($userId, \App\Social\SocialPush::make()->badgeFor($userId));
             });
 
             return ['ok' => true];
@@ -590,22 +590,6 @@ final class SocialController extends ApiController
             $this->json(['ok' => false, 'message' => 'Soubor příspěvku tu není.'], 404);
         }
         FileResponse::send($request, $file[0], $file[1]);
-    }
-
-    /** @param callable(): array<string, mixed> $action */
-    private function run(callable $action): never
-    {
-        try {
-            $this->json($action());
-        } catch (SocialNotFound $e) {
-            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
-        } catch (SocialQuotaExceeded $e) {
-            $this->json(['ok' => false, 'message' => $e->getMessage()], 429);
-        } catch (InvalidArgumentException $e) {
-            $this->json(['ok' => false, 'message' => $e->getMessage()], 422);
-        } catch (\App\Safety\Exceptions\SafetyException $e) {
-            $this->safetyError($e);
-        }
     }
 
     private function service(): SocialService

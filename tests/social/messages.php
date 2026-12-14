@@ -417,6 +417,11 @@ $waitForLockWait = static function () use ($server): bool {
         if ((int) $server->query("SELECT COUNT(*) FROM information_schema.INNODB_LOCK_WAITS")->fetchColumn() > 0) {
             return true;
         }
+        // INNODB_LOCK_WAITS bývá na některých instalacích MariaDB (XAMPP) trvale prázdná, i když dotaz čeká na zámek.
+        // Pak stačí zamykací SELECT na konverzaci, který běží už aspoň sekundu (nic jiného ho nezdrží).
+        if ((int) $server->query("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB = " . $server->quote($GLOBALS['socialTest']) . " AND TIME >= 1 AND INFO LIKE 'SELECT * FROM social_conversations WHERE id = ? FOR UPDATE%'")->fetchColumn() > 0) {
+            return true;
+        }
         usleep(50_000);
     }
 
@@ -647,6 +652,20 @@ check('push: request type', ($queue[0][3] ?? '') === 'social.message_request');
 check('push: request does not raise badge', ($queue[0][4]['badge'] ?? '') === '0');
 App\Social\SocialPush::clearPending();
 
+
+// Odznak je u každého pushe stejný: upozornění + nepřečtené konverzace (žádosti ne, ztlumené ano).
+$ba = $user('sfba');
+$bb = $user('sfbb');
+$friends($ba, $bb);
+$bm = $msg->send($ba, $pid('sfbb'), 'pb-1', 'Ahoj');
+$msg->setMuted($bb, $bm['conversation']['id'], true);
+$notifyUnread = (new App\Social\SocialNotifications($social, new SocialPeople($main)))->list($bb)['unread'];
+check('badgeFor = notifications + unread conversations (muted counts)', $push->badgeFor($bb) === $notifyUnread + 1);
+App\Social\SocialPush::clearPending();
+$push->liked($ba, ['author_id' => $bb, 'uuid' => '0b0b0b0b-0000-4000-8000-000000000001'], null, false);
+$queue = App\Social\SocialPush::pending();
+check('like push carries unread conversations in badge', count($queue) === 1 && ($queue[0][4]['badge'] ?? '') === (string) ($notifyUnread + 1));
+App\Social\SocialPush::clearPending();
 
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

@@ -136,6 +136,19 @@ final class SocialPush
         }
     }
 
+    /**
+     * Číslo na ikoně aplikace: nepřečtená upozornění + konverzace s nepřečtenými zprávami.
+     * Žádosti o zprávu se nepočítají, ztlumené konverzace ano (ztlumení umlčí jen push).
+     * Používá ho každý push Social i push jen s číslem, aby si čísla navzájem nepřepisovala.
+     */
+    public function badgeFor(int $to): int
+    {
+        $notifications = (new SocialNotifications($this->social, $this->people))->list($to)['unread'];
+        $messages = (new MessageService(new MessageRepository($this->social), $this->people))->unread($to, false)['unread'];
+
+        return (int) $notifications + (int) $messages;
+    }
+
     /** Fronta pushů čekajících na odeslání (pro testy). @return list<array{0: int, 1: string, 2: string, 3: string, 4: array<string, string>}> */
     public static function pending(): array
     {
@@ -178,12 +191,10 @@ final class SocialPush
             $name = trim((string) ($actor['first'] ?? '') . ' ' . (string) ($actor['last'] ?? ''));
             $name = $name !== '' ? $name : (string) ($actor['username'] ?? 'Někdo');
             // Číslo na ikoně = nepřečtená upozornění, včetně tohohle.
-            $badge = (new SocialNotifications($this->social, $this->people))->list($to)['unread'];
+            $badge = $this->badgeFor($to);
             $data = ['badge' => (string) $badge] + ($postUuid === null ? [] : ['postId' => $postUuid]);
             if ($threadId !== null) {
-                // Ikona = nepřečtená upozornění + konverzace s nepřečtenými zprávami (žádosti se nepočítají).
-                $messages = (new MessageService(new MessageRepository($this->social), $this->people))->unread($to, false)['unread'];
-                $data = ['conversationId' => $threadId, 'threadId' => $threadId, 'badge' => (string) ($badge + $messages)];
+                $data = ['conversationId' => $threadId, 'threadId' => $threadId, 'badge' => (string) $badge];
             }
             self::enqueue($to, $name, $text, 'social.' . $type, $data);
         } catch (\Throwable $e) {

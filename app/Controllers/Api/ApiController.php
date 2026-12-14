@@ -52,4 +52,25 @@ abstract class ApiController
         }
         $this->json($e->body(), $e->status());
     }
+
+    /**
+     * Spustí akci a odpoví JSON; výjimky Social a Safety Shieldu mapuje na stavové kódy
+     * (nenalezeno 404, kvóta 429, neplatný vstup 422, zásah Safety podle výjimky).
+     *
+     * @param callable(): array<string, mixed> $action
+     */
+    protected function run(callable $action): never
+    {
+        try {
+            $this->json($action());
+        } catch (\App\Social\SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        } catch (\App\Social\SocialQuotaExceeded $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 429);
+        } catch (\InvalidArgumentException $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        } catch (\App\Safety\Exceptions\SafetyException $e) {
+            $this->safetyError($e);
+        }
+    }
 }
