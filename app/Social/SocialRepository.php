@@ -743,6 +743,12 @@ final class SocialRepository
         });
     }
 
+    /** Nový text komentáře (úprava autorem). Stav moderace nastaví Safety Shield. */
+    public function updateCommentBody(int $commentId, string $body): void
+    {
+        $this->db->query('UPDATE social_comments SET body = ? WHERE id = ?', [$body, $commentId]);
+    }
+
     /** Smaže komentář i s odpověďmi pod ním a sníží počet komentářů u příspěvku. */
     public function deleteComment(int $commentId, int $postId): void
     {

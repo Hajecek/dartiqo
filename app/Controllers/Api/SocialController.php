@@ -396,6 +396,13 @@ final class SocialController extends ApiController
         $this->run(fn () => ['ok' => true] + $this->service()->likeComment((int) $user['id'], $this->uuid($params), false));
     }
 
+    /** POST /social/comments/{id}/edit  {"body": "…"}: autor opraví svůj komentář, jde znovu ke kontrole. */
+    public function editComment(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true, 'comment' => $this->service()->editComment((int) $user['id'], $this->uuid($params), $request->all()['body'] ?? '')]);
+    }
+
     public function deleteComment(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);

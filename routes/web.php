@@ -222,6 +222,7 @@ $router->post('/api/v1/social/stories/{id}/react', [SocialController::class, 're
 $router->get('/api/v1/social/stories/{id}/viewers', [SocialController::class, 'storyViewers']);
 $router->post('/api/v1/social/stories/{id}/delete', [SocialController::class, 'destroyStory']);
 $router->get('/api/v1/social/stories/{id}/media', [SocialController::class, 'storyMedia']);
+$router->post('/api/v1/social/comments/{id}/edit', [SocialController::class, 'editComment']);
 $router->post('/api/v1/social/comments/{id}/delete', [SocialController::class, 'deleteComment']);
 $router->post('/api/v1/social/comments/{id}/like', [SocialController::class, 'likeComment']);
 $router->post('/api/v1/social/comments/{id}/unlike', [SocialController::class, 'unlikeComment']);

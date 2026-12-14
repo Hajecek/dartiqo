@@ -289,6 +289,14 @@ check('safe comment visible', count($svc->comments($dana, $host['id'])) === 1);
 $badComment = $svc->comment($ben, $host['id'], uuid(), 'ty zmrde');
 check('bad comment rejected', ($badComment['moderation']['state'] ?? null) === S::REJECTED);
 check('bad comment hidden from others', count($svc->comments($dana, $host['id'])) === 1);
+// Úprava zamítnutého komentáře: opravený text projde a ostatní ho uvidí, cizí komentář upravit nejde.
+check('stranger cannot edit comment', throws(fn () => $svc->editComment($dana, (string) $badComment['id'], 'Hezký hod')));
+$fixed = $svc->editComment($ben, (string) $badComment['id'], 'Hezký hod, gratuluju');
+check('edited comment approved', ($fixed['moderation']['state'] ?? S::APPROVED) === S::APPROVED && $fixed['body'] === 'Hezký hod, gratuluju');
+check('edited comment visible to others', count($svc->comments($dana, $host['id'])) === 2);
+$again = $svc->editComment($ben, (string) $badComment['id'], 'ty zmrde');
+check('edit back to abuse rejected again', ($again['moderation']['state'] ?? null) === S::REJECTED);
+check('re-rejected comment hidden again', count($svc->comments($dana, $host['id'])) === 1);
 $reply = $svc->comment($dana, $host['id'], uuid(), 'ty kurvo', (string) $okComment['id']);
 check('bad reply rejected', ($reply['moderation']['state'] ?? null) === S::REJECTED);
 
