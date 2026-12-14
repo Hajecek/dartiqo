@@ -488,6 +488,36 @@ final class SocialService
         return ['likes' => $this->repo->likeComment((int) $comment['id'], $viewerId, $like), 'liked' => $like];
     }
 
+    /**
+     * Autor upraví svůj komentář: zamítnutý (opraví ho a pošle znovu ke kontrole) nebo zveřejněný.
+     * Nový text jde přes Safety Shield a do schválení ho vidí jen autor. Komentář v posouzení,
+     * v odvolání, odstraněný nebo s kritickým nálezem upravit nejde.
+     *
+     * @return array<string, mixed>
+     */
+    public function editComment(int $viewerId, string $commentUuid, mixed $body): array
+    {
+        $comment = $this->repo->comment($commentUuid, $viewerId);
+        $post = $comment === null ? null : $this->repo->postById((int) $comment['post_id']);
+        if ($comment === null || $post === null || (int) $comment['author_id'] !== $viewerId) {
+            throw new SocialNotFound('Komentář neexistuje.');
+        }
+        $state = (string) ($comment['moderation_state'] ?? ModerationState::APPROVED);
+        $latest = $this->shield()->latest('comment', $commentUuid);
+        if (!in_array($state, [ModerationState::REJECTED, ModerationState::APPROVED], true) || (int) ($latest['critical'] ?? 0) === 1) {
+            throw new InvalidArgumentException('Tenhle komentář teď upravit nejde.');
+        }
+        $text = SocialPayload::comment($body);
+        if ($text !== (string) $comment['body']) {
+            $this->shield()->assertCanPublish($viewerId, 'comment');
+            $this->repo->updateCommentBody((int) $comment['id'], $text);
+            $this->shield()->submit('comment', $commentUuid, $viewerId, 'edit');
+        }
+        $row = (array) $this->repo->comment($commentUuid, $viewerId);
+
+        return $this->presentComment($viewerId, $post, $row, $this->people->users([$viewerId]));
+    }
+
     /** Komentář smaže jeho autor nebo autor příspěvku. */
     public function deleteComment(int $viewerId, string $commentUuid): void
     {
