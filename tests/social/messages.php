@@ -401,7 +401,19 @@ $friends($kbad, $kfr);
 check('invalid utf-8 gets encoding error', throwsWith(fn () => $msg->send($kbad, $pid('kfr'), 'k-1', "\xC3\x28 ahoj"), 'není platný text'));
 check('invalid utf-8 only whitespace-ish still encoding error', throwsWith(fn () => $msg->send($kbad, $pid('kfr'), 'k-2', "\xff\xfe"), 'není platný text'));
 
-// Souběh: klient zopakuje odeslání, zatímco první požadavek drží zámek konverzace a už zprávu uložil.
+// Souběh: klient zopakuje odeslání, zatímco první požadavek už zprávu uložil a drží zámek konverzace.
+// Vnější kontrola client_id proběhne dřív, než zpráva vznikne; podproces pak čeká na zámek řádku konverzace
+// (ensureConversation na existující řádek nesahá, takže čeká až v transakci) a vnitřní kontrola po zámku musí vrátit originál.
+$waitForLockWait = static function () use ($server): bool {
+    for ($i = 0; $i < 200; $i++) {
+        if ((int) $server->query("SELECT COUNT(*) FROM information_schema.INNODB_LOCK_WAITS")->fetchColumn() > 0) {
+            return true;
+        }
+        usleep(50_000);
+    }
+
+    return false;
+};
 $rp = $user('rcp');
 $rq = $user('rcq');
 $friends($rp, $rq);
@@ -411,8 +423,8 @@ $raw = (new App\Core\Database(require $root . '/config/social.php'))->pdo();
 $raw->beginTransaction();
 $raw->query('SELECT id FROM social_conversations WHERE id = ' . $cid . ' FOR UPDATE')->fetchAll();
 $proc = proc_open([PHP_BINARY, __FILE__, 'child-send', (string) $rp, $pid('rcq'), 'r-race', 'Ahoj z cesty'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-usleep(1_500_000);
-check('retry waits on the conversation lock', proc_get_status($proc)['running'] === true);
+$w = $waitForLockWait();
+check('retry is blocked on the conversation lock', $w && proc_get_status($proc)['running'] === true);
 $raw->prepare('INSERT INTO social_messages (uuid, conversation_id, author_id, client_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     ->execute(['11111111-2222-4333-8444-555555555555', $cid, $rp, 'r-race', 'Ahoj z cesty', gmdate('Y-m-d H:i:s')]);
 $firstId = (int) $raw->lastInsertId();
@@ -426,6 +438,88 @@ check('retry stored no duplicate', (int) $social->query('SELECT COUNT(*) FROM so
 if (trim($childOut) !== (string) $firstId) {
     fwrite(STDERR, 'child: ' . $childOut . $childErr . "\n");
 }
+
+// Souběžné odeslání téhož autora do dvou různých konverzací nesmí skončit deadlockem (žádný gap lock na client_id).
+$cx = $user('cxa');
+$okAll = true;
+for ($round = 0; $round < 5; $round++) {
+    $procs = [];
+    foreach ([0, 1] as $k) {
+        $name = 'cx' . chr(98 + $round * 2 + $k);
+        $to = $user($name);
+        $friends($cx, $to);
+        $procs[] = proc_open([PHP_BINARY, __FILE__, 'child-send', (string) $cx, $pid($name), 'cx-' . $round . '-' . $k, 'Ahoj'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes_k);
+        $pipesAll[$round . $k] = $pipes_k;
+    }
+    foreach ($procs as $k => $pr) {
+        $out = stream_get_contents($pipesAll[$round . $k][1]);
+        $err = stream_get_contents($pipesAll[$round . $k][2]);
+        proc_close($pr);
+        if (!ctype_digit(trim($out))) {
+            $okAll = false;
+            fwrite(STDERR, 'concurrent child: ' . $out . $err . "\n");
+        }
+    }
+}
+check('concurrent sends by one author to different players all succeed', $okAll);
+check('concurrent sends stored', (int) $social->query('SELECT COUNT(*) FROM social_messages WHERE author_id = ? AND client_id LIKE ?', [$cx, 'cx-%'])->fetchColumn() === 10);
+
+// Odblokování vrátí konverzaci oběma.
+$ublocker = $user('ubl');
+$ublocked = $user('ubd');
+$friends($ublocker, $ublocked);
+$s = $svc();
+$s->send($ublocked, $pid('ubl'), 'ub-1', 'Ahoj');
+$blocks->block($ublocker, $pid('ubd'));
+check('blocked pair hidden', $svc()->list($ublocker, 'inbox', null)['conversations'] === []);
+$blocks->unblock($ublocker, $pid('ubd'));
+$s = $svc();
+check('unblock restores conversation for both', count($s->list($ublocker, 'inbox', null)['conversations']) === 1 && count($s->list($ublocked, 'inbox', null)['conversations']) === 1 && $s->unread($ublocker)['unread'] === 1);
+
+// Žádost se přesune do konverzací i po vzniku přátelství.
+$fa = $user('fra');
+$fb = $user('frb');
+$msg->send($fa, $pid('frb'), 'fr-1', 'Ahoj');
+check('request before friendship', $svc()->list($fb, 'requests', null)['requests'] === 1);
+$friends($fa, $fb);
+$s = $svc();
+$fl = $s->list($fb, 'inbox', null);
+check('friendship promotes request to inbox', count($fl['conversations']) === 1 && $fl['conversations'][0]['state'] === 'active' && $fl['requests'] === 0);
+
+// Žádost doručená znovu po 30 dnech se při sledování zase přesune (declined_at se při novém doručení maže).
+$ra = $user('rda');
+$rb = $user('rdb');
+$msg->send($ra, $pid('rdb'), 'rd-1', 'Stará');
+$s = $svc();
+$s->decline($rb, $s->list($rb, 'requests', null)['conversations'][0]['id']);
+$social->query('UPDATE social_conversation_members SET declined_at = ? WHERE user_id = ?', [gmdate('Y-m-d H:i:s', time() - 31 * 86400), $rb]);
+$msg->send($ra, $pid('rdb'), 'rd-2', 'Nová');
+check('redelivered request is visible again', $svc()->list($rb, 'requests', null)['requests'] === 1);
+$follows($rb, $ra);
+$s = $svc();
+$rl = $s->list($rb, 'inbox', null);
+check('redelivered request promotes on follow', count($rl['conversations']) === 1 && $rl['conversations'][0]['state'] === 'active' && $s->list($rb, 'requests', null)['requests'] === 0);
+
+// hide() na příchozí žádosti = smazání žádosti; accept() na skryté žádosti ji vrátí.
+$ha = $user('hia');
+$hb = $user('hib');
+$msg->send($ha, $pid('hib'), 'hi-1', 'Ahoj');
+$s = $svc();
+$hiUuid = $s->list($hb, 'requests', null)['conversations'][0]['id'];
+$s->hide($hb, $hiUuid);
+check('hide on incoming request sets declined_at', $social->fetch('SELECT declined_at FROM social_conversation_members WHERE user_id = ?', [$hb])['declined_at'] !== null);
+check('hide on incoming request: sender blocked for 30 days', throwsWith(fn () => $s->send($ha, $pid('hib'), 'hi-2', 'Haló?'), 'Počkej, až hráč žádost přijme.'));
+$social->query('UPDATE social_conversation_members SET declined_at = ? WHERE user_id = ?', [gmdate('Y-m-d H:i:s', time() - 31 * 86400), $hb]);
+check('hide on incoming request: sender can retry after 30 days', !throws(fn () => $s->send($ha, $pid('hib'), 'hi-3', 'Znovu')));
+$ca = $user('hca');
+$cb = $user('hcb');
+$msg->send($ca, $pid('hcb'), 'hc-1', 'Ahoj');
+$s = $svc();
+$hcUuid = $s->list($cb, 'requests', null)['conversations'][0]['id'];
+$s->hide($cb, $hcUuid);
+$s->accept($cb, $hcUuid);
+$acc = $s->list($cb, 'inbox', null);
+check('accept on hidden request restores it with history', count($acc['conversations']) === 1 && $acc['conversations'][0]['state'] === 'active' && count($s->messages($cb, $hcUuid, null, null)['messages']) === 1);
 
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

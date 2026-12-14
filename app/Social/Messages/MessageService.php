@@ -67,7 +67,7 @@ final class MessageService
             // Zamykací čtení: odpověď druhé strany nepřeběhne tuhle zprávu a vidíme poslední potvrzený stav.
             $conversation = $this->repo->lockedConversation($conversationId) ?? throw new SocialNotFound('Konverzace neexistuje.');
             // Opakované odeslání, které čekalo na zámek, už najde zprávu uloženou prvním požadavkem.
-            $existing = $this->repo->messageByClientId($from, $clientId, true);
+            $existing = $this->repo->messageByClientId($from, $clientId);
             if ($existing !== null) {
                 return (int) $existing['id'];
             }
@@ -179,6 +179,8 @@ final class MessageService
                 throw new InvalidArgumentException('Vlastní žádost přijmout nejde.');
             }
             $this->repo->activate((int) $locked['id'], gmdate('Y-m-d H:i:s'));
+            // Přijetí skryté (smazané) žádosti ji vrátí i s původní zprávou.
+            $this->repo->updateMember((int) $locked['id'], $viewer, ['hidden' => 0, 'declined_at' => null, 'cleared_at' => null, 'cleared_message_id' => null]);
         });
     }
 
@@ -204,7 +206,9 @@ final class MessageService
         [$row] = $this->participant($viewer, $conversationUuid);
         $this->repo->transaction(function () use ($viewer, $row): void {
             $locked = $this->repo->lockedConversation((int) $row['id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
-            $this->clear($locked, $viewer);
+            // Smazání příchozí žádosti je totéž co „Smazat“ u žádosti: pisatel pak po 30 dnech smí znovu.
+            $incoming = $locked['state'] === 'request' && (int) $locked['requested_by'] !== $viewer;
+            $this->clear($locked, $viewer, $incoming ? ['declined_at' => gmdate('Y-m-d H:i:s')] : []);
         });
     }
 

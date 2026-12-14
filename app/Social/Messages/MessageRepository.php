@@ -20,13 +20,12 @@ final class MessageRepository
     }
 
     /** @return array<string, mixed>|null */
-    public function messageByClientId(int $authorId, string $clientId, bool $lock = false): ?array
+    public function messageByClientId(int $authorId, string $clientId): ?array
     {
-        // Uvnitř transakce čte zamykací čtení nejnovější stav, ne snímek REPEATABLE READ.
-        return $this->db->fetch(
-            'SELECT * FROM social_messages WHERE author_id = ? AND client_id = ?' . ($lock ? ' FOR UPDATE' : ''),
-            [$authorId, $clientId]
-        );
+        // Záměrně bez FOR UPDATE: na chybějící klíč by zamykací čtení vzalo gap lock a souběžné odeslání
+        // téhož autora by se zablokovalo. Uvnitř transakce je snímek založen až prvním obyčejným čtením,
+        // tedy po zámku konverzace, takže vidí i zprávu právě potvrzenou souběžným požadavkem.
+        return $this->db->fetch('SELECT * FROM social_messages WHERE author_id = ? AND client_id = ?', [$authorId, $clientId]);
     }
 
     /** @return array<string, mixed>|null */
@@ -78,6 +77,11 @@ final class MessageRepository
         $low = min($a, $b);
         $high = max($a, $b);
         $now = gmdate('Y-m-d H:i:s');
+        // Existující řádek se nevkládá znovu: INSERT IGNORE na duplicitu bere sdílený zámek a čekal by na odesílatele.
+        $existing = $this->db->query('SELECT id FROM social_conversations WHERE user_low = ? AND user_high = ?', [$low, $high])->fetchColumn();
+        if ($existing !== false) {
+            return (int) $existing;
+        }
         $this->db->query(
             'INSERT IGNORE INTO social_conversations (uuid, user_low, user_high, state, requested_by, requested_at, created_at)
              VALUES (?, ?, ?, \'request\', ?, ?, ?)',
