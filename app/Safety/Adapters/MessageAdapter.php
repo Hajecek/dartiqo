@@ -12,7 +12,7 @@ use App\Safety\ModerationState;
  * Zprávy 1:1. Skenují se jen na nahlášení (žádný automatický sken); admin vidí zprávu
  * i s pěti předchozími zprávami konverzace jako kontext.
  */
-final class MessageAdapter implements ContentAdapter
+final class MessageAdapter implements ContentAdapter, ReporterScoped
 {
     private const CONTEXT_MESSAGES = 5;
 
@@ -35,14 +35,29 @@ final class MessageAdapter implements ContentAdapter
         return new ContentSnapshot('message', $id, (int) $row['author_id'], [['field' => 'body', 'text' => (string) $row['body']]]);
     }
 
+    /** Zprávu smí nahlásit jen účastník její konverzace (uuid cizí konverzace nesmí vyzradit obsah moderátorům). */
+    public function canReport(int $reporterId, string $id): bool
+    {
+        return $this->social->fetch(
+            'SELECT 1 FROM social_messages m JOIN social_conversation_members c ON c.conversation_id = m.conversation_id AND c.user_id = ? WHERE m.uuid = ?',
+            [$reporterId, $id]
+        ) !== null;
+    }
+
     public function apply(string $id, string $state, ?array $pendingPayload): void
     {
         if (ModerationState::isPublic($state)) {
+            // Vrací jen to, co skryla moderace (stav jiný než APPROVED); zprávu smazanou autorem nechává smazanou.
+            $this->social->query(
+                "UPDATE social_messages SET deleted_at = NULL, moderation_state = 'APPROVED' WHERE uuid = ? AND moderation_state <> 'APPROVED'",
+                [$id]
+            );
+
             return;
         }
-        // Neveřejná zpráva zmizí z konverzace (zůstane „Zpráva byla smazána“); čas smazání se nepřepisuje.
+        // Už smazaná zpráva (autorem) zůstane beze změny, aby ji pozdější schválení nevrátilo.
         $this->social->query(
-            'UPDATE social_messages SET deleted_at = COALESCE(deleted_at, UTC_TIMESTAMP()), moderation_state = ? WHERE uuid = ?',
+            'UPDATE social_messages SET deleted_at = UTC_TIMESTAMP(), moderation_state = ? WHERE uuid = ? AND deleted_at IS NULL',
             [$state, $id]
         );
     }

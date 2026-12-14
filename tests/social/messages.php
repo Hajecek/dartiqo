@@ -585,6 +585,8 @@ $sent = $msg->send($da, $pid('sfdb'), 'rp-1', 'Nabízím sázky na zápasy');
 $reports = new App\Safety\Community\ReportService(App\Safety\SafetyShield::instance());
 check('report message passes', !throws(fn () => $reports->report($db_, 'message', $sent['message']['id'], 'spam', '')));
 check('report stored', $social->fetch("SELECT 1 FROM moderation_reports WHERE content_type = 'message' AND content_id = ? AND reporter_id = ?", [$sent['message']['id'], $db_]) !== null);
+$outsider = $user('sfout');
+check('report by non-participant refused', throwsWith(fn () => $reports->report($outsider, 'message', $sent['message']['id'], 'spam', ''), 'Obsah neexistuje.'));
 check('report own message refused', throws(fn () => $reports->report($da, 'message', $sent['message']['id'], 'spam', '')));
 $adapter = App\Safety\SafetyShield::instance()->adapter('message');
 check('adapter: author', $adapter->authorOf($sent['message']['id']) === $da);
@@ -594,6 +596,14 @@ check('adapter: public state keeps message', $social->fetch('SELECT deleted_at F
 $adapter->apply($sent['message']['id'], 'REMOVED', null);
 $row = $social->fetch('SELECT deleted_at, moderation_state FROM social_messages WHERE uuid = ?', [$sent['message']['id']]);
 check('adapter: removed state hides message', $row['deleted_at'] !== null && $row['moderation_state'] === 'REMOVED');
+$adapter->apply($sent['message']['id'], 'APPROVED', null);
+$row = $social->fetch('SELECT deleted_at, moderation_state FROM social_messages WHERE uuid = ?', [$sent['message']['id']]);
+check('adapter: approve restores moderation-hidden message', $row['deleted_at'] === null && $row['moderation_state'] === 'APPROVED');
+$own = $msg->send($da, $pid('sfdb'), 'rp-2', 'Smazu to sám');
+$msg->deleteMessage($da, $own['message']['id']);
+$adapter->apply($own['message']['id'], 'REMOVED', null);
+$adapter->apply($own['message']['id'], 'APPROVED', null);
+check('adapter: user-deleted message stays deleted after approve', $social->fetch('SELECT deleted_at FROM social_messages WHERE uuid = ?', [$own['message']['id']])['deleted_at'] !== null);
 
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

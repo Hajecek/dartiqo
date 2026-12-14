@@ -49,6 +49,11 @@ final class ReportService
         if ($authorId === null) {
             throw new InvalidArgumentException('Obsah neexistuje.');
         }
+        $adapter = $this->shield->adapter($targetType);
+        if ($adapter instanceof \App\Safety\Adapters\ReporterScoped && !$adapter->canReport($reporterId, $targetId)) {
+            // Stejná odpověď jako u neexistujícího obsahu, ať se neprozradí existence cizí zprávy.
+            throw new InvalidArgumentException('Obsah neexistuje.');
+        }
         if ($authorId === $reporterId) {
             throw new InvalidArgumentException('Vlastní obsah nahlásit nejde.');
         }
