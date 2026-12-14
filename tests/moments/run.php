@@ -50,6 +50,13 @@ Application::create();
 $db = db();
 check('connected to test db', (string) $db->pdo()->query('SELECT DATABASE()')->fetchColumn() === $testDb);
 
+// Soubory jdou do skutečného storage/moments/{id}: testovací hráč dostane id, které nepatří žádné
+// existující složce, aby test nesahal na klipy skutečných hráčů (a nenarazil na jejich oprávnění).
+$testUserId = 900000000 + random_int(0, 99999999);
+while (is_dir($root . '/storage/moments/' . $testUserId)) {
+    $testUserId++;
+}
+$db->pdo()->exec('ALTER TABLE users AUTO_INCREMENT = ' . $testUserId);
 $userId = $db->insert('users', [
     'public_id' => 'momentstest0000000000001',
     'username' => 'moments_test',
