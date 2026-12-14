@@ -15,8 +15,13 @@ require $root . '/bootstrap.php';
 require_once __DIR__ . '/FakeModeration.php';
 
 use App\Career\Support\CareerMigrator;
+use App\Controllers\Web\SafetyAdminController;
 use App\Core\Application;
 use App\Repositories\UserRepository;
+use App\Safety\Admin\AccountActions;
+use App\Safety\Admin\KeywordRepository;
+use App\Safety\Admin\SettingsEditor;
+use App\Safety\Admin\TrustCenter;
 use App\Safety\Community\AppealService;
 use App\Safety\Community\BlockService;
 use App\Safety\Community\ModerationActions;
@@ -629,6 +634,98 @@ check('critical evidence kept by retention', $social->fetch('SELECT 1 FROM socia
 $v1 = $settings->rulesetVersion();
 $settings->set('darts_context_boost', 0.2, null);
 check('ruleset version bumps on change', $settings->rulesetVersion() !== $v1);
+
+// ---------------------------------------------------------------- Trust & Safety Center (read model, slovník, nastavení)
+$shield();
+$tc = new TrustCenter(SafetyShield::instance());
+check('trust center sees installed schema', $tc->installed() && TrustCenter::installedIn($social));
+$ov = $tc->overview('7d');
+check('overview counts real jobs', $ov['total'] > 0 && $ov['total'] >= $ov['approved'] + $ov['rejected'] && $ov['critical'] >= 1);
+check('overview daily series for 7d', count($ov['series']) === 7 && array_sum(array_column($ov['series'], 'approved')) === $ov['approved']);
+check('overview hourly series for 24h', count($tc->overview('24h')['series']) === 24);
+check('overview unknown period falls back', $tc->overview('1y')['period'] === '7d');
+check('overview category breakdown', in_array('sexual/minors', array_column($ov['categories'], 'category'), true));
+check('overview auto approval rate in range', $ov['auto_rate'] === null || ($ov['auto_rate'] >= 0 && $ov['auto_rate'] <= 100));
+$q = $tc->queue([], $admin);
+check('queue default only human + error states', $q['items'] !== [] && array_diff(array_column($q['items'], 'state'), TrustCenter::QUEUE_DEFAULT) === [] && !in_array(1, array_map('intval', array_column($q['items'], 'superseded')), true));
+check('queue items hydrated', isset($q['items'][0]['results'], $q['items'][0]['decisions'], $q['items'][0]['preview']) && array_key_exists('author', $q['items'][0]));
+$settings->set('critical_reviewer_ids', [], null);
+$shield();
+$tc = new TrustCenter(SafetyShield::instance());
+$crit = $tc->jobDetail((string) $csamJob['public_id'], $admin);
+check('critical preview hidden from non-reviewer', $crit['preview_restricted'] === true && $crit['preview'] === null);
+check('critical media denied for non-reviewer', $tc->media((string) $csamJob['public_id'], 0, $admin)['status'] === 'restricted');
+check('critical media denial audited', $social->fetch("SELECT 1 FROM moderation_audit_logs WHERE action = 'critical.media_denied' AND actor_id = ?", [$admin]) !== null);
+check('media needs admin', throws(fn () => $tc->media((string) $csamJob['public_id'], 0, $ben), ForbiddenException::class));
+$settings->set('critical_reviewer_ids', [$admin], null);
+$shield();
+$tc = new TrustCenter(SafetyShield::instance());
+$crit = $tc->jobDetail((string) $csamJob['public_id'], $admin);
+check('critical reviewer sees preview', $crit['preview_restricted'] === false && $crit['preview'] !== null);
+check('critical reviewer access audited', $social->fetch("SELECT 1 FROM moderation_audit_logs WHERE action = 'critical.view' AND actor_id = ?", [$admin]) !== null);
+check('media path traversal blocked', TrustCenter::safePath('/etc/passwd') === null && TrustCenter::safePath($root . '/storage/../config/database.php') === null && TrustCenter::safePath($root . '/bootstrap.php') === null);
+check('media unknown job missing', $tc->media(uuid(), 0, $admin)['status'] === 'missing');
+check('health honest without openai', $tc->health()['ai_configured'] === false && is_array($tc->health()['jobs']));
+check('audit filter by action', $tc->audit(['action' => 'critical.'])['total'] >= 2 && $tc->audit(['actor' => 'system'])['total'] > 0);
+check('user case', ($tc->userCase($striker)['standing']['active_strikes'] ?? -1) >= 0 && $tc->searchUsers('strik') !== []);
+
+$kw = new KeywordRepository(SafetyShield::instance());
+$probe = static fn (string $text): string => SafetyShield::instance()->filter()->check($text)['action'];
+check('probe term passes before', $probe('to je ale dartibuzz') === 'pass');
+$vBefore = $settings->rulesetVersion();
+$kwId = $kw->create(['list' => 'blacklist', 'term' => '  Dartibuzz ', 'language' => 'cs', 'match_mode' => 'word', 'severity' => 'MEDIUM', 'action' => 'reject', 'category' => 'profanity', 'active' => '1'], $admin);
+check('keyword stored normalized', ($social->fetch('SELECT term FROM moderation_keywords WHERE id = ?', [$kwId])['term'] ?? '') === 'dartibuzz');
+check('keyword create bumps ruleset', $settings->rulesetVersion() > $vBefore);
+check('keyword create audited', $social->fetch("SELECT 1 FROM moderation_audit_logs WHERE action = 'keyword.create' AND subject_id = ? AND actor_id = ?", [(string) $kwId, $admin]) !== null);
+check('new keyword used by filter at once', $probe('to je ale dartibuzz') === 'reject');
+check('duplicate keyword rejected (case and accents)', throws(fn () => $kw->create(['list' => 'blacklist', 'term' => 'DARTIBÚZZ', 'language' => 'cs', 'match_mode' => 'word', 'severity' => 'LOW', 'action' => 'flag', 'category' => 'profanity'], $admin)));
+check('keyword invalid list rejected', throws(fn () => $kw->create(['list' => 'greylist', 'term' => 'abcd', 'language' => 'cs', 'match_mode' => 'word', 'severity' => 'LOW', 'action' => 'flag', 'category' => 'profanity'], $admin)));
+check('keyword too short rejected', throws(fn () => $kw->create(['list' => 'blacklist', 'term' => 'x', 'language' => 'cs', 'match_mode' => 'word', 'severity' => 'LOW', 'action' => 'flag', 'category' => 'profanity'], $admin)));
+check('multiword keyword needs phrase', throws(fn () => $kw->create(['list' => 'blacklist', 'term' => 'dva slova', 'language' => 'cs', 'match_mode' => 'word', 'severity' => 'LOW', 'action' => 'flag', 'category' => 'profanity'], $admin)));
+check('non-admin cannot edit keywords', throws(fn () => $kw->create(['list' => 'blacklist', 'term' => 'abcd', 'language' => 'cs', 'match_mode' => 'word', 'severity' => 'LOW', 'action' => 'flag', 'category' => 'profanity'], $ben), ForbiddenException::class));
+$kw->update($kwId, ['list' => 'blacklist', 'term' => 'dartibuzz', 'language' => 'cs', 'match_mode' => 'word', 'severity' => 'LOW', 'action' => 'review', 'category' => 'profanity', 'active' => '1'], $admin);
+check('keyword update applies', $probe('to je ale dartibuzz') === 'review' && $social->fetch("SELECT 1 FROM moderation_audit_logs WHERE action = 'keyword.update' AND subject_id = ?", [(string) $kwId]) !== null);
+$kw->setActive($kwId, false, $admin);
+check('deactivated keyword ignored', $probe('to je ale dartibuzz') === 'pass');
+$kw->delete($kwId, $admin);
+check('keyword delete audited', $social->fetch('SELECT 1 FROM moderation_keywords WHERE id = ?', [$kwId]) === null && $social->fetch("SELECT 1 FROM moderation_audit_logs WHERE action = 'keyword.delete' AND subject_id = ?", [(string) $kwId]) !== null);
+
+$editor = new SettingsEditor(SafetyShield::instance());
+$vBefore = $settings->rulesetVersion();
+check('settings out of range rejected', throws(fn () => $editor->update(['rate_posts_per_hour'], ['rate_posts_per_hour' => '0'], $admin)));
+check('settings non-number rejected', throws(fn () => $editor->update(['darts_context_boost'], ['darts_context_boost' => 'abc'], $admin)));
+check('settings unknown key rejected', throws(fn () => $editor->update(['openai_api_key'], ['openai_api_key' => 'x'], $admin)));
+check('report hide weight below review rejected', throws(fn () => $editor->update(['report_review_weight', 'report_hide_weight'], ['report_review_weight' => '6', 'report_hide_weight' => '5'], $admin)));
+check('ladder cannot auto ban', throws(fn () => $editor->update(['strike_ladder'], ['strike_ladder' => [['type' => 'permanent_ban', 'hours' => '0']]], $admin)));
+check('critical reviewers must be admins', throws(fn () => $editor->update(['critical_reviewer_ids'], ['critical_reviewer_ids' => (string) $ben], $admin)));
+check('invalid contact email rejected', throws(fn () => $editor->update(['contact_email'], ['contact_email' => 'nope'], $admin)));
+check('rejected settings change nothing', $settings->rulesetVersion() === $vBefore);
+check('non-admin cannot change settings', throws(fn () => $editor->update(['duplicate_max'], ['duplicate_max' => '4'], $ben), ForbiddenException::class));
+$changed = $editor->update(['duplicate_max', 'check_audio', 'blocked_domains'], ['duplicate_max' => '4', 'blocked_domains' => "https://www.Evil.example/x\nspam.example"], $admin);
+check('settings change saved', $changed === ['duplicate_max', 'blocked_domains'] && $settings->int('duplicate_max') === 4 && $settings->get('blocked_domains') === ['evil.example', 'spam.example']);
+check('settings change bumps ruleset', $settings->rulesetVersion() > $vBefore);
+check('settings change audited with old value', ($social->fetch("SELECT old_value, new_value FROM moderation_audit_logs WHERE action = 'settings.update' AND subject_id = 'duplicate_max' ORDER BY id DESC LIMIT 1") ?? []) === ['old_value' => '3', 'new_value' => '4']);
+check('unchanged settings write nothing', $editor->update(['duplicate_max'], ['duplicate_max' => '4'], $admin) === []);
+$editor->update(['duplicate_max', 'blocked_domains'], ['duplicate_max' => '3', 'blocked_domains' => ''], $admin);
+check('rule review above reject rejected', throws(fn () => $editor->updateRule('harassment', ['enabled' => '1', 'review_threshold' => '0.95', 'reject_threshold' => '0.9', 'severity' => 'MEDIUM', 'action' => 'reject'], $admin)));
+check('rule threshold range checked', throws(fn () => $editor->updateRule('harassment', ['enabled' => '1', 'review_threshold' => '1.2', 'severity' => 'MEDIUM', 'action' => 'reject'], $admin)));
+check('child safety rule cannot be disabled', throws(fn () => $editor->updateRule('sexual/minors', ['review_threshold' => '0.1', 'reject_threshold' => '0.3', 'severity' => 'CRITICAL', 'action' => 'reject'], $admin)));
+$vBefore = $settings->rulesetVersion();
+check('rule update saved', $editor->updateRule('violence', ['enabled' => '1', 'review_threshold' => '0,8', 'reject_threshold' => '0.97', 'severity' => 'MEDIUM', 'action' => 'reject', 'strike' => '1', 'darts_context' => '1'], $admin) === true
+    && (float) ($social->fetch("SELECT review_threshold FROM moderation_rules WHERE category = 'violence'")['review_threshold'] ?? 0) === 0.8);
+check('rule update audited and versioned', $settings->rulesetVersion() > $vBefore && $social->fetch("SELECT 1 FROM moderation_audit_logs WHERE action = 'rule.update' AND subject_id = 'violence'") !== null);
+check('rule unchanged is no-op', $editor->updateRule('violence', ['enabled' => '1', 'review_threshold' => '0.8', 'reject_threshold' => '0.97', 'severity' => 'MEDIUM', 'action' => 'reject', 'strike' => '1', 'darts_context' => '1'], $admin) === false);
+
+$acct = new AccountActions(SafetyShield::instance());
+$acct->perform($dana, 'note', ['note' => 'Interní poznámka'], $admin);
+check('admin note saved and audited', $social->fetch('SELECT 1 FROM moderation_admin_notes WHERE user_id = ? AND author_id = ?', [$dana, $admin]) !== null && $social->fetch("SELECT 1 FROM moderation_audit_logs WHERE action = 'note.add' AND subject_id = ?", [(string) $dana]) !== null);
+check('ban needs confirmation', throws(fn () => $acct->perform($dana, 'ban', ['reason' => 'Dlouhý důvod'], $admin)));
+check('ban needs reason', throws(fn () => $acct->perform($dana, 'ban', ['reason' => '', 'confirm' => 'BAN'], $admin)));
+check('admin cannot sanction self', throws(fn () => $acct->perform($admin, 'warn', [], $admin)));
+check('non-admin cannot act on accounts', throws(fn () => $acct->perform($dana, 'note', ['note' => 'x y'], $ben), ForbiddenException::class));
+check('back redirect stays in center', SafetyAdminController::safeBack('/app/admin/safety/queue?state%5B%5D=ERROR#job-1') === '/app/admin/safety/queue?state%5B%5D=ERROR#job-1'
+    && SafetyAdminController::safeBack('//evil.example') === '/app/admin/safety' && SafetyAdminController::safeBack('/app/admin/safety/../career') === '/app/admin/safety'
+    && SafetyAdminController::safeBack('https://evil.example/app/admin/safety') === '/app/admin/safety');
 
 // Úklid souborů, které vytvořil tenhle běh (karanténa, čekající fotky, profilové fotky testovacích účtů).
 foreach ($main->fetchAll('SELECT avatar_path FROM users WHERE avatar_path IS NOT NULL') as $r) {

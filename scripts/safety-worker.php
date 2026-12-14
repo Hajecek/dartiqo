@@ -38,6 +38,12 @@ do {
             fwrite(STDOUT, gmdate('c') . ' údržba: ' . json_encode($changed) . "\n");
         }
     }
+    // Záznam o běhu pro System Health v Trust & Safety Center (neveřejné storage/safety).
+    @file_put_contents(
+        rtrim(\App\Safety\Quarantine::dir(''), '/') . '/worker.json',
+        json_encode(['last_run' => gmdate('c'), 'processed' => $done, 'loop' => $loop, 'pid' => getmypid()]),
+        LOCK_EX
+    );
     if ($loop) {
         sleep($done > 0 ? 1 : 5);
     }
