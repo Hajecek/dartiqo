@@ -199,9 +199,9 @@ final class SafetyController extends ApiController
             'ok' => true,
             'contactEmail' => (string) $settings->get('contact_email'),
             'urls' => [
-                'guidelines' => url('/community-guidelines'),
-                'terms' => url('/terms'),
-                'privacy' => url('/privacy'),
+                'guidelines' => self::absoluteUrl('/community-guidelines'),
+                'terms' => self::absoluteUrl('/terms'),
+                'privacy' => self::absoluteUrl('/privacy'),
             ],
             'automatedModeration' => [
                 'enabled' => true,
@@ -241,6 +241,27 @@ final class SafetyController extends ApiController
         } catch (InvalidArgumentException $e) {
             $this->json(['ok' => false, 'message' => $e->getMessage()], 422);
         }
+    }
+
+    /**
+     * Absolutní adresa pro aplikaci (otevře ji v Safari). APP_URL má přednost (produkce);
+     * jinak schéma a host požadavku, host jen z povolených znaků.
+     */
+    private static function absoluteUrl(string $path): string
+    {
+        $base = rtrim((string) (getenv('APP_URL') ?: ''), '/');
+        if ($base === '') {
+            $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+            if (preg_match('/^[A-Za-z0-9.-]+(:[0-9]{1,5})?$/', $host) !== 1) {
+                $host = 'localhost';
+            }
+            $https = (($_SERVER['HTTPS'] ?? '') !== '' && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+            $base = ($https ? 'https' : 'http') . '://' . $host;
+
+            return $base . url($path);
+        }
+
+        return $base . $path;
     }
 
     private static function iso(mixed $utc): ?string

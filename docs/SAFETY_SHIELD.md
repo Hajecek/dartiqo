@@ -108,6 +108,7 @@ canEdit, appeal, support` – nikdy skóre ani prahy. Web: `/community-guideline
 
 | Proměnná | Význam |
 |---|---|
+| `APP_URL` | veřejná adresa webu (absolutní odkazy na pravidla, podmínky a soukromí v aplikaci) |
 | `OPENAI_API_KEY` | klíč OpenAI (jen server, `.env` nebo prostředí Apache/PHP-FPM) |
 | `TESSERACT_PATH`, `OCR_LANGS` | OCR textu v obrázcích (zdarma, lokálně), např. `ces+slk+eng+deu+nld+pol` |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | snímky a zvuk z videí |
