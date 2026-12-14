@@ -102,6 +102,9 @@ final class SafetyController extends ApiController
                 'createdAt' => self::iso($s['created_at']),
                 'expiresAt' => self::iso($s['expires_at']),
             ], $db->fetchAll('SELECT category, status, created_at, expires_at FROM user_strikes WHERE user_id = ? ORDER BY id DESC LIMIT 50', [$userId])),
+            // Co by přinesl další prohřešek a za jak dlouho prohřešky vyprší.
+            'nextSanction' => $shield->strikes()->nextSanction($userId),
+            'strikeExpiryDays' => max(1, (int) $shield->settings()->int('strike_expiry_days')),
             'appeals' => array_map(static fn (array $a): array => [
                 'id' => (string) $a['public_id'],
                 'status' => (string) $a['status'],

@@ -479,11 +479,16 @@ check('normal new user not restricted', $row($normal['id'])['moderation_state'] 
 // ---------------------------------------------------------------- Strikes a sankce
 $striker = $user('striker');
 $strikeTexts = ['ty kokote', 'ty debile zkurvenej', 'fuck you'];
+$expectedNext = [['notice', null], ['warning', null], ['publish_ban', 24], ['publish_ban', 168]];
 foreach ($strikeTexts as $i => $text) {
+    $next = SafetyShield::instance()->strikes()->nextSanction($striker);
+    check('next sanction before strike ' . ($i + 1), $next !== null && $next['type'] === $expectedNext[$i][0] && $next['hours'] === $expectedNext[$i][1]);
     $post($striker, $text);
     $ladder = $social->fetch('SELECT type FROM user_restrictions WHERE user_id = ? ORDER BY id DESC LIMIT 1', [$striker])['type'] ?? null;
     check('strike ladder step ' . ($i + 1), $ladder === ['notice', 'warning', 'publish_ban'][$i]);
 }
+$next = SafetyShield::instance()->strikes()->nextSanction($striker);
+check('next sanction after three strikes is a 7-day ban', $next !== null && $next['type'] === 'publish_ban' && $next['hours'] === 168);
 check('third strike bans publishing 24h', $social->fetch("SELECT 1 FROM user_restrictions WHERE user_id = ? AND type = 'publish_ban'", [$striker]) !== null);
 check('publish ban enforced on posts', throws(fn () => $post($striker, 'Normální text'), RestrictedException::class));
 check('publish ban enforced on comments', throws(fn () => $svc->comment($striker, $host['id'], uuid(), 'Ahoj'), RestrictedException::class));
