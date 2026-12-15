@@ -41,8 +41,8 @@ final class MessageRepository
      */
     public function softDeleteMessage(int $id, string $now): void
     {
-        $this->db->update('social_messages', ['deleted_at' => $now, 'moderation_state' => 'APPROVED', 'updated_at' => self::now3()], 'id = :message_id', ['message_id' => $id]);
-        $this->touchReplies($id);
+        $this->db->update('social_messages', ['deleted_at' => $now, 'moderation_state' => 'APPROVED'], 'id = :message_id', ['message_id' => $id]);
+        $this->touchMessage($id);
     }
 
     /**
@@ -59,14 +59,19 @@ final class MessageRepository
     public function editMessage(int $id, string $previousBody, string $body, string $now): void
     {
         $this->db->insert('social_message_edits', ['message_id' => $id, 'body' => $previousBody, 'edited_at' => $now]);
-        $this->db->update('social_messages', ['body' => $body, 'edited_at' => $now, 'updated_at' => self::now3()], 'id = :message_id', ['message_id' => $id]);
-        $this->touchReplies($id);
+        $this->db->update('social_messages', ['body' => $body, 'edited_at' => $now], 'id = :message_id', ['message_id' => $id]);
+        $this->touchMessage($id);
     }
 
-    /** Odpovědi na zprávu nesou její náhled, proto se změnou citované zprávy „změní“ i ony (polling). */
-    private function touchReplies(int $id): void
+    /**
+     * Zpráva se změnila (úprava, smazání, moderace): posune `updated_at` jí i odpovědím, které ji citují
+     * (nesou její náhled), aby je polling `changed_since` vrátil. Jediné místo, kde se `updated_at` píše,
+     * a vždy hodinami PHP (now3), stejně jako značka `changedSince`.
+     */
+    public function touchMessage(int $id): void
     {
-        $this->db->query('UPDATE social_messages SET updated_at = ? WHERE reply_to_id = ?', [self::now3(), $id]);
+        $at = self::now3();
+        $this->db->query('UPDATE social_messages SET updated_at = ? WHERE id = ? OR reply_to_id = ?', [$at, $id, $id]);
     }
 
     /** Skryje zprávu jen hráči `$userId` (opakování nic nezmění). */
@@ -110,16 +115,25 @@ final class MessageRepository
     }
 
     /**
-     * Starší zprávy změněné od `$since` (úprava, smazání), viditelné hráči; nejvýš `$limit`.
+     * Starší zprávy změněné od `$since` (úprava, smazání), viditelné hráči; nejvýš `$limit`, podle (updated_at, id).
+     * S `$afterId` jde o pokračování plné stránky: jen řádky za (`$since`, `$afterId`).
      *
      * @return list<array<string, mixed>>
      */
-    public function changedIn(int $conversationId, int $viewer, int $clearedId, string $since, int $limit): array
+    public function changedIn(int $conversationId, int $viewer, int $clearedId, string $since, ?int $afterId, int $limit): array
     {
+        $params = [$conversationId, $since];
+        $cond = 'm.updated_at >= ?';
+        if ($afterId !== null) {
+            $cond = '(m.updated_at > ? OR (m.updated_at = ? AND m.id > ?))';
+            $params = [$conversationId, $since, $since, $afterId];
+        }
+        array_push($params, $clearedId, $viewer);
+
         return $this->db->fetchAll(
-            'SELECT m.* FROM social_messages m WHERE m.conversation_id = ? AND m.updated_at >= ? AND m.id > ?' . self::notHidden()
+            'SELECT m.* FROM social_messages m WHERE m.conversation_id = ? AND ' . $cond . ' AND m.id > ?' . self::notHidden()
             . ' ORDER BY m.updated_at ASC, m.id ASC LIMIT ' . $limit,
-            [$conversationId, $since, $clearedId, $viewer]
+            $params
         );
     }
 

@@ -234,7 +234,9 @@ final class MessageService
             $rows = array_reverse($rows);
         }
         $since = self::parseChangedToken($changedSince);
-        $changed = $since === null ? [] : $this->repo->changedIn((int) $row['id'], $viewer, $cleared, $since, self::CHANGED_PAGE);
+        $changed = $since === null ? [] : $this->repo->changedIn((int) $row['id'], $viewer, $cleared, $since['at'], $since['id'], self::CHANGED_PAGE);
+        // Plná stránka změn: další kolo pokračuje přesně za posledním řádkem, nic za 100. řádkem se nepřeskočí.
+        $token = self::nextChangedToken($changed, self::CHANGED_PAGE, $token);
         $conversation = $this->conversationPayload($viewer, $row);
         $name = self::displayName($conversation['other']);
 
@@ -330,15 +332,54 @@ final class MessageService
         return 't' . ((int) floor(microtime(true) * 1000) - self::CHANGED_OVERLAP_MS);
     }
 
-    /** Značka na čas pro `updated_at >= ?`; neplatná = null (žádné změny). */
-    private static function parseChangedToken(?string $token): ?string
+    /**
+     * Značka pro další kolo: u plné stránky změn pozice posledního řádku (`t<ms>.<id>`, pokračuje se za ní),
+     * jinak `$fallback` (čas serveru minus překryv).
+     *
+     * @param list<array<string, mixed>> $changed řádky seřazené podle (updated_at, id)
+     */
+    public static function nextChangedToken(array $changed, int $page, string $fallback): string
     {
-        if ($token === null || preg_match('/^t(\d{1,15})$/', $token, $m) !== 1) {
+        if ($changed === [] || count($changed) < $page) {
+            return $fallback;
+        }
+        $last = $changed[count($changed) - 1];
+
+        return 't' . self::millis((string) $last['updated_at']) . '.' . (int) $last['id'];
+    }
+
+    /**
+     * Značka na pozici: `t<ms>` = `updated_at >= čas`, `t<ms>.<id>` = za (čas, id). Neplatná = null (žádné změny).
+     *
+     * @return array{at: string, id: ?int}|null
+     */
+    public static function parseChangedToken(?string $token): ?array
+    {
+        if ($token === null || preg_match('/^t(\d{1,15})(?:\.(\d{1,20}))?$/', $token, $m) !== 1) {
             return null;
         }
         $ms = (int) $m[1];
 
-        return gmdate('Y-m-d H:i:s', intdiv($ms, 1000)) . sprintf('.%03d', $ms % 1000);
+        return [
+            'at' => gmdate('Y-m-d H:i:s', intdiv($ms, 1000)) . sprintf('.%03d', $ms % 1000),
+            'id' => isset($m[2]) && $m[2] !== '' ? (int) $m[2] : null,
+        ];
+    }
+
+    /** DATETIME(3) z DB (UTC) na unixové ms. */
+    private static function millis(string $dateTime): int
+    {
+        $frac = str_contains($dateTime, '.') ? substr(explode('.', $dateTime, 2)[1] . '000', 0, 3) : '000';
+
+        return (int) strtotime(substr($dateTime, 0, 19) . ' UTC') * 1000 + (int) $frac;
+    }
+
+    /** DATETIME(3) z DB (UTC) jako ISO 8601 s ms a Z (pevný formát, klient ho porovnává jako text). */
+    private static function isoMillis(string $dateTime): string
+    {
+        $ms = self::millis($dateTime);
+
+        return gmdate('Y-m-d\TH:i:s', intdiv($ms, 1000)) . sprintf('.%03dZ', $ms % 1000);
     }
 
     /** @param array<string, mixed> $user záznam z SocialPeople::users() */
@@ -646,6 +687,8 @@ final class MessageService
             'createdAt' => self::iso((string) $row['created_at']),
             'edited' => !$deleted && ($row['edited_at'] ?? null) !== null,
             'replyTo' => $reply,
+            // Verze zprávy (poslední změna), null u nikdy neměněné; klient podle ní nepřepíše novější stav starším.
+            'updatedAt' => ($row['updated_at'] ?? null) === null ? null : self::isoMillis((string) $row['updated_at']),
         ];
     }
 

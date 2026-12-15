@@ -864,5 +864,54 @@ $xS->hideMessage($xb, $x5['message']['id']);
 check('hide: own message hidden only for me', in_array($x5['message']['id'], array_column($xS->messages($xa, $xUuid, null, null)['messages'], 'id'), true)
     && !in_array($x5['message']['id'], array_column($xS->messages($xb, $xUuid, null, null)['messages'], 'id'), true));
 
+// ===== Opravy z revize: plná stránka změn, moderace, verze =====
+// Čistá funkce značky: neúplná stránka = záložní značka, plná = pozice posledního řádku.
+check('token: partial page keeps fallback', MessageService::nextChangedToken([['updated_at' => '2026-12-15 08:00:00.123', 'id' => 5]], 100, 'tX') === 'tX');
+check('token: empty keeps fallback', MessageService::nextChangedToken([], 100, 'tX') === 'tX');
+$tokFull = MessageService::nextChangedToken([['updated_at' => '2026-12-15 08:00:00.000', 'id' => 1], ['updated_at' => '2026-12-15 08:00:00.123', 'id' => 7]], 2, 'tX');
+check('token: full page = last row position', $tokFull === 't' . (strtotime('2026-12-15 08:00:00 UTC') * 1000 + 123) . '.7');
+check('token: parse position', MessageService::parseChangedToken($tokFull) === ['at' => '2026-12-15 08:00:00.123', 'id' => 7]);
+check('token: parse plain', MessageService::parseChangedToken('t1797321600123') === ['at' => '2026-12-15 08:00:00.123', 'id' => null]);
+check('token: parse garbage', MessageService::parseChangedToken('t1.x') === null && MessageService::parseChangedToken(null) === null);
+// Víc než 100 změn se stejným časem: druhé kolo vrátí zbytek, nic se nepřeskočí ani nezacyklí.
+$ya = $user('yra');
+$yb = $user('yrb');
+$friends($ya, $yb);
+$yFirst = null;
+for ($i = 0; $i < 105; $i++) {
+    $sentY = $xS->send($ya, $pid('yrb'), 'y-' . $i, 'Zpráva ' . $i);
+    $yFirst ??= $sentY;
+}
+$yUuid = $yFirst['conversation']['id'];
+$yStart = $xS->messages($yb, $yUuid, null, null);
+$social->query('UPDATE social_messages SET updated_at = ? WHERE conversation_id = (SELECT id FROM social_conversations WHERE uuid = ?)', [MessageRepository::now3(), $yUuid]);
+$yLast = end($yStart['messages'])['cursor'];
+$yP1 = $xS->messages($yb, $yUuid, $yLast, null, $yStart['changedSince']);
+check('full page: first round 100 changes', count($yP1['changed']) === 100 && str_contains($yP1['changedSince'], '.'));
+$yP2 = $xS->messages($yb, $yUuid, $yLast, null, $yP1['changedSince']);
+$yAll = array_unique(array_merge(array_column($yP1['changed'], 'id'), array_column($yP2['changed'], 'id')));
+check('full page: second round returns the rest', count($yP2['changed']) === 5 && count($yAll) === 105);
+check('full page: then fallback token', !str_contains($yP2['changedSince'], '.'));
+// Moderace skryje / obnoví citovanou zprávu: posune verzi zprávy i odpovědí (náhled citace).
+$yQ = $xS->send($yb, $pid('yra'), 'y-q', 'Citace', $yFirst['message']['id']);
+$social->query('UPDATE social_messages SET updated_at = NULL WHERE conversation_id = (SELECT id FROM social_conversations WHERE uuid = ?)', [$yUuid]);
+$yTok = $xS->messages($ya, $yUuid, null, null)['changedSince'];
+$yAdapter = App\Safety\SafetyShield::instance()->adapter('message');
+$yAdapter->apply($yFirst['message']['id'], 'REMOVED', null);
+$yCh = [];
+foreach ($xS->messages($ya, $yUuid, $yQ['message']['cursor'], null, $yTok)['changed'] as $m) {
+    $yCh[$m['id']] = $m;
+}
+check('moderation hide: message in changed', ($yCh[$yFirst['message']['id']]['deleted'] ?? null) === true && $yCh[$yFirst['message']['id']]['updatedAt'] !== null);
+check('moderation hide: reply quote refreshed', ($yCh[$yQ['message']['id']]['replyTo']['deleted'] ?? null) === true);
+$yAdapter->apply($yFirst['message']['id'], 'APPROVED', null);
+$yCh = [];
+foreach ($xS->messages($ya, $yUuid, $yQ['message']['cursor'], null, $yTok)['changed'] as $m) {
+    $yCh[$m['id']] = $m;
+}
+check('moderation restore: quote back', ($yCh[$yQ['message']['id']]['replyTo']['body'] ?? null) === 'Zpráva 0' && ($yCh[$yFirst['message']['id']]['deleted'] ?? null) === false);
+check('version: updatedAt iso ms', preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/', (string) $yCh[$yFirst['message']['id']]['updatedAt']) === 1);
+check('version: untouched message null', $xS->messages($ya, $yUuid, null, null)['messages'][0]['updatedAt'] === null);
+
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

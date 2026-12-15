@@ -7,6 +7,7 @@ namespace App\Safety\Adapters;
 use App\Core\Database;
 use App\Safety\ContentSnapshot;
 use App\Safety\ModerationState;
+use App\Social\Messages\MessageRepository;
 
 /**
  * Zprávy 1:1. Skenují se jen na nahlášení (žádný automatický sken); admin vidí zprávu
@@ -48,18 +49,22 @@ final class MessageAdapter implements ContentAdapter, ReporterScoped
     {
         if (ModerationState::isPublic($state)) {
             // Vrací jen to, co skryla moderace (stav jiný než APPROVED); zprávu smazanou autorem nechává smazanou.
-            $this->social->query(
-                "UPDATE social_messages SET deleted_at = NULL, moderation_state = 'APPROVED', updated_at = UTC_TIMESTAMP(3) WHERE uuid = ? AND moderation_state <> 'APPROVED'",
+            $changed = $this->social->query(
+                "UPDATE social_messages SET deleted_at = NULL, moderation_state = 'APPROVED' WHERE uuid = ? AND moderation_state <> 'APPROVED'",
                 [$id]
-            );
-
-            return;
+            )->rowCount();
+        } else {
+            // Už smazaná zpráva (autorem) zůstane beze změny, aby ji pozdější schválení nevrátilo.
+            $changed = $this->social->query(
+                'UPDATE social_messages SET deleted_at = UTC_TIMESTAMP(), moderation_state = ? WHERE uuid = ? AND deleted_at IS NULL',
+                [$state, $id]
+            )->rowCount();
         }
-        // Už smazaná zpráva (autorem) zůstane beze změny, aby ji pozdější schválení nevrátilo.
-        $this->social->query(
-            'UPDATE social_messages SET deleted_at = UTC_TIMESTAMP(), moderation_state = ?, updated_at = UTC_TIMESTAMP(3) WHERE uuid = ? AND deleted_at IS NULL',
-            [$state, $id]
-        );
+        // Skrytí / obnovení se propíše do otevřených chatů (zpráva i citace v odpovědích na ni).
+        $row = $changed > 0 ? $this->social->fetch('SELECT id FROM social_messages WHERE uuid = ?', [$id]) : null;
+        if ($row !== null) {
+            (new MessageRepository($this->social))->touchMessage((int) $row['id']);
+        }
     }
 
     public function describe(string $id, ?array $pendingPayload): array
