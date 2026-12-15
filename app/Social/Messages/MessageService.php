@@ -345,7 +345,7 @@ final class MessageService
         }
         $last = $changed[count($changed) - 1];
 
-        return 't' . self::millis((string) $last['updated_at']) . '.' . (int) $last['id'];
+        return 't' . self::millis((string) ($last['changed_at'] ?? $last['updated_at'])) . '.' . (int) $last['id'];
     }
 
     /**
@@ -372,6 +372,17 @@ final class MessageService
         $frac = str_contains($dateTime, '.') ? substr(explode('.', $dateTime, 2)[1] . '000', 0, 3) : '000';
 
         return (int) strtotime(substr($dateTime, 0, 19) . ' UTC') * 1000 + (int) $frac;
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function version(array $row): ?string
+    {
+        $times = array_filter([$row['updated_at'] ?? null, $row['hidden_at'] ?? null], static fn ($t): bool => $t !== null);
+        if ($times === []) {
+            return null;
+        }
+
+        return self::isoMillis((string) max(array_map(static fn ($t): string => substr((string) $t . '.000', 0, 23), $times)));
     }
 
     /** DATETIME(3) z DB (UTC) jako ISO 8601 s ms a Z (pevný formát, klient ho porovnává jako text). */
@@ -608,9 +619,8 @@ final class MessageService
         $mine = $this->repo->member($id, $viewer) ?? [];
         $theirs = $this->repo->member($id, $otherId) ?? [];
         $lastId = $row['last_message_id'] === null ? null : (int) $row['last_message_id'];
-        $last = $lastId === null ? null : $this->repo->messageById($lastId);
-        // Náhled v seznamu přeskakuje zprávy smazané jen pro mě; nepřečtené se počítají dál z poslední zprávy.
-        $preview = $last === null ? null : $this->repo->lastVisibleMessage($id, $viewer, (int) ($mine['cleared_message_id'] ?? 0));
+        // Poslední zprávu smazanou jen pro mě ukáže seznam jako „Smazal jsi jen pro sebe“ (`hiddenForMe`).
+        $last = $lastId === null ? null : $this->repo->messageFor($lastId, $viewer);
         $outgoing = $row['state'] === 'request' && (int) $row['requested_by'] === $viewer;
         $author = $this->people->users([$otherId])[$otherId] ?? ['publicId' => '', 'username' => '', 'first' => '', 'last' => '', 'photo' => null];
 
@@ -621,7 +631,7 @@ final class MessageService
             // Příchozí žádost je v Žádostech, vlastní čekající žádost zůstává v konverzacích.
             'box' => $row['state'] === 'request' && !$outgoing ? 'requests' : 'inbox',
             'outgoingRequest' => $outgoing,
-            'last' => $preview === null ? null : $this->messagePayloads($viewer, [$preview], self::displayName($author))[0],
+            'last' => $last === null ? null : $this->messagePayloads($viewer, [$last], self::displayName($author))[0],
             'unread' => $last !== null && (int) $last['author_id'] !== $viewer && $last['deleted_at'] === null && (int) ($mine['last_read_message_id'] ?? 0) < (int) $last['id'],
             'muted' => (bool) ($mine['muted'] ?? false),
             // Dokud žádost nikdo nepřijal, pisatel neví, jestli ji druhý četl.
@@ -643,14 +653,15 @@ final class MessageService
     {
         $replyIds = [];
         foreach ($rows as $row) {
-            if (($row['reply_to_id'] ?? null) !== null && $row['deleted_at'] === null) {
+            if (($row['reply_to_id'] ?? null) !== null && $row['deleted_at'] === null && ($row['hidden_at'] ?? null) === null) {
                 $replyIds[] = (int) $row['reply_to_id'];
             }
         }
         $quoted = $this->repo->messagesByIds($replyIds);
 
         return array_map(static function (array $row) use ($viewer, $quoted, $otherName): array {
-            $q = ($row['reply_to_id'] ?? null) === null || $row['deleted_at'] !== null ? null : ($quoted[(int) $row['reply_to_id']] ?? null);
+            $q = ($row['reply_to_id'] ?? null) === null || $row['deleted_at'] !== null || ($row['hidden_at'] ?? null) !== null
+                ? null : ($quoted[(int) $row['reply_to_id']] ?? null);
 
             return self::messagePayload($viewer, $row, $q, $otherName);
         }, $rows);
@@ -663,7 +674,10 @@ final class MessageService
      */
     private static function messagePayload(int $viewer, array $row, ?array $quoted = null, ?string $otherName = null): array
     {
-        $deleted = $row['deleted_at'] !== null;
+        // Smazaná jen pro mě: zástupná bublina bez textu, citace i štítku. `deleted` je true kvůli starším
+        // aplikacím (ukážou „Zpráva byla smazána“ místo prázdné bubliny), nová aplikace čte `hiddenForMe`.
+        $hidden = ($row['hidden_at'] ?? null) !== null;
+        $deleted = $row['deleted_at'] !== null || $hidden;
         $reply = null;
         if ($quoted !== null) {
             $quotedDeleted = $quoted['deleted_at'] !== null;
@@ -686,9 +700,11 @@ final class MessageService
             'deleted' => $deleted,
             'createdAt' => self::iso((string) $row['created_at']),
             'edited' => !$deleted && ($row['edited_at'] ?? null) !== null,
-            'replyTo' => $reply,
-            // Verze zprávy (poslední změna), null u nikdy neměněné; klient podle ní nepřepíše novější stav starším.
-            'updatedAt' => ($row['updated_at'] ?? null) === null ? null : self::isoMillis((string) $row['updated_at']),
+            'replyTo' => $hidden ? null : $reply,
+            'hiddenForMe' => $hidden,
+            // Verze zprávy pro mě (pozdější z poslední změny a mého smazání jen pro mě), null u nikdy neměněné;
+            // klient podle ní nepřepíše novější stav starším.
+            'updatedAt' => self::version($row),
         ];
     }
 

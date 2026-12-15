@@ -836,15 +836,33 @@ check('edit: rate limited', throws(fn () => $xLimited->edit($xd, $xR['message'][
 check('edit: rate limited stores nothing', $social->fetch('SELECT body FROM social_messages WHERE uuid = ?', [$xR['message']['id']])['body'] === 'Jedna');
 $xStrict->set('rate_messages_per_minute', 100000, null);
 
-// Smazání jen pro mě: cizí i vlastní zpráva, druhý ji vidí dál; náhled v seznamu ji přeskočí.
+// Smazání jen pro mě: cizí i vlastní zpráva zůstane mně jako zástupná bublina bez textu, druhý ji vidí dál.
+$xFind = static function (array $list, string $id): ?array {
+    foreach ($list as $m) {
+        if ($m['id'] === $id) {
+            return $m;
+        }
+    }
+
+    return null;
+};
 $x7 = $xS->send($xb, $pid('xra'), 'x-7', 'Poslední od B');
+$hTok = $xS->messages($xa, $xUuid, null, null)['changedSince'];
 check('hide: non-participant not found', throws(fn () => $xS->hideMessage($xc, $x7['message']['id']), SocialNotFound::class));
 $xS->hideMessage($xa, $x7['message']['id']);
 $xS->hideMessage($xa, $x7['message']['id']);
-$xaIds = array_column($xS->messages($xa, $xUuid, null, null)['messages'], 'id');
-check('hide: gone for me', !in_array($x7['message']['id'], $xaIds, true));
-check('hide: other still sees it', in_array($x7['message']['id'], array_column($xS->messages($xb, $xUuid, null, null)['messages'], 'id'), true));
-check('hide: poll after excludes it', $xS->messages($xa, $xUuid, $x6['message']['cursor'], null)['messages'] === []);
+$xaPage = $xS->messages($xa, $xUuid, null, null);
+$xPh = $xFind($xaPage['messages'], $x7['message']['id']);
+check('hide: placeholder for me', $xPh !== null && $xPh['hiddenForMe'] === true && $xPh['body'] === null && $xPh['replyTo'] === null
+    && $xPh['edited'] === false && $xPh['deleted'] === true && $xPh['updatedAt'] !== null);
+check('hide: body never in my payload', !str_contains((string) json_encode($xaPage, JSON_UNESCAPED_UNICODE), 'Poslední od B'));
+$xOtherSide = $xFind($xS->messages($xb, $xUuid, null, null)['messages'], $x7['message']['id']);
+check('hide: other still sees it normally', ($xOtherSide['hiddenForMe'] ?? null) === false && $xOtherSide['body'] === 'Poslední od B');
+$xPoll = $xS->messages($xa, $xUuid, $x6['message']['cursor'], null)['messages'];
+check('hide: poll after returns placeholder', count($xPoll) === 1 && $xPoll[0]['hiddenForMe'] === true && $xPoll[0]['body'] === null);
+$xOther = $xFind($xS->messages($xa, $xUuid, $x7['message']['cursor'], null, $hTok)['changed'], $x7['message']['id']);
+check('hide: changed delivers hide to my other devices', ($xOther['hiddenForMe'] ?? null) === true && $xOther['body'] === null);
+check('hide: other side changed not affected', $xFind($xS->messages($xb, $xUuid, $x7['message']['cursor'], null, $hTok)['changed'], $x7['message']['id']) === null);
 $xPreview = static function (int $viewer) use ($xS, $xUuid): ?array {
     foreach ($xS->list($viewer, 'inbox', null)['conversations'] as $c) {
         if ($c['id'] === $xUuid) {
@@ -854,15 +872,20 @@ $xPreview = static function (int $viewer) use ($xS, $xUuid): ?array {
 
     return null;
 };
-check('hide: list preview skips it for me', ($xPreview($xa)['id'] ?? null) === $x6['message']['id']);
-check('hide: list preview unchanged for other', ($xPreview($xb)['id'] ?? null) === $x7['message']['id']);
+$xLp = $xPreview($xa);
+check('hide: list preview shows placeholder for me', ($xLp['id'] ?? null) === $x7['message']['id'] && $xLp['hiddenForMe'] === true && $xLp['body'] === null);
+$xLo = $xPreview($xb);
+check('hide: list preview unchanged for other', ($xLo['id'] ?? null) === $x7['message']['id'] && $xLo['hiddenForMe'] === false && $xLo['body'] === 'Poslední od B');
 $xS->edit($xb, $x7['message']['id'], 'Poslední od B (upraveno)');
-check('hide: changed excludes hidden-for-me', !in_array($x7['message']['id'], array_column($xS->messages($xa, $xUuid, null, null, $xFirst['changedSince'])['changed'], 'id'), true));
+$xAfterEdit = $xS->messages($xa, $xUuid, null, null, $xFirst['changedSince']);
+$xPhEdited = $xFind($xAfterEdit['changed'], $x7['message']['id']);
+check('hide: other side edit stays placeholder for me', ($xPhEdited['hiddenForMe'] ?? null) === true && $xPhEdited['body'] === null && $xPhEdited['edited'] === false
+    && !str_contains((string) json_encode($xAfterEdit['changed'], JSON_UNESCAPED_UNICODE), 'Poslední od B'));
 $x8 = $xS->send($xa, $pid('xrb'), 'x-8', 'Odpověď na skrytou', $x7['message']['id']);
 check('hide: reply to hidden-for-me allowed, preview shown', ($x8['message']['replyTo']['body'] ?? null) === 'Poslední od B (upraveno)');
 $xS->hideMessage($xb, $x5['message']['id']);
-check('hide: own message hidden only for me', in_array($x5['message']['id'], array_column($xS->messages($xa, $xUuid, null, null)['messages'], 'id'), true)
-    && !in_array($x5['message']['id'], array_column($xS->messages($xb, $xUuid, null, null)['messages'], 'id'), true));
+check('hide: own message hidden only for me', ($xFind($xS->messages($xa, $xUuid, null, null)['messages'], $x5['message']['id'])['hiddenForMe'] ?? null) === false
+    && ($xFind($xS->messages($xb, $xUuid, null, null)['messages'], $x5['message']['id'])['hiddenForMe'] ?? null) === true);
 
 // ===== Opravy z revize: plná stránka změn, moderace, verze =====
 // Čistá funkce značky: neúplná stránka = záložní značka, plná = pozice posledního řádku.

@@ -77,7 +77,8 @@ final class MessageRepository
     /** Skryje zprávu jen hráči `$userId` (opakování nic nezmění). */
     public function hideMessageFor(int $userId, int $messageId): void
     {
-        $this->db->query('INSERT IGNORE INTO social_message_hidden (user_id, message_id, created_at) VALUES (?, ?, ?)', [$userId, $messageId, gmdate('Y-m-d H:i:s')]);
+        // Čas s ms stejnými hodinami jako `updated_at`: podle něj se smazání pošle i na další zařízení (changed_since).
+        $this->db->query('INSERT IGNORE INTO social_message_hidden (user_id, message_id, created_at) VALUES (?, ?, ?)', [$userId, $messageId, self::now3()]);
     }
 
     /**
@@ -102,45 +103,46 @@ final class MessageRepository
     }
 
     /**
-     * Nejnovější zpráva konverzace viditelná hráči (po `cleared_message_id`, ne skrytá jen pro něj).
+     * Zpráva pro hráče: s `hidden_at` (kdy si ji smazal jen pro sebe, jinak null).
      *
      * @return array<string, mixed>|null
      */
-    public function lastVisibleMessage(int $conversationId, int $viewer, int $clearedId): ?array
+    public function messageFor(int $id, int $viewer): ?array
     {
-        return $this->db->fetch(
-            'SELECT m.* FROM social_messages m WHERE m.conversation_id = ? AND m.id > ?' . self::notHidden() . ' ORDER BY m.id DESC LIMIT 1',
-            [$conversationId, $clearedId, $viewer]
-        );
+        return $this->db->fetch(self::selectFor() . ' WHERE m.id = ?', [$viewer, $id]);
     }
 
     /**
-     * Starší zprávy změněné od `$since` (úprava, smazání), viditelné hráči; nejvýš `$limit`, podle (updated_at, id).
+     * Starší zprávy změněné od `$since` pro hráče: úprava, smazání, moderace (`updated_at`) i smazání jen pro něj
+     * (`hidden_at`, kvůli jeho dalším zařízením). Pořadí podle (`changed_at` = pozdější z obou, id), nejvýš `$limit`.
      * S `$afterId` jde o pokračování plné stránky: jen řádky za (`$since`, `$afterId`).
      *
      * @return list<array<string, mixed>>
      */
     public function changedIn(int $conversationId, int $viewer, int $clearedId, string $since, ?int $afterId, int $limit): array
     {
-        $params = [$conversationId, $since];
-        $cond = 'm.updated_at >= ?';
-        if ($afterId !== null) {
-            $cond = '(m.updated_at > ? OR (m.updated_at = ? AND m.id > ?))';
-            $params = [$conversationId, $since, $since, $afterId];
+        $changed = "GREATEST(COALESCE(m.updated_at, '1000-01-01'), COALESCE(h.created_at, '1000-01-01'))";
+        $params = [$viewer, $conversationId, $clearedId];
+        if ($afterId === null) {
+            $cond = '(m.updated_at >= ? OR h.created_at >= ?)';
+            array_push($params, $since, $since);
+        } else {
+            $cond = "({$changed} > ? OR ({$changed} = ? AND m.id > ?))";
+            array_push($params, $since, $since, $afterId);
         }
-        array_push($params, $clearedId, $viewer);
 
         return $this->db->fetchAll(
-            'SELECT m.* FROM social_messages m WHERE m.conversation_id = ? AND ' . $cond . ' AND m.id > ?' . self::notHidden()
-            . ' ORDER BY m.updated_at ASC, m.id ASC LIMIT ' . $limit,
+            str_replace('SELECT m.*,', "SELECT m.*, {$changed} AS changed_at,", self::selectFor())
+            . ' WHERE m.conversation_id = ? AND m.id > ? AND ' . $cond . ' ORDER BY changed_at ASC, m.id ASC LIMIT ' . $limit,
             $params
         );
     }
 
-    /** Dodatek „zpráva není skrytá jen pro hráče“ (jeden parametr: id hráče). */
-    private static function notHidden(): string
+    /** Výběr zpráv pro hráče s `hidden_at` (první parametr: id hráče). */
+    private static function selectFor(): string
     {
-        return ' AND NOT EXISTS (SELECT 1 FROM social_message_hidden h WHERE h.user_id = ? AND h.message_id = m.id)';
+        return 'SELECT m.*, h.created_at AS hidden_at FROM social_messages m
+                LEFT JOIN social_message_hidden h ON h.message_id = m.id AND h.user_id = ?';
     }
 
     /** Teď (UTC) s milisekundami pro `updated_at`. */
@@ -366,16 +368,16 @@ final class MessageRepository
     }
 
     /**
-     * Zprávy konverzace viditelné hráči (po jeho `cleared_message_id`, bez skrytých jen pro něj). Vzestupně od `$after`, jinak nejnovější
+     * Zprávy konverzace viditelné hráči (po jeho `cleared_message_id`; skryté jen pro něj s `hidden_at`). Vzestupně od `$after`, jinak nejnovější
      * (před `$before`) sestupně; $limit už počítá s jednou zprávou navíc kvůli `hasMore`.
      *
      * @return list<array<string, mixed>>
      */
     public function messagesIn(int $conversationId, int $viewer, int $clearedId, ?int $after, ?int $before, int $limit): array
     {
-        $params = [$conversationId, $clearedId, $viewer];
-        // Zprávy smazané jen pro hráče se mu nevrací.
-        $sql = 'SELECT m.* FROM social_messages m WHERE m.conversation_id = ? AND m.id > ?' . self::notHidden();
+        $params = [$viewer, $conversationId, $clearedId];
+        // Zprávy smazané jen pro hráče se vrací jako zástupná bublina (`hidden_at`), bez textu.
+        $sql = self::selectFor() . ' WHERE m.conversation_id = ? AND m.id > ?';
         if ($after !== null) {
             $sql .= ' AND m.id > ? ORDER BY m.id ASC';
             $params[] = $after;
