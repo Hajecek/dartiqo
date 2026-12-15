@@ -35,7 +35,7 @@ final class SocialMessagesController extends ApiController
         $this->run(fn () => ['ok' => true] + $this->service()->with((int) $user['id'], (string) ($params['publicId'] ?? '')));
     }
 
-    /** GET /social/messages/{uuid}?after=&before= */
+    /** GET /social/messages/{uuid}?after=&before=&changed_since= */
     public function show(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
@@ -43,11 +43,12 @@ final class SocialMessagesController extends ApiController
             (int) $user['id'],
             (string) ($params['uuid'] ?? ''),
             $this->int($request->input('after')),
-            $this->int($request->input('before'))
+            $this->int($request->input('before')),
+            is_string($changed = $request->input('changed_since')) && $changed !== '' ? $changed : null
         ));
     }
 
-    /** POST /social/messages/to/{publicId} (body, client_id) */
+    /** POST /social/messages/to/{publicId} (body, client_id, reply_to?) */
     public function send(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
@@ -58,7 +59,8 @@ final class SocialMessagesController extends ApiController
             $service = $this->service();
             // Opakované odeslání se stejným client_id vrací uloženou zprávu a push se neposílá znovu.
             $replay = trim($clientId) !== '' && (new MessageRepository(social_db()))->messageByClientId($from, trim($clientId)) !== null;
-            $result = $service->send($from, (string) ($params['publicId'] ?? ''), $clientId, $body);
+            $replyTo = $request->input('reply_to');
+            $result = $service->send($from, (string) ($params['publicId'] ?? ''), $clientId, $body, is_string($replyTo) ? $replyTo : null);
             if (!$replay) {
                 $recipient = (new SocialPeople(db()))->userByPublicId((string) ($params['publicId'] ?? ''));
                 if ($recipient !== null) {
@@ -110,6 +112,19 @@ final class SocialMessagesController extends ApiController
     public function deleteMessage(Request $request, array $params = []): void
     {
         $this->act($request, $params, fn (int $user, string $uuid) => $this->service()->deleteMessage($user, $uuid));
+    }
+
+    /** POST /social/messages/item/{uuid}/edit (body): úprava vlastní zprávy do 15 min, bez pushe. */
+    public function editMessage(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->edit((int) $user['id'], (string) ($params['uuid'] ?? ''), (string) $request->input('body')));
+    }
+
+    /** POST /social/messages/item/{uuid}/hide: smazání zprávy jen pro mě. */
+    public function hideMessage(Request $request, array $params = []): void
+    {
+        $this->act($request, $params, fn (int $user, string $uuid) => $this->service()->hideMessage($user, $uuid));
     }
 
     /** @param callable(int, string): mixed $action */

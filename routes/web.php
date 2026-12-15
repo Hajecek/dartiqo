@@ -235,6 +235,8 @@ $router->get('/api/v1/social/messages/unread', [SocialMessagesController::class,
 $router->get('/api/v1/social/messages/with/{publicId}', [SocialMessagesController::class, 'with']);
 $router->post('/api/v1/social/messages/to/{publicId}', [SocialMessagesController::class, 'send']);
 $router->post('/api/v1/social/messages/item/{uuid}/delete', [SocialMessagesController::class, 'deleteMessage']);
+$router->post('/api/v1/social/messages/item/{uuid}/edit', [SocialMessagesController::class, 'editMessage']);
+$router->post('/api/v1/social/messages/item/{uuid}/hide', [SocialMessagesController::class, 'hideMessage']);
 $router->get('/api/v1/social/messages/{uuid}', [SocialMessagesController::class, 'show']);
 $router->post('/api/v1/social/messages/{uuid}/read', [SocialMessagesController::class, 'read']);
 $router->post('/api/v1/social/messages/{uuid}/accept', [SocialMessagesController::class, 'accept']);

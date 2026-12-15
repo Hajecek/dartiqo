@@ -49,7 +49,7 @@ final class MessageAdapter implements ContentAdapter, ReporterScoped
         if (ModerationState::isPublic($state)) {
             // Vrací jen to, co skryla moderace (stav jiný než APPROVED); zprávu smazanou autorem nechává smazanou.
             $this->social->query(
-                "UPDATE social_messages SET deleted_at = NULL, moderation_state = 'APPROVED' WHERE uuid = ? AND moderation_state <> 'APPROVED'",
+                "UPDATE social_messages SET deleted_at = NULL, moderation_state = 'APPROVED', updated_at = UTC_TIMESTAMP(3) WHERE uuid = ? AND moderation_state <> 'APPROVED'",
                 [$id]
             );
 
@@ -57,7 +57,7 @@ final class MessageAdapter implements ContentAdapter, ReporterScoped
         }
         // Už smazaná zpráva (autorem) zůstane beze změny, aby ji pozdější schválení nevrátilo.
         $this->social->query(
-            'UPDATE social_messages SET deleted_at = UTC_TIMESTAMP(), moderation_state = ? WHERE uuid = ? AND deleted_at IS NULL',
+            'UPDATE social_messages SET deleted_at = UTC_TIMESTAMP(), moderation_state = ?, updated_at = UTC_TIMESTAMP(3) WHERE uuid = ? AND deleted_at IS NULL',
             [$state, $id]
         );
     }
@@ -67,6 +67,12 @@ final class MessageAdapter implements ContentAdapter, ReporterScoped
         $row = $this->social->fetch('SELECT id, conversation_id, body FROM social_messages WHERE uuid = ?', [$id]);
         $text = (string) ($row['body'] ?? '');
         if ($row !== null) {
+            // Upravená zpráva: moderátor vidí i předchozí znění (uživatelé historii nevidí).
+            $edits = $this->social->fetchAll('SELECT body, edited_at FROM social_message_edits WHERE message_id = ? ORDER BY id ASC', [(int) $row['id']]);
+            if ($edits !== []) {
+                $lines = array_map(static fn (array $e): string => '[platilo do ' . $e['edited_at'] . ' UTC] ' . $e['body'], $edits);
+                $text = "Předchozí znění (od nejstaršího):\n" . implode("\n", $lines) . "\n\nAktuální znění:\n" . $text;
+            }
             // Předchozí zprávy od nejstarší; LIMIT je konstanta, ne vstup.
             $context = $this->social->fetchAll(
                 'SELECT author_id, body FROM social_messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ' . self::CONTEXT_MESSAGES,

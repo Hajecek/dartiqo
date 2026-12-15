@@ -19,6 +19,14 @@ final class MessageService
     private const PAGE = 30;
     private const MESSAGES_PAGE = 50;
     private const CLIENT_ID_REUSED = 'Neplatné id zprávy.';
+    /** Upravit vlastní zprávu jde jen tolik sekund od odeslání (čas serveru). */
+    public const EDIT_WINDOW = 900;
+    /** Délka náhledu citované zprávy. */
+    public const REPLY_PREVIEW = 140;
+    /** Nejvýš tolik změněných zpráv v jedné odpovědi `changed_since`. */
+    private const CHANGED_PAGE = 100;
+    /** Překryv značky „změněno od“: změna potvrzená až po čtení (souběh, rozdíl hodin PHP a DB) se pošle v dalším kole. */
+    private const CHANGED_OVERLAP_MS = 10000;
 
     private const REFUSALS = [
         'self' => 'Sám sobě psát nemůžeš.',
@@ -45,7 +53,7 @@ final class MessageService
      *
      * @return array{conversation: array<string, mixed>, message: array<string, mixed>}
      */
-    public function send(int $from, string $toPublicId, string $clientId, string $body): array
+    public function send(int $from, string $toPublicId, string $clientId, string $body, ?string $replyTo = null): array
     {
         $clientId = trim($clientId);
         if ($clientId === '' || mb_strlen($clientId) > self::MAX_CLIENT_ID) {
@@ -76,11 +84,12 @@ final class MessageService
             throw new SocialNotFound('Hráč neexistuje.');
         }
         $to = (int) $recipient['id'];
+        $replyToId = $this->replyTarget($from, $to, $replyTo);
 
         // Řádek konverzace se zakládá mimo transakci (je idempotentní), v transakci se pak zamyká existující.
         $conversationId = $this->repo->ensureConversation($from, $to, $from);
 
-        $messageId = $this->repo->transaction(function () use ($from, $to, $clientId, $text, $conversationId): int {
+        $messageId = $this->repo->transaction(function () use ($from, $to, $clientId, $text, $conversationId, $replyToId): int {
             // Zamykací čtení: odpověď druhé strany nepřeběhne tuhle zprávu a vidíme poslední potvrzený stav.
             $conversation = $this->repo->lockedConversation($conversationId) ?? throw new SocialNotFound('Konverzace neexistuje.');
             // Opakované odeslání, které čekalo na zámek, už najde zprávu uloženou prvním požadavkem.
@@ -121,7 +130,7 @@ final class MessageService
                 $this->repo->updateMember($conversationId, $to, ['declined_at' => null]);
             }
 
-            $id = $this->repo->insertMessage($conversationId, $from, $clientId, $text, $now);
+            $id = $this->repo->insertMessage($conversationId, $from, $clientId, $text, $now, $replyToId);
             $this->repo->updateConversation($conversationId, $changes + ['last_message_id' => $id, 'last_message_at' => $now]);
             $this->repo->updateMember($conversationId, $from, ['last_read_message_id' => $id, 'hidden' => 0]);
             $this->repo->updateMember($conversationId, $to, ['hidden' => 0]);
@@ -130,6 +139,24 @@ final class MessageService
         });
 
         return $this->result($from, $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.'));
+    }
+
+    /**
+     * Citovaná zpráva (uuid) musí být ze stejné konverzace dvojice, jinak 422. Bez citace null.
+     */
+    private function replyTarget(int $from, int $to, ?string $replyTo): ?int
+    {
+        $replyTo = trim((string) $replyTo);
+        if ($replyTo === '') {
+            return null;
+        }
+        $quoted = $this->repo->messageByUuid($replyTo);
+        $conversation = $from === $to ? null : $this->repo->conversationByPair($from, $to);
+        if ($quoted === null || $conversation === null || (int) $quoted['conversation_id'] !== (int) $conversation['id']) {
+            throw new InvalidArgumentException('Citovaná zpráva neexistuje.');
+        }
+
+        return (int) $quoted['id'];
     }
 
     /**
@@ -189,24 +216,140 @@ final class MessageService
 
     /**
      * Zprávy konverzace: s `$after` vzestupně od kurzoru, jinak posledních 50 (starší než `$before`).
+     * S `$changedSince` (značka z minulé odpovědi) navíc `changed`: starší zprávy upravené nebo smazané od té doby.
+     * Každá odpověď nese novou značku `changedSince` pro další kolo.
      *
-     * @return array{conversation: array<string, mixed>, messages: list<array<string, mixed>>, hasMore: bool}
+     * @return array{conversation: array<string, mixed>, messages: list<array<string, mixed>>, hasMore: bool, changed: list<array<string, mixed>>, changedSince: string}
      */
-    public function messages(int $viewer, string $conversationUuid, ?int $after, ?int $before): array
+    public function messages(int $viewer, string $conversationUuid, ?int $after, ?int $before, ?string $changedSince = null): array
     {
+        // Značka se bere před čtením: co se změní během něj, přijde v dalším kole.
+        $token = self::changedToken();
         [$row, $member] = $this->participant($viewer, $conversationUuid);
-        $rows = $this->repo->messagesIn((int) $row['id'], (int) ($member['cleared_message_id'] ?? 0), $after, $before, self::MESSAGES_PAGE + 1);
+        $cleared = (int) ($member['cleared_message_id'] ?? 0);
+        $rows = $this->repo->messagesIn((int) $row['id'], $viewer, $cleared, $after, $before, self::MESSAGES_PAGE + 1);
         $more = count($rows) > self::MESSAGES_PAGE;
         $rows = array_slice($rows, 0, self::MESSAGES_PAGE);
         if ($after === null) {
             $rows = array_reverse($rows);
         }
+        $since = self::parseChangedToken($changedSince);
+        $changed = $since === null ? [] : $this->repo->changedIn((int) $row['id'], $viewer, $cleared, $since, self::CHANGED_PAGE);
+        $conversation = $this->conversationPayload($viewer, $row);
+        $name = self::displayName($conversation['other']);
 
         return [
-            'conversation' => $this->conversationPayload($viewer, $row),
-            'messages' => array_map(fn (array $message): array => self::messagePayload($viewer, $message), $rows),
+            'conversation' => $conversation,
+            'messages' => $this->messagePayloads($viewer, $rows, $name),
             'hasMore' => $more,
+            'changed' => $this->messagePayloads($viewer, $changed, $name),
+            'changedSince' => $token,
         ];
+    }
+
+    /**
+     * Upraví vlastní zprávu (do 15 min od odeslání). Stejná pravidla textu i slov jako nová zpráva;
+     * předchozí znění zůstane v historii pro moderátory. Bez pushe, pořadí konverzací i nepřečtené se nemění.
+     *
+     * @return array{message: array<string, mixed>}
+     */
+    public function edit(int $viewer, string $messageUuid, string $body): array
+    {
+        $message = $this->ownMessage($viewer, $messageUuid, 'Upravit jde jen vlastní zprávu.');
+        self::assertEditable($message);
+        $text = self::cleanBody($body);
+        if ($this->shield()->filter()->check($text)['action'] === 'reject') {
+            throw new ContentRejectedException([
+                'state' => ModerationState::REJECTED,
+                'jobId' => null,
+                'reason' => 'community_guidelines',
+                'canAppeal' => false,
+                'canEdit' => true,
+                'appeal' => null,
+                'support' => false,
+            ]);
+        }
+        $this->repo->transaction(function () use ($viewer, $message, $text): void {
+            $locked = $this->repo->lockedMessage((int) $message['id']) ?? throw new SocialNotFound('Zpráva neexistuje.');
+            self::assertEditable($locked);
+            if ((string) $locked['body'] === $text) {
+                return;
+            }
+            // Úprava se počítá do stejného minutového limitu jako zprávy (a respektuje zákaz publikování).
+            $this->shield()->assertCanPublish($viewer, 'message');
+            $this->repo->editMessage((int) $locked['id'], (string) $locked['body'], $text, gmdate('Y-m-d H:i:s'));
+        });
+        $fresh = $this->repo->messageById((int) $message['id']) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        $conversation = $this->repo->conversationById((int) $fresh['conversation_id']);
+        $other = $conversation === null ? 0 : self::otherId($viewer, $conversation);
+        $name = self::displayName($this->people->users([$other])[$other] ?? []);
+
+        return ['message' => $this->messagePayloads($viewer, [$fresh], $name)[0]];
+    }
+
+    /** Smaže zprávu jen mně (i cizí); druhý ji vidí dál a nic nepozná. */
+    public function hideMessage(int $viewer, string $messageUuid): void
+    {
+        $message = $this->repo->messageByUuid($messageUuid) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        $conversation = $this->repo->conversationById((int) $message['conversation_id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
+        $this->participant($viewer, (string) $conversation['uuid']);
+        $this->repo->hideMessageFor($viewer, (int) $message['id']);
+    }
+
+    /**
+     * Vlastní zpráva v konverzaci, kde jsem účastník (jinak „nenalezeno“ / 422).
+     *
+     * @return array<string, mixed>
+     */
+    private function ownMessage(int $viewer, string $messageUuid, string $notMine): array
+    {
+        $message = $this->repo->messageByUuid($messageUuid) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        $conversation = $this->repo->conversationById((int) $message['conversation_id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
+        $this->participant($viewer, (string) $conversation['uuid']);
+        if ((int) $message['author_id'] !== $viewer) {
+            throw new InvalidArgumentException($notMine);
+        }
+
+        return $message;
+    }
+
+    /** @param array<string, mixed> $message */
+    private static function assertEditable(array $message): void
+    {
+        if ($message['deleted_at'] !== null) {
+            throw new InvalidArgumentException('Smazanou zprávu nejde upravit.');
+        }
+        if ((int) strtotime((string) $message['created_at'] . ' UTC') + self::EDIT_WINDOW < time()) {
+            throw new InvalidArgumentException('Zprávu už nejde upravit.');
+        }
+    }
+
+    /** Značka „změněno od“ pro klienta: čas serveru v ms minus překryv. Klient ji jen vrací. */
+    private static function changedToken(): string
+    {
+        return 't' . ((int) floor(microtime(true) * 1000) - self::CHANGED_OVERLAP_MS);
+    }
+
+    /** Značka na čas pro `updated_at >= ?`; neplatná = null (žádné změny). */
+    private static function parseChangedToken(?string $token): ?string
+    {
+        if ($token === null || preg_match('/^t(\d{1,15})$/', $token, $m) !== 1) {
+            return null;
+        }
+        $ms = (int) $m[1];
+
+        return gmdate('Y-m-d H:i:s', intdiv($ms, 1000)) . sprintf('.%03d', $ms % 1000);
+    }
+
+    /** @param array<string, mixed> $user záznam z SocialPeople::users() */
+    private static function displayName(array $user): ?string
+    {
+        $name = trim((string) ($user['first'] ?? '') . ' ' . (string) ($user['last'] ?? ''));
+        if ($name === '') {
+            $name = (string) ($user['username'] ?? '');
+        }
+
+        return $name === '' ? null : $name;
     }
 
     /** Označí konverzaci jako přečtenou po poslední zprávu. */
@@ -270,15 +413,10 @@ final class MessageService
         $this->repo->updateMember((int) $row['id'], $viewer, ['muted' => $muted ? 1 : 0]);
     }
 
-    /** Smaže vlastní zprávu pro oba (zůstane „Zpráva byla smazána“). */
+    /** Smaže vlastní zprávu pro oba (zůstane „Zpráva byla smazána“), bez časového limitu. */
     public function deleteMessage(int $viewer, string $messageUuid): void
     {
-        $message = $this->repo->messageByUuid($messageUuid) ?? throw new SocialNotFound('Zpráva neexistuje.');
-        $conversation = $this->repo->conversationById((int) $message['conversation_id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
-        $this->participant($viewer, (string) $conversation['uuid']);
-        if ((int) $message['author_id'] !== $viewer) {
-            throw new InvalidArgumentException('Smazat jde jen vlastní zprávu.');
-        }
+        $message = $this->ownMessage($viewer, $messageUuid, 'Smazat jde jen vlastní zprávu.');
         // Vždy zápis, i když zprávu už skryla moderace: smazání autorem musí přežít pozdější schválení.
         if ($message['deleted_at'] === null || $message['moderation_state'] !== 'APPROVED') {
             $this->repo->softDeleteMessage((int) $message['id'], gmdate('Y-m-d H:i:s'));
@@ -370,7 +508,9 @@ final class MessageService
     {
         $conversation = $this->repo->conversationById((int) $message['conversation_id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
 
-        return ['conversation' => $this->conversationPayload($viewer, $conversation), 'message' => self::messagePayload($viewer, $message)];
+        $payload = $this->conversationPayload($viewer, $conversation);
+
+        return ['conversation' => $payload, 'message' => $this->messagePayloads($viewer, [$message], self::displayName($payload['other']))[0]];
     }
 
     /**
@@ -428,6 +568,8 @@ final class MessageService
         $theirs = $this->repo->member($id, $otherId) ?? [];
         $lastId = $row['last_message_id'] === null ? null : (int) $row['last_message_id'];
         $last = $lastId === null ? null : $this->repo->messageById($lastId);
+        // Náhled v seznamu přeskakuje zprávy smazané jen pro mě; nepřečtené se počítají dál z poslední zprávy.
+        $preview = $last === null ? null : $this->repo->lastVisibleMessage($id, $viewer, (int) ($mine['cleared_message_id'] ?? 0));
         $outgoing = $row['state'] === 'request' && (int) $row['requested_by'] === $viewer;
         $author = $this->people->users([$otherId])[$otherId] ?? ['publicId' => '', 'username' => '', 'first' => '', 'last' => '', 'photo' => null];
 
@@ -438,7 +580,7 @@ final class MessageService
             // Příchozí žádost je v Žádostech, vlastní čekající žádost zůstává v konverzacích.
             'box' => $row['state'] === 'request' && !$outgoing ? 'requests' : 'inbox',
             'outgoingRequest' => $outgoing,
-            'last' => $last === null ? null : self::messagePayload($viewer, $last),
+            'last' => $preview === null ? null : $this->messagePayloads($viewer, [$preview], self::displayName($author))[0],
             'unread' => $last !== null && (int) $last['author_id'] !== $viewer && $last['deleted_at'] === null && (int) ($mine['last_read_message_id'] ?? 0) < (int) $last['id'],
             'muted' => (bool) ($mine['muted'] ?? false),
             // Dokud žádost nikdo nepřijal, pisatel neví, jestli ji druhý četl.
@@ -450,12 +592,49 @@ final class MessageService
     }
 
     /**
+     * Zprávy pro klienta; citované zprávy se načtou jedním dotazem.
+     *
+     * @param list<array<string, mixed>> $rows řádky social_messages
+     * @param ?string $otherName jméno druhého účastníka (autor citace, když není moje)
+     * @return list<array<string, mixed>>
+     */
+    private function messagePayloads(int $viewer, array $rows, ?string $otherName): array
+    {
+        $replyIds = [];
+        foreach ($rows as $row) {
+            if (($row['reply_to_id'] ?? null) !== null && $row['deleted_at'] === null) {
+                $replyIds[] = (int) $row['reply_to_id'];
+            }
+        }
+        $quoted = $this->repo->messagesByIds($replyIds);
+
+        return array_map(static function (array $row) use ($viewer, $quoted, $otherName): array {
+            $q = ($row['reply_to_id'] ?? null) === null || $row['deleted_at'] !== null ? null : ($quoted[(int) $row['reply_to_id']] ?? null);
+
+            return self::messagePayload($viewer, $row, $q, $otherName);
+        }, $rows);
+    }
+
+    /**
      * @param array<string, mixed> $row řádek social_messages
+     * @param array<string, mixed>|null $quoted citovaná zpráva
      * @return array<string, mixed>
      */
-    private static function messagePayload(int $viewer, array $row): array
+    private static function messagePayload(int $viewer, array $row, ?array $quoted = null, ?string $otherName = null): array
     {
         $deleted = $row['deleted_at'] !== null;
+        $reply = null;
+        if ($quoted !== null) {
+            $quotedDeleted = $quoted['deleted_at'] !== null;
+            $quotedMine = (int) $quoted['author_id'] === $viewer;
+            $reply = [
+                'id' => (string) $quoted['uuid'],
+                'mine' => $quotedMine,
+                'authorName' => $quotedMine ? null : $otherName,
+                'body' => $quotedDeleted ? null : mb_substr((string) $quoted['body'], 0, self::REPLY_PREVIEW),
+                'deleted' => $quotedDeleted,
+            ];
+        }
 
         return [
             'id' => (string) $row['uuid'],
@@ -465,6 +644,8 @@ final class MessageService
             'body' => $deleted ? null : (string) $row['body'],
             'deleted' => $deleted,
             'createdAt' => self::iso((string) $row['created_at']),
+            'edited' => !$deleted && ($row['edited_at'] ?? null) !== null,
+            'replyTo' => $reply,
         ];
     }
 

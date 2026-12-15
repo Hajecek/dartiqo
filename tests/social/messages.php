@@ -755,5 +755,114 @@ $ld = $user('lad');
 $friends($la, $ld);
 check('last active: never used token -> null', $laS->send($la, $pid('lad'), 'la-3', 'Ahoj')['conversation']['lastActiveAt'] === null);
 
+// ===== Odpověď, úprava, smazání jen pro mě, „změněno od“ =====
+$xS = new MessageService(new MessageRepository($social), new SocialPeople($main));
+$xa = $user('xra');
+$xb = $user('xrb');
+$xc = $user('xrc');
+$friends($xa, $xb);
+$friends($xa, $xc);
+$x1 = $xS->send($xa, $pid('xrb'), 'x-1', 'Ahoj, jak se máš? ' . str_repeat('dlouhý text ', 20));
+$xUuid = $x1['conversation']['id'];
+$xOther = $xS->send($xa, $pid('xrc'), 'x-c1', 'Ahoj C');
+// Odpověď: stejná konverzace ano, jiná 422.
+$x2 = $xS->send($xb, $pid('xra'), 'x-2', 'Dobře', $x1['message']['id']);
+check('reply: payload carries quote', ($x2['message']['replyTo']['id'] ?? null) === $x1['message']['id'] && $x2['message']['replyTo']['mine'] === false
+    && $x2['message']['replyTo']['deleted'] === false && mb_strlen((string) $x2['message']['replyTo']['body']) === 140
+    && $x2['message']['replyTo']['authorName'] === 'Xra Test');
+check('reply: other conversation refused', throwsWith(fn () => $xS->send($xb, $pid('xra'), 'x-3', 'Ne', $xOther['message']['id']), 'Citovaná zpráva neexistuje.'));
+check('reply: unknown uuid refused', throws(fn () => $xS->send($xb, $pid('xra'), 'x-4', 'Ne', '00000000-0000-4000-8000-000000000000')));
+check('reply: refused stores nothing', $social->fetch('SELECT 1 FROM social_messages WHERE author_id = ? AND client_id IN (\'x-3\', \'x-4\')', [$xb]) === null);
+$xView = $xS->messages($xa, $xUuid, null, null)['messages'];
+check('reply: author sees quote of own message as mine', end($xView)['replyTo']['mine'] === true && end($xView)['replyTo']['authorName'] === null);
+check('plain message: no reply, not edited', $xView[0]['replyTo'] === null && $xView[0]['edited'] === false);
+
+// changedSince: značka z prvního načtení, po úpravě a smazání se starší zprávy vrátí v `changed`.
+$xFirst = $xS->messages($xb, $xUuid, null, null);
+check('changedSince: token returned', preg_match('/^t\d+$/', $xFirst['changedSince']) === 1 && $xFirst['changed'] === []);
+$xLast = end($xFirst['messages'])['cursor'];
+$x5 = $xS->send($xa, $pid('xrb'), 'x-5', 'Překlep');
+// Úprava: jen autor, do 15 min, stejný lexikon.
+check('edit: non-author refused', throwsWith(fn () => $xS->edit($xb, $x5['message']['id'], 'Hack'), 'Upravit jde jen vlastní zprávu.'));
+check('edit: non-participant not found', throws(fn () => $xS->edit($xc, $x5['message']['id'], 'Hack'), SocialNotFound::class));
+check('edit: lexicon refusal', throws(fn () => $xS->edit($xa, $x5['message']['id'], 'Ty jsi ale kokot'), App\Safety\Exceptions\ContentRejectedException::class));
+check('edit: empty refused with send text', throwsWith(fn () => $xS->edit($xa, $x5['message']['id'], '   '), 'Zpráva je prázdná.'));
+check('edit: too long refused', throws(fn () => $xS->edit($xa, $x5['message']['id'], str_repeat('a', 1001))));
+$convBefore = $social->fetch('SELECT last_message_id, last_message_at FROM social_conversations WHERE uuid = ?', [$xUuid]);
+$unreadBefore = $xS->unread($xb);
+$xEdited = $xS->edit($xa, $x5['message']['id'], 'Opraveno');
+check('edit: payload', $xEdited['message']['body'] === 'Opraveno' && $xEdited['message']['edited'] === true && $xEdited['message']['id'] === $x5['message']['id']);
+check('edit: conversation order unchanged', $social->fetch('SELECT last_message_id, last_message_at FROM social_conversations WHERE uuid = ?', [$xUuid]) === $convBefore);
+check('edit: unread unchanged', $xS->unread($xb) === $unreadBefore);
+$xHist = $social->fetchAll('SELECT body FROM social_message_edits WHERE message_id = ?', [$x5['message']['cursor']]);
+check('edit: history stored', count($xHist) === 1 && $xHist[0]['body'] === 'Překlep');
+$xS->edit($xa, $x5['message']['id'], 'Opraveno');
+check('edit: same text no new history', (int) $social->query('SELECT COUNT(*) FROM social_message_edits WHERE message_id = ' . (int) $x5['message']['cursor'])->fetchColumn() === 1);
+$xDesc = App\Safety\SafetyShield::instance()->adapter('message')->describe($x5['message']['id'], null)['text'];
+check('edit: adapter describe shows original and current', str_contains($xDesc, 'Překlep') && str_contains($xDesc, 'Aktuální znění:') && str_contains($xDesc, 'Opraveno'));
+// Odpověď na x1 je v konverzaci; smazání x1 autorem „změní“ i odpověď (náhled citace).
+$xS->deleteMessage($xa, $x1['message']['id']);
+$xPoll = $xS->messages($xb, $xUuid, $xLast, null, $xFirst['changedSince']);
+$xById = [];
+foreach ($xPoll['changed'] as $m) {
+    $xById[$m['id']] = $m;
+}
+check('changedSince: after still returns only new', count($xPoll['messages']) === 1 && $xPoll['messages'][0]['id'] === $x5['message']['id'] && $xPoll['messages'][0]['body'] === 'Opraveno');
+check('changedSince: edit returned', ($xById[$x5['message']['id']]['body'] ?? null) === 'Opraveno' && $xById[$x5['message']['id']]['edited'] === true);
+check('changedSince: delete returned', ($xById[$x1['message']['id']]['deleted'] ?? null) === true && $xById[$x1['message']['id']]['body'] === null);
+check('changedSince: reply quoting deleted message returned', ($xById[$x2['message']['id']]['replyTo']['deleted'] ?? null) === true && $xById[$x2['message']['id']]['replyTo']['body'] === null);
+check('changedSince: invalid token ignored', $xS->messages($xb, $xUuid, $xLast, null, 'garbage')['changed'] === []);
+check('changedSince: without token no changed', $xS->messages($xb, $xUuid, $xLast, null)['changed'] === []);
+$xFuture = 't' . ((int) (microtime(true) * 1000) + 60000);
+check('changedSince: nothing changed later', $xS->messages($xb, $xUuid, $xLast, null, $xFuture)['changed'] === []);
+check('old after: unchanged without token', array_column($xS->messages($xb, $xUuid, $xFirst['messages'][0]['cursor'], null)['messages'], 'id') === [$x2['message']['id'], $x5['message']['id']]);
+check('edit: deleted refused', throwsWith(fn () => $xS->edit($xa, $x1['message']['id'], 'Zpět'), 'Smazanou zprávu nejde upravit.'));
+// Po 15 minutách už nejde upravit (zpráva backdatovaná v DB).
+$x6 = $xS->send($xa, $pid('xrb'), 'x-6', 'Stará');
+$social->query('UPDATE social_messages SET created_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - MessageService::EDIT_WINDOW + 30), $x6['message']['id']]);
+check('edit: within 15 min passes', !throws(fn () => $xS->edit($xa, $x6['message']['id'], 'Stará upravená')));
+$social->query('UPDATE social_messages SET created_at = ? WHERE uuid = ?', [gmdate('Y-m-d H:i:s', time() - MessageService::EDIT_WINDOW - 5), $x6['message']['id']]);
+check('edit: after 15 min refused', throwsWith(fn () => $xS->edit($xa, $x6['message']['id'], 'Pozdě'), 'Zprávu už nejde upravit.'));
+check('delete for everyone: no time limit', !throws(fn () => $xS->deleteMessage($xa, $x6['message']['id'])));
+// Úprava se počítá do minutového limitu zpráv.
+$xStrict = new App\Safety\SafetySettings($social);
+$xStrict->set('rate_messages_per_minute', 1, null);
+$xLimited = new MessageService(new MessageRepository($social), new SocialPeople($main), new App\Safety\SafetyShield($social, $main, $xStrict, new Tests\Safety\FakeModeration()));
+$xd = $user('xrd');
+$xe = $user('xre');
+$friends($xd, $xe);
+$xR = $xLimited->send($xd, $pid('xre'), 'x-r1', 'Jedna');
+check('edit: rate limited', throws(fn () => $xLimited->edit($xd, $xR['message']['id'], 'Dvě'), App\Safety\Exceptions\RateLimitedException::class));
+check('edit: rate limited stores nothing', $social->fetch('SELECT body FROM social_messages WHERE uuid = ?', [$xR['message']['id']])['body'] === 'Jedna');
+$xStrict->set('rate_messages_per_minute', 100000, null);
+
+// Smazání jen pro mě: cizí i vlastní zpráva, druhý ji vidí dál; náhled v seznamu ji přeskočí.
+$x7 = $xS->send($xb, $pid('xra'), 'x-7', 'Poslední od B');
+check('hide: non-participant not found', throws(fn () => $xS->hideMessage($xc, $x7['message']['id']), SocialNotFound::class));
+$xS->hideMessage($xa, $x7['message']['id']);
+$xS->hideMessage($xa, $x7['message']['id']);
+$xaIds = array_column($xS->messages($xa, $xUuid, null, null)['messages'], 'id');
+check('hide: gone for me', !in_array($x7['message']['id'], $xaIds, true));
+check('hide: other still sees it', in_array($x7['message']['id'], array_column($xS->messages($xb, $xUuid, null, null)['messages'], 'id'), true));
+check('hide: poll after excludes it', $xS->messages($xa, $xUuid, $x6['message']['cursor'], null)['messages'] === []);
+$xPreview = static function (int $viewer) use ($xS, $xUuid): ?array {
+    foreach ($xS->list($viewer, 'inbox', null)['conversations'] as $c) {
+        if ($c['id'] === $xUuid) {
+            return $c['last'];
+        }
+    }
+
+    return null;
+};
+check('hide: list preview skips it for me', ($xPreview($xa)['id'] ?? null) === $x6['message']['id']);
+check('hide: list preview unchanged for other', ($xPreview($xb)['id'] ?? null) === $x7['message']['id']);
+$xS->edit($xb, $x7['message']['id'], 'Poslední od B (upraveno)');
+check('hide: changed excludes hidden-for-me', !in_array($x7['message']['id'], array_column($xS->messages($xa, $xUuid, null, null, $xFirst['changedSince'])['changed'], 'id'), true));
+$x8 = $xS->send($xa, $pid('xrb'), 'x-8', 'Odpověď na skrytou', $x7['message']['id']);
+check('hide: reply to hidden-for-me allowed, preview shown', ($x8['message']['replyTo']['body'] ?? null) === 'Poslední od B (upraveno)');
+$xS->hideMessage($xb, $x5['message']['id']);
+check('hide: own message hidden only for me', in_array($x5['message']['id'], array_column($xS->messages($xa, $xUuid, null, null)['messages'], 'id'), true)
+    && !in_array($x5['message']['id'], array_column($xS->messages($xb, $xUuid, null, null)['messages'], 'id'), true));
+
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

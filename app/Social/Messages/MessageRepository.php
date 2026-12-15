@@ -6,7 +6,7 @@ namespace App\Social\Messages;
 
 use App\Core\Database;
 
-/** Tabulky DB Dartiqo Social pro zprávy: social_conversations, social_conversation_members, social_messages. */
+/** Tabulky DB Dartiqo Social pro zprávy: social_conversations, social_conversation_members, social_messages (+ úpravy a skrytí). */
 final class MessageRepository
 {
     public function __construct(private readonly Database $db)
@@ -34,14 +34,107 @@ final class MessageRepository
         return $this->db->fetch('SELECT * FROM social_messages WHERE uuid = ?', [$uuid]);
     }
 
-    /** Zpráva se u obou smaže: text zůstane v DB (kvůli nahlášení), klientům se nevrací. */
     /**
-     * Smazání autorem. Stav moderace se nastaví na APPROVED, takže pozdější schválení
+     * Smazání autorem pro oba: text zůstane v DB (kvůli nahlášení), klientům se nevrací.
+     * Stav moderace se nastaví na APPROVED, takže pozdější schválení
      * (MessageAdapter::apply vrací jen zprávy skryté moderací) zprávu nevrátí.
      */
     public function softDeleteMessage(int $id, string $now): void
     {
-        $this->db->update('social_messages', ['deleted_at' => $now, 'moderation_state' => 'APPROVED'], 'id = :message_id', ['message_id' => $id]);
+        $this->db->update('social_messages', ['deleted_at' => $now, 'moderation_state' => 'APPROVED', 'updated_at' => self::now3()], 'id = :message_id', ['message_id' => $id]);
+        $this->touchReplies($id);
+    }
+
+    /**
+     * Zamkne zprávu do konce transakce a vrátí její nejnovější stav.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function lockedMessage(int $id): ?array
+    {
+        return $this->db->fetch('SELECT * FROM social_messages WHERE id = ? FOR UPDATE', [$id]);
+    }
+
+    /** Úprava autorem: předchozí znění do historie, nové do zprávy. */
+    public function editMessage(int $id, string $previousBody, string $body, string $now): void
+    {
+        $this->db->insert('social_message_edits', ['message_id' => $id, 'body' => $previousBody, 'edited_at' => $now]);
+        $this->db->update('social_messages', ['body' => $body, 'edited_at' => $now, 'updated_at' => self::now3()], 'id = :message_id', ['message_id' => $id]);
+        $this->touchReplies($id);
+    }
+
+    /** Odpovědi na zprávu nesou její náhled, proto se změnou citované zprávy „změní“ i ony (polling). */
+    private function touchReplies(int $id): void
+    {
+        $this->db->query('UPDATE social_messages SET updated_at = ? WHERE reply_to_id = ?', [self::now3(), $id]);
+    }
+
+    /** Skryje zprávu jen hráči `$userId` (opakování nic nezmění). */
+    public function hideMessageFor(int $userId, int $messageId): void
+    {
+        $this->db->query('INSERT IGNORE INTO social_message_hidden (user_id, message_id, created_at) VALUES (?, ?, ?)', [$userId, $messageId, gmdate('Y-m-d H:i:s')]);
+    }
+
+    /**
+     * Zprávy podle id (citace), klíčované id.
+     *
+     * @param list<int> $ids
+     * @return array<int, array<string, mixed>>
+     */
+    public function messagesByIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            return [];
+        }
+        $rows = $this->db->fetchAll('SELECT * FROM social_messages WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids);
+        $out = [];
+        foreach ($rows as $row) {
+            $out[(int) $row['id']] = $row;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Nejnovější zpráva konverzace viditelná hráči (po `cleared_message_id`, ne skrytá jen pro něj).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function lastVisibleMessage(int $conversationId, int $viewer, int $clearedId): ?array
+    {
+        return $this->db->fetch(
+            'SELECT m.* FROM social_messages m WHERE m.conversation_id = ? AND m.id > ?' . self::notHidden() . ' ORDER BY m.id DESC LIMIT 1',
+            [$conversationId, $clearedId, $viewer]
+        );
+    }
+
+    /**
+     * Starší zprávy změněné od `$since` (úprava, smazání), viditelné hráči; nejvýš `$limit`.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function changedIn(int $conversationId, int $viewer, int $clearedId, string $since, int $limit): array
+    {
+        return $this->db->fetchAll(
+            'SELECT m.* FROM social_messages m WHERE m.conversation_id = ? AND m.updated_at >= ? AND m.id > ?' . self::notHidden()
+            . ' ORDER BY m.updated_at ASC, m.id ASC LIMIT ' . $limit,
+            [$conversationId, $since, $clearedId, $viewer]
+        );
+    }
+
+    /** Dodatek „zpráva není skrytá jen pro hráče“ (jeden parametr: id hráče). */
+    private static function notHidden(): string
+    {
+        return ' AND NOT EXISTS (SELECT 1 FROM social_message_hidden h WHERE h.user_id = ? AND h.message_id = m.id)';
+    }
+
+    /** Teď (UTC) s milisekundami pro `updated_at`. */
+    public static function now3(): string
+    {
+        $t = microtime(true);
+
+        return gmdate('Y-m-d H:i:s', (int) $t) . sprintf('.%03d', (int) (($t - floor($t)) * 1000));
     }
 
     /** Poslal `$authorId` v konverzaci aspoň jednu zprávu? */
@@ -162,7 +255,7 @@ final class MessageRepository
         );
     }
 
-    public function insertMessage(int $conversationId, int $authorId, string $clientId, string $body, string $createdAt): int
+    public function insertMessage(int $conversationId, int $authorId, string $clientId, string $body, string $createdAt, ?int $replyToId = null): int
     {
         return $this->db->insert('social_messages', [
             'uuid' => self::uuid(),
@@ -170,6 +263,7 @@ final class MessageRepository
             'author_id' => $authorId,
             'client_id' => $clientId,
             'body' => $body,
+            'reply_to_id' => $replyToId,
             'created_at' => $createdAt,
         ]);
     }
@@ -258,24 +352,25 @@ final class MessageRepository
     }
 
     /**
-     * Zprávy konverzace viditelné hráči (po jeho `cleared_message_id`). Vzestupně od `$after`, jinak nejnovější
+     * Zprávy konverzace viditelné hráči (po jeho `cleared_message_id`, bez skrytých jen pro něj). Vzestupně od `$after`, jinak nejnovější
      * (před `$before`) sestupně; $limit už počítá s jednou zprávou navíc kvůli `hasMore`.
      *
      * @return list<array<string, mixed>>
      */
-    public function messagesIn(int $conversationId, int $clearedId, ?int $after, ?int $before, int $limit): array
+    public function messagesIn(int $conversationId, int $viewer, int $clearedId, ?int $after, ?int $before, int $limit): array
     {
-        $params = [$conversationId, $clearedId];
-        $sql = 'SELECT * FROM social_messages WHERE conversation_id = ? AND id > ?';
+        $params = [$conversationId, $clearedId, $viewer];
+        // Zprávy smazané jen pro hráče se mu nevrací.
+        $sql = 'SELECT m.* FROM social_messages m WHERE m.conversation_id = ? AND m.id > ?' . self::notHidden();
         if ($after !== null) {
-            $sql .= ' AND id > ? ORDER BY id ASC';
+            $sql .= ' AND m.id > ? ORDER BY m.id ASC';
             $params[] = $after;
         } else {
             if ($before !== null) {
-                $sql .= ' AND id < ?';
+                $sql .= ' AND m.id < ?';
                 $params[] = $before;
             }
-            $sql .= ' ORDER BY id DESC';
+            $sql .= ' ORDER BY m.id DESC';
         }
 
         return $this->db->fetchAll($sql . ' LIMIT ' . $limit, $params);
