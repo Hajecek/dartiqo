@@ -114,28 +114,90 @@ final class MessageRepository
 
     /**
      * Starší zprávy změněné od `$since` pro hráče: úprava, smazání, moderace (`updated_at`) i smazání jen pro něj
-     * (`hidden_at`, kvůli jeho dalším zařízením). Pořadí podle (`changed_at` = pozdější z obou, id), nejvýš `$limit`.
-     * S `$afterId` jde o pokračování plné stránky: jen řádky za (`$since`, `$afterId`).
+     * (`hidden_at`, kvůli jeho dalším zařízením). Pořadí podle (`changed_at` = pozdější z obou, id).
+     * S `$afterId` jde o pokračování: jen řádky za pozicí (`$since`, `$afterId`).
      *
-     * @return list<array<string, mixed>>
+     * Dva dotazy po indexech, sloučené tady: (a) zprávy konverzace podle (conversation_id, updated_at),
+     * (b) moje skrytí podle (user_id, created_at). Když se některý dotaz uřízne limitem, vrací se jen řádky
+     * do jeho poslední pozice (cokoli nenačteného má pozici až za ní) a `more` = true, aby další kolo
+     * pokračovalo pozicí, ne časem serveru.
+     *
+     * @return array{rows: list<array<string, mixed>>, more: bool}
      */
     public function changedIn(int $conversationId, int $viewer, int $clearedId, string $since, ?int $afterId, int $limit): array
     {
-        $changed = "GREATEST(COALESCE(m.updated_at, '1000-01-01'), COALESCE(h.created_at, '1000-01-01'))";
-        $params = [$viewer, $conversationId, $clearedId];
-        if ($afterId === null) {
-            $cond = '(m.updated_at >= ? OR h.created_at >= ?)';
-            array_push($params, $since, $since);
-        } else {
-            $cond = "({$changed} > ? OR ({$changed} = ? AND m.id > ?))";
-            array_push($params, $since, $since, $afterId);
-        }
+        for ($fetch = $limit; ; $fetch *= 2) {
+            $byUpdate = $this->db->fetchAll(
+                // Hint: bez něj optimalizátor u malých tabulek bere (conversation_id, id) kvůli `m.id > ?` a řadí.
+                'SELECT m.*, h.created_at AS hidden_at FROM social_messages m FORCE INDEX (social_messages_updated_index)
+                 LEFT JOIN social_message_hidden h ON h.user_id = ? AND h.message_id = m.id
+                 WHERE m.conversation_id = ? AND ' . self::after('m.updated_at', $afterId) . ' AND m.id > ?
+                 ORDER BY m.updated_at ASC, m.id ASC LIMIT ' . $fetch,
+                array_merge([$viewer, $conversationId], self::afterParams($since, $afterId), [$clearedId])
+            );
+            $byHide = $this->db->fetchAll(
+                // Pořadí spojení pevně od mých skrytí (user_id, created_at), zprávy pak po primárním klíči.
+                'SELECT STRAIGHT_JOIN m.*, h.created_at AS hidden_at FROM social_message_hidden h FORCE INDEX (social_message_hidden_user_time_index)
+                 JOIN social_messages m ON m.id = h.message_id
+                 WHERE h.user_id = ? AND ' . self::after('h.created_at', $afterId, 'h.message_id') . ' AND m.conversation_id = ? AND m.id > ?
+                 ORDER BY h.created_at ASC, h.message_id ASC LIMIT ' . $fetch,
+                array_merge([$viewer], self::afterParams($since, $afterId), [$conversationId, $clearedId])
+            );
+            // Kam až je každý uříznutý dotaz úplný (pozice posledního řádku); neuříznutý je úplný celý.
+            $cutoffs = [];
+            if (count($byUpdate) === $fetch) {
+                $cutoffs[] = self::position(self::ms3($byUpdate[$fetch - 1]['updated_at']), (int) $byUpdate[$fetch - 1]['id']);
+            }
+            if (count($byHide) === $fetch) {
+                $cutoffs[] = self::position(self::ms3($byHide[$fetch - 1]['hidden_at']), (int) $byHide[$fetch - 1]['id']);
+            }
+            $cutoff = $cutoffs === [] ? null : min($cutoffs);
+            $rows = [];
+            foreach (array_merge($byUpdate, $byHide) as $row) {
+                $row['changed_at'] = max(self::ms3($row['updated_at'] ?? null), self::ms3($row['hidden_at'] ?? null));
+                $row['_pos'] = self::position($row['changed_at'], (int) $row['id']);
+                if ($cutoff === null || $row['_pos'] <= $cutoff) {
+                    $rows[(int) $row['id']] = $row;
+                }
+            }
+            // Uříznuto a do hranice nic (řádky upravené a pak skryté): načíst víc, ať se značka posune.
+            if ($rows === [] && $cutoff !== null && $fetch < 64 * $limit) {
+                continue;
+            }
+            usort($rows, static fn (array $x, array $y): int => strcmp($x['_pos'], $y['_pos']));
+            $more = $cutoff !== null || count($rows) > $limit;
+            $rows = array_map(static function (array $r): array {
+                unset($r['_pos']);
 
-        return $this->db->fetchAll(
-            str_replace('SELECT m.*,', "SELECT m.*, {$changed} AS changed_at,", self::selectFor())
-            . ' WHERE m.conversation_id = ? AND m.id > ? AND ' . $cond . ' ORDER BY changed_at ASC, m.id ASC LIMIT ' . $limit,
-            $params
-        );
+                return $r;
+            }, array_slice($rows, 0, $limit));
+
+            return ['rows' => $rows, 'more' => $more];
+        }
+    }
+
+    /** Podmínka „za pozicí“ pro sloupec času (a id); bez id stačí čas >= od. */
+    private static function after(string $column, ?int $afterId, string $idColumn = 'm.id'): string
+    {
+        return $afterId === null ? "{$column} >= ?" : "({$column} > ? OR ({$column} = ? AND {$idColumn} > ?))";
+    }
+
+    /** @return list<mixed> */
+    private static function afterParams(string $since, ?int $afterId): array
+    {
+        return $afterId === null ? [$since] : [$since, $since, $afterId];
+    }
+
+    /** DATETIME(3) jako text s ms (porovnatelný), null = nejstarší. */
+    private static function ms3(mixed $value): string
+    {
+        return $value === null ? '1000-01-01 00:00:00.000' : substr((string) $value . '.000', 0, 23);
+    }
+
+    /** Pozice (čas, id) jako porovnatelný text. */
+    private static function position(string $time, int $id): string
+    {
+        return $time . '#' . str_pad((string) $id, 20, '0', STR_PAD_LEFT);
     }
 
     /** Výběr zpráv pro hráče s `hidden_at` (první parametr: id hráče). */

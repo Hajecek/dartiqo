@@ -915,6 +915,29 @@ $yP2 = $xS->messages($yb, $yUuid, $yLast, null, $yP1['changedSince']);
 $yAll = array_unique(array_merge(array_column($yP1['changed'], 'id'), array_column($yP2['changed'], 'id')));
 check('full page: second round returns the rest', count($yP2['changed']) === 5 && count($yAll) === 105);
 check('full page: then fallback token', !str_contains($yP2['changedSince'], '.'));
+check('token: more flag forces position on partial page', str_contains(MessageService::nextChangedToken([['changed_at' => '2026-12-15 08:00:00.123', 'id' => 5]], 100, 'tX', true), '.5'));
+// Dva dotazy (úpravy + moje skrytí) sloučené: 105 upravených a pak 60 z nich skrytých pro yb, bez ztráty i duplicit.
+$yIds = array_map('intval', array_column($social->fetchAll('SELECT id FROM social_messages WHERE conversation_id = (SELECT id FROM social_conversations WHERE uuid = ?) ORDER BY id', [$yUuid]), 'id'));
+$yTok0 = $xS->messages($yb, $yUuid, null, null)['changedSince'];
+$social->query('UPDATE social_messages SET updated_at = ? WHERE conversation_id = (SELECT id FROM social_conversations WHERE uuid = ?)', [MessageRepository::now3(), $yUuid]);
+usleep(5000);
+foreach (array_slice($yIds, 0, 60) as $hid) {
+    (new MessageRepository($social))->hideMessageFor($yb, $hid);
+}
+$ySeen = [];
+$yHiddenSeen = 0;
+$yTokN = $yTok0;
+for ($round = 0; $round < 5; $round++) {
+    $yr = $xS->messages($yb, $yUuid, $yLast, null, $yTokN);
+    foreach ($yr['changed'] as $m) {
+        $ySeen[$m['id']] = $m['hiddenForMe'];
+    }
+    $yTokN = $yr['changedSince'];
+    if (!str_contains($yTokN, '.')) {
+        break;
+    }
+}
+check('two-query changed: all 105 delivered, 60 as hidden', count($ySeen) === 105 && count(array_filter($ySeen)) === 60);
 // Moderace skryje / obnoví citovanou zprávu: posune verzi zprávy i odpovědí (náhled citace).
 $yQ = $xS->send($yb, $pid('yra'), 'y-q', 'Citace', $yFirst['message']['id']);
 $social->query('UPDATE social_messages SET updated_at = NULL WHERE conversation_id = (SELECT id FROM social_conversations WHERE uuid = ?)', [$yUuid]);

@@ -234,9 +234,10 @@ final class MessageService
             $rows = array_reverse($rows);
         }
         $since = self::parseChangedToken($changedSince);
-        $changed = $since === null ? [] : $this->repo->changedIn((int) $row['id'], $viewer, $cleared, $since['at'], $since['id'], self::CHANGED_PAGE);
+        $found = $since === null ? ['rows' => [], 'more' => false] : $this->repo->changedIn((int) $row['id'], $viewer, $cleared, $since['at'], $since['id'], self::CHANGED_PAGE);
+        $changed = $found['rows'];
         // Plná stránka změn: další kolo pokračuje přesně za posledním řádkem, nic za 100. řádkem se nepřeskočí.
-        $token = self::nextChangedToken($changed, self::CHANGED_PAGE, $token);
+        $token = self::nextChangedToken($changed, self::CHANGED_PAGE, $token, $found['more']);
         $conversation = $this->conversationPayload($viewer, $row);
         $name = self::displayName($conversation['other']);
 
@@ -333,14 +334,14 @@ final class MessageService
     }
 
     /**
-     * Značka pro další kolo: u plné stránky změn pozice posledního řádku (`t<ms>.<id>`, pokračuje se za ní),
-     * jinak `$fallback` (čas serveru minus překryv).
+     * Značka pro další kolo: u plné stránky změn (nebo když jich zbývá víc, `$more`) pozice posledního řádku
+     * (`t<ms>.<id>`, pokračuje se za ní), jinak `$fallback` (čas serveru minus překryv).
      *
-     * @param list<array<string, mixed>> $changed řádky seřazené podle (updated_at, id)
+     * @param list<array<string, mixed>> $changed řádky seřazené podle (changed_at, id)
      */
-    public static function nextChangedToken(array $changed, int $page, string $fallback): string
+    public static function nextChangedToken(array $changed, int $page, string $fallback, bool $more = false): string
     {
-        if ($changed === [] || count($changed) < $page) {
+        if ($changed === [] || (count($changed) < $page && !$more)) {
             return $fallback;
         }
         $last = $changed[count($changed) - 1];
