@@ -224,7 +224,7 @@ final class DuelChallenges
         switch ($key) {
             case 'nine_darts':
                 $rank = $value;
-                $display = $value . ' bodů';
+                $display = self::points($value);
                 break;
             case 't20':
                 $rank = $value;
@@ -232,11 +232,11 @@ final class DuelChallenges
                 break;
             case 'bull':
                 $rank = $value;
-                $display = $value . ' bodů';
+                $display = self::points($value);
                 break;
             case 'bobs27':
                 $rank = $value;
-                $display = $value . ' bodů';
+                $display = self::points($value);
                 if (!$finished) {
                     $t = self::CLOCK[intdiv($darts, 3)];
                     $target = $t === 25 ? 'Bull' : 'D' . $t;
@@ -244,7 +244,7 @@ final class DuelChallenges
                 break;
             case 'around_clock':
                 $rank = $clock * 1000 - $darts;
-                $display = $clock . '/21 · ' . $darts . ' šipek';
+                $display = $clock . '/21 · ' . self::darts($darts);
                 if (!$finished) {
                     $t = self::CLOCK[$clock];
                     $target = $t === 25 ? 'Bull' : (string) $t;
@@ -260,7 +260,7 @@ final class DuelChallenges
             default:
                 // x501: zavřený leg vždy před nezavřeným, pak méně šipek / méně zbývajících bodů.
                 $rank = $checkedOut ? 100000 - $darts : 1000 - $value;
-                $display = $checkedOut ? $darts . ' šipek' : 'nezavřeno · zbývá ' . $value;
+                $display = $checkedOut ? self::darts($darts) : 'nezavřeno · zbývá ' . $value;
                 $detail = ['left' => $value, 'checkedOut' => $checkedOut];
                 if (!$finished) {
                     $target = (string) $value;
@@ -277,5 +277,22 @@ final class DuelChallenges
             'target' => $target,
             'detail' => $detail,
         ];
+    }
+
+    private static function points(int $n): string
+    {
+        return $n . ' ' . self::plural($n, 'bod', 'body', 'bodů');
+    }
+
+    private static function darts(int $n): string
+    {
+        return $n . ' ' . self::plural($n, 'šipka', 'šipky', 'šipek');
+    }
+
+    private static function plural(int $n, string $one, string $few, string $many): string
+    {
+        $abs = abs($n);
+
+        return $abs === 1 ? $one : ($abs >= 2 && $abs <= 4 ? $few : $many);
     }
 }
