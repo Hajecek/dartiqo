@@ -531,6 +531,25 @@ final class MessageRepository
     }
 
     /**
+     * Kolik fotek a videí v konverzaci `$viewer` vidí (stejná pravidla jako `mediaIn`).
+     *
+     * @return array{photo: int, video: int}
+     */
+    public function mediaCounts(int $conversationId, int $viewer, int $clearedId): array
+    {
+        $rows = $this->db->fetchAll("SELECT m.kind, COUNT(*) AS n FROM social_messages m
+                LEFT JOIN social_message_hidden h ON h.message_id = m.id AND h.user_id = ?
+                WHERE m.conversation_id = ? AND m.id > ? AND m.kind IN ('photo', 'video')
+                AND m.deleted_at IS NULL AND h.created_at IS NULL GROUP BY m.kind", [$viewer, $conversationId, $clearedId]);
+        $counts = ['photo' => 0, 'video' => 0];
+        foreach ($rows as $row) {
+            $counts[(string) $row['kind']] = (int) $row['n'];
+        }
+
+        return $counts;
+    }
+
+    /**
      * Zprávy, jejichž text nebo popisek obsahuje `$query` (bez ohledu na velikost písmen a diakritiku,
      * podle řazení sloupce), od nejnovějších. Smazané a vymazaná historie se nehledají.
      *

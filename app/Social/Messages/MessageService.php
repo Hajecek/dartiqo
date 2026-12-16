@@ -314,16 +314,22 @@ final class MessageService
     /**
      * Fotky a videa, která si hráči v konverzaci poslali, od nejnovějších (profil chatu).
      * `$type` photo | video zúží na jeden druh, jiná hodnota (i null) vrátí obojí.
+     * První stránka (bez `$before`) přidá `counts` – kolik je fotek a videí celkem (počty ve filtru).
      *
-     * @return array{messages: list<array<string, mixed>>, hasMore: bool}
+     * @return array{messages: list<array<string, mixed>>, hasMore: bool, counts?: array{photo: int, video: int}}
      */
     public function media(int $viewer, string $conversationUuid, ?int $before, ?string $type = null): array
     {
         [$row, $member] = $this->participant($viewer, $conversationUuid);
         $kind = in_array($type, ['photo', 'video'], true) ? $type : null;
-        $rows = $this->repo->mediaIn((int) $row['id'], $viewer, (int) ($member['cleared_message_id'] ?? 0), $before, self::MEDIA_PAGE + 1, $kind);
+        $cleared = (int) ($member['cleared_message_id'] ?? 0);
+        $rows = $this->repo->mediaIn((int) $row['id'], $viewer, $cleared, $before, self::MEDIA_PAGE + 1, $kind);
+        $page = $this->page($viewer, $rows, self::MEDIA_PAGE);
+        if ($before === null) {
+            $page['counts'] = $this->repo->mediaCounts((int) $row['id'], $viewer, $cleared);
+        }
 
-        return $this->page($viewer, $rows, self::MEDIA_PAGE);
+        return $page;
     }
 
     /**
