@@ -22,14 +22,15 @@ final class SocialMessagesController extends ApiController
     {
         $user = $this->requireUser($request);
         $box = $request->input('box') === 'requests' ? 'requests' : 'inbox';
-        $this->run(fn () => ['ok' => true] + $this->service()->list((int) $user['id'], $box, $this->int($request->input('cursor'))));
+        // Skupiny jen pro aplikace, které je umí (`groups=1`); starší je v seznamu nedostanou.
+        $this->run(fn () => ['ok' => true] + $this->service()->list((int) $user['id'], $box, $this->int($request->input('cursor')), $request->input('groups') === '1'));
     }
 
     /** GET /social/messages/unread */
     public function unread(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
-        $this->run(fn () => ['ok' => true] + $this->service()->unread((int) $user['id']));
+        $this->run(fn () => ['ok' => true] + $this->service()->unread((int) $user['id'], true, $request->input('groups') === '1'));
     }
 
     /** GET /social/messages/with/{publicId} */

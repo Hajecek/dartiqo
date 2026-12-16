@@ -71,8 +71,28 @@ final class MessageService
         $this->cards->battles()->setPostSystem($post);
         $this->cards->duels()->setPostSystem($post);
         $this->cards->streaks()->setPostSystem($post);
+        $this->cards->leagues()->setPostSystem($post);
 
         return $this->cards;
+    }
+
+    private ?Groups\GroupService $groups = null;
+
+    /** Group League (systémové zprávy ligy jdou do skupiny). */
+    public function leagues(): Leagues\LeagueService
+    {
+        return $this->cards()->leagues();
+    }
+
+    /** Skupinové konverzace (události skupiny se posílají jako systémové zprávy). */
+    public function groups(): Groups\GroupService
+    {
+        if ($this->groups === null) {
+            $this->groups = new Groups\GroupService($this->repo, $this->people, $this->shield);
+            $this->groups->setPostSystem(fn (int $conversationId, string $clientId, string $kind, array $attachment): int => $this->postSystem($conversationId, $clientId, $kind, $attachment));
+        }
+
+        return $this->groups;
     }
 
     /**
@@ -91,10 +111,7 @@ final class MessageService
             $now = gmdate('Y-m-d H:i:s');
             $id = $this->repo->insertMessage($conversationId, self::SYSTEM_AUTHOR, $clientId, '', $now, null, $kind, $attachment);
             $this->repo->updateConversation($conversationId, ['last_message_id' => $id, 'last_message_at' => $now]);
-            $conversation = $this->repo->conversationById($conversationId);
-            foreach ([(int) ($conversation['user_low'] ?? 0), (int) ($conversation['user_high'] ?? 0)] as $member) {
-                $this->repo->updateMember($conversationId, $member, ['hidden' => 0]);
-            }
+            $this->repo->unhideAll($conversationId);
 
             return $id;
         });
@@ -211,6 +228,134 @@ final class MessageService
         $row = $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.');
         if (isset($attachment['path']) && (MessageAttachments::decode($row)['path'] ?? null) !== $attachment['path']) {
             // Souběžné opakování se stejným client_id uložilo zprávu první: vlastní média nejsou potřeba.
+            $this->attachments()->discard($attachment);
+        }
+
+        return $this->result($from, $row);
+    }
+
+    /** Druhy zpráv, které jdou poslat do skupiny (karty dvojice – výzva, duel, pozvánka – ne). */
+    public const GROUP_KINDS = ['text', 'photo', 'video', 'voice', 'checkout', 'player_statistics', 'watch_match'];
+
+    /**
+     * Pošle zprávu do skupiny (podle uuid konverzace). Stejné `client_id` podruhé vrátí uloženou zprávu.
+     * Push členům posílá controller (jen u nové zprávy).
+     *
+     * @param array<string, mixed> $input
+     * @param array<string, ?string> $files
+     * @return array{conversation: array<string, mixed>, message: array<string, mixed>}
+     */
+    public function sendToGroup(int $from, string $conversationUuid, string $clientId, string $body, ?string $replyTo = null, string $kind = 'text', array $input = [], array $files = []): array
+    {
+        if (($kind === 'text' || $kind === '') && ($score = CheckoutCard::command($body)) !== null) {
+            $kind = 'checkout';
+            $input = ['score' => $score];
+            $body = '';
+        }
+        $kind = $kind === '' ? 'text' : $kind;
+        $card = $this->cards()->get($kind);
+        if (!in_array($kind, self::GROUP_KINDS, true) || ($card !== null && !$card->clientSendable())) {
+            throw new InvalidArgumentException('Tenhle typ zprávy do skupiny poslat nejde.');
+        }
+        $kind = $card !== null ? $kind : MessageAttachments::kind($kind);
+        $clientId = trim($clientId);
+        if ($clientId === '' || mb_strlen($clientId) > self::MAX_CLIENT_ID) {
+            throw new InvalidArgumentException('Neplatné id zprávy.');
+        }
+        [$group] = $this->participant($from, $conversationUuid);
+        if (!self::isGroup($group)) {
+            throw new SocialNotFound('Skupina neexistuje.');
+        }
+        $groupId = (int) $group['id'];
+        $existing = $this->repo->messageByClientId($from, $clientId);
+        if ($existing !== null) {
+            if ((int) $existing['conversation_id'] !== $groupId) {
+                throw new InvalidArgumentException(self::CLIENT_ID_REUSED);
+            }
+
+            return $this->result($from, $existing);
+        }
+        $effect = $input['effect'] ?? null;
+        if ($effect !== null && $effect !== '') {
+            if (!is_string($effect) || !in_array($effect, MessageReactions::EFFECTS, true) || !in_array($kind, ['text', 'photo', 'video'], true)) {
+                throw new InvalidArgumentException('Tento efekt zprávy neznáme.');
+            }
+        } else {
+            $effect = null;
+        }
+        $text = $kind === 'text' ? self::cleanBody($body) : self::cleanCaption($body);
+        $prepared = match (true) {
+            $kind === 'text' => null,
+            $card !== null => $card->validate($from, 0, $input),
+            default => $this->attachments()->validate($kind, $input, $files),
+        };
+        $checked = trim($text . ' ' . ($prepared['text'] ?? ''));
+        if ($checked !== '' && $this->shield()->filter()->check($checked)['action'] === 'reject') {
+            throw new ContentRejectedException([
+                'state' => ModerationState::REJECTED,
+                'jobId' => null,
+                'reason' => 'community_guidelines',
+                'canAppeal' => false,
+                'canEdit' => true,
+                'appeal' => null,
+                'support' => false,
+            ]);
+        }
+        $replyToId = null;
+        if (trim((string) $replyTo) !== '') {
+            $quoted = $this->repo->messageByUuid(trim((string) $replyTo));
+            if ($quoted === null || (int) $quoted['conversation_id'] !== $groupId) {
+                throw new InvalidArgumentException('Citovaná zpráva neexistuje.');
+            }
+            $replyToId = (int) $quoted['id'];
+        }
+        $attachment = null;
+        if ($prepared !== null) {
+            $attachment = $card !== null
+                ? $card->store($prepared['data'], $from, 0, $groupId, $clientId)
+                : $this->attachments()->store($kind, $prepared['data'], $files, $from, 0, $clientId);
+        }
+        try {
+            $messageId = $this->repo->transaction(function () use ($from, $groupId, $clientId, $text, $replyToId, $kind, $attachment): int {
+                $this->repo->lockedConversation($groupId) ?? throw new SocialNotFound('Skupina neexistuje.');
+                $existing = $this->repo->messageByClientId($from, $clientId);
+                if ($existing !== null) {
+                    if ((int) $existing['conversation_id'] !== $groupId) {
+                        throw new InvalidArgumentException(self::CLIENT_ID_REUSED);
+                    }
+
+                    return (int) $existing['id'];
+                }
+                // Členství znovu pod zámkem: odebraný člen mezitím nic nepošle.
+                $member = $this->repo->member($groupId, $from);
+                if ($member === null || $member['left_at'] !== null) {
+                    throw new SocialNotFound('Skupina neexistuje.');
+                }
+                $this->shield()->assertCanPublish($from, 'message');
+                $now = gmdate('Y-m-d H:i:s');
+                $id = $this->repo->insertMessage($groupId, $from, $clientId, $text, $now, $replyToId, $kind, $attachment);
+                $this->repo->updateConversation($groupId, ['last_message_id' => $id, 'last_message_at' => $now]);
+                $this->repo->updateMember($groupId, $from, ['last_read_message_id' => $id]);
+                $this->repo->unhideAll($groupId);
+
+                return $id;
+            });
+        } catch (\Throwable $e) {
+            if ($card !== null && $attachment !== null) {
+                $card->discard($attachment);
+            } else {
+                $this->attachments()->discard($attachment);
+            }
+            throw $e;
+        }
+        if ($card !== null && $attachment !== null) {
+            $card->attached($attachment, $messageId);
+        }
+        if ($effect !== null) {
+            social_db()->query('UPDATE social_messages SET effect = ? WHERE id = ? AND effect IS NULL', [$effect, $messageId]);
+        }
+        $row = $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        if ($card === null && isset($attachment['path']) && (MessageAttachments::decode($row)['path'] ?? null) !== $attachment['path']) {
             $this->attachments()->discard($attachment);
         }
 
@@ -348,10 +493,10 @@ final class MessageService
      *
      * @return array{conversations: list<array<string, mixed>>, nextCursor: ?int, unread: int, requests: int}
      */
-    public function list(int $viewer, string $box, ?int $before): array
+    public function list(int $viewer, string $box, ?int $before, bool $groups = false): array
     {
         $this->promoteRequests($viewer);
-        $rows = $this->repo->listFor($viewer, $box === 'requests' ? 'requests' : 'inbox', $before, $this->people->blockedIds($viewer), self::PAGE + 1);
+        $rows = $this->repo->listFor($viewer, $box === 'requests' ? 'requests' : 'inbox', $before, $this->people->blockedIds($viewer), self::PAGE + 1, $groups);
         $more = count($rows) > self::PAGE;
         $rows = array_slice($rows, 0, self::PAGE);
 
@@ -360,7 +505,7 @@ final class MessageService
         return [
             'conversations' => array_map(fn (array $row): array => $this->conversationPayload($viewer, $row, $activity), $rows),
             'nextCursor' => $more ? (int) $rows[self::PAGE - 1]['last_message_id'] : null,
-        ] + $this->unread($viewer, false);
+        ] + $this->unread($viewer, false, $groups);
     }
 
     /**
@@ -368,13 +513,13 @@ final class MessageService
      *
      * @return array{unread: int, requests: int}
      */
-    public function unread(int $viewer, bool $promote = true): array
+    public function unread(int $viewer, bool $promote = true, bool $groups = false): array
     {
         if ($promote) {
             $this->promoteRequests($viewer);
         }
 
-        return $this->repo->counts($viewer, $this->people->blockedIds($viewer));
+        return $this->repo->counts($viewer, $this->people->blockedIds($viewer), $groups);
     }
 
     /**
@@ -708,6 +853,14 @@ final class MessageService
         return $name === '' ? null : $name;
     }
 
+    /** Konverzace pro klienta (po změně skupiny). @return array<string, mixed> */
+    public function conversation(int $viewer, string $conversationUuid): array
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+
+        return $this->conversationPayload($viewer, $row);
+    }
+
     /** Označí konverzaci jako přečtenou po poslední zprávu. */
     public function markRead(int $viewer, string $conversationUuid): void
     {
@@ -750,6 +903,9 @@ final class MessageService
         if ($row['state'] !== 'active') {
             return $none;
         }
+        if (self::isGroup($row)) {
+            return $this->groupPresence($viewer, $row);
+        }
         $other = self::otherId($viewer, $row);
         if ($this->repo->activityHidden([$viewer, $other]) !== []) {
             return $none;
@@ -764,6 +920,44 @@ final class MessageService
             'inChat' => $inChat,
             'typing' => $inChat && $typed !== null && $now - $typed <= self::TYPING_SECONDS,
         ];
+    }
+
+    /**
+     * Ve skupině: kdo z ostatních členů teď píše (jména, bez ukazování aktivity u toho, kdo ji má vypnutou).
+     *
+     * @param array<string, mixed> $row
+     * @return array{inChat: bool, typing: bool, typingNames: list<string>}
+     */
+    private function groupPresence(int $viewer, array $row): array
+    {
+        $members = array_values(array_filter($this->repo->groupMembers((int) $row['id']), static fn (array $m): bool => (int) $m['user_id'] !== $viewer));
+        $hidden = $this->repo->activityHidden([$viewer, ...array_map(static fn (array $m): int => (int) $m['user_id'], $members)]);
+        $none = ['inChat' => false, 'typing' => false, 'typingNames' => []];
+        if (isset($hidden[$viewer])) {
+            return $none;
+        }
+        $now = microtime(true);
+        $typing = [];
+        $inChat = false;
+        foreach ($members as $member) {
+            $id = (int) $member['user_id'];
+            if (isset($hidden[$id])) {
+                continue;
+            }
+            $seen = self::seconds($member['chat_seen_at'] ?? null);
+            if ($seen === null || $now - $seen > self::PRESENCE_SECONDS) {
+                continue;
+            }
+            $inChat = true;
+            $typed = self::seconds($member['typing_at'] ?? null);
+            if ($typed !== null && $now - $typed <= self::TYPING_SECONDS) {
+                $typing[] = $id;
+            }
+        }
+        $users = $this->people->users($typing);
+        $names = array_values(array_filter(array_map(static fn (int $id): string => (string) ($users[$id]['first'] ?? '') ?: (string) ($users[$id]['username'] ?? ''), $typing)));
+
+        return ['inChat' => $inChat, 'typing' => $names !== [], 'typingNames' => $names];
     }
 
     /** Teď v UTC s milisekundami (pro DATETIME(3)). */
@@ -794,6 +988,9 @@ final class MessageService
     public function hub(int $viewer, string $conversationUuid): array
     {
         [$row] = $this->participant($viewer, $conversationUuid);
+        if (self::isGroup($row)) {
+            return $this->groupHub($viewer, $row);
+        }
         $other = self::otherId($viewer, $row);
         $cards = $this->cards();
         $battles = $cards->battles();
@@ -848,10 +1045,29 @@ final class MessageService
         ];
     }
 
+    /**
+     * League Hub skupiny: skupina a její členové, aktuální liga (tabulka, zápasy, statistiky) a minulé sezóny.
+     *
+     * @param array<string, mixed> $row řádek social_conversations (skupina)
+     * @return array<string, mixed>
+     */
+    private function groupHub(int $viewer, array $row): array
+    {
+        $group = $this->groups()->present($viewer, $row);
+
+        return [
+            'type' => 'group',
+            'group' => $group,
+        ] + $this->leagues()->hub($viewer, $row, (string) ($group['role'] ?? 'member'));
+    }
+
     /** Další stránka historie Head to Head. @return array<string, mixed> */
     public function headToHead(int $viewer, string $conversationUuid, int $offset): array
     {
         [$row] = $this->participant($viewer, $conversationUuid);
+        if (self::isGroup($row)) {
+            throw new InvalidArgumentException('Head to Head je jen v konverzaci dvou hráčů.');
+        }
 
         return (new HeadToHead(db()))->between($viewer, self::otherId($viewer, $row), max(0, $offset));
     }
@@ -1021,6 +1237,14 @@ final class MessageService
         if ($row === null || $member === null) {
             throw new SocialNotFound('Konverzace neexistuje.');
         }
+        if (self::isGroup($row)) {
+            // Ve skupině rozhoduje jen členství: kdo odešel nebo byl odebrán, už ji nevidí.
+            if ($member['left_at'] !== null) {
+                throw new SocialNotFound('Konverzace neexistuje.');
+            }
+
+            return [$row, $member];
+        }
         $otherId = (int) $row['user_low'] === $viewer ? (int) $row['user_high'] : (int) $row['user_low'];
         if ($this->people->blockedEitherWay($viewer, $otherId)) {
             throw new SocialNotFound('Konverzace neexistuje.');
@@ -1167,6 +1391,9 @@ final class MessageService
      */
     private function conversationPayload(int $viewer, array $row, ?array $activity = null): array
     {
+        if (self::isGroup($row)) {
+            return $this->groupPayload($viewer, $row);
+        }
         $activity ??= $this->lastActive($viewer, [$row]);
         $otherId = self::otherId($viewer, $row);
         $id = (int) $row['id'];
@@ -1202,6 +1429,51 @@ final class MessageService
     }
 
     /**
+     * Skupinová konverzace pro klienta. `other` je kvůli tvaru odpovědi první další člen (klient u skupiny
+     * čte `group`). Přečtení: `otherLastReadCursor` = nejnižší přečtení ostatních (zpráva viděná všemi).
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function groupPayload(int $viewer, array $row): array
+    {
+        $id = (int) $row['id'];
+        $members = $this->repo->groupMembers($id);
+        $mine = $this->repo->member($id, $viewer) ?? [];
+        $others = array_values(array_filter($members, static fn (array $m): bool => (int) $m['user_id'] !== $viewer));
+        $firstOther = $others === [] ? null : (int) $others[0]['user_id'];
+        $users = $this->people->users($firstOther === null ? [] : [$firstOther]);
+        $lastId = $row['last_message_id'] === null ? null : (int) $row['last_message_id'];
+        $last = $lastId === null ? null : $this->repo->messageFor($lastId, $viewer);
+        $reads = array_map(static fn (array $m): int => (int) ($m['last_read_message_id'] ?? 0), $others);
+
+        return [
+            'id' => (string) $row['uuid'],
+            'type' => 'group',
+            'other' => $users[$firstOther] ?? ['publicId' => '', 'username' => '', 'first' => (string) $row['title'], 'last' => '', 'photo' => null],
+            'group' => $this->groups()->present($viewer, $row),
+            'state' => 'active',
+            'box' => 'inbox',
+            'outgoingRequest' => false,
+            'last' => $last === null ? null : $this->messagePayloads($viewer, [$last], null)[0],
+            'unread' => $last !== null && (int) $last['author_id'] !== $viewer && $last['deleted_at'] === null && (int) ($mine['last_read_message_id'] ?? 0) < (int) $last['id'],
+            'muted' => (bool) ($mine['muted'] ?? false),
+            'streak' => null,
+            'streakNotifications' => (bool) ($mine['streak_notifications'] ?? true),
+            'otherLastReadCursor' => $reads === [] || min($reads) === 0 ? null : min($reads),
+            'updatedAt' => self::iso((string) ($row['last_message_at'] ?? $row['created_at'])),
+            'lastActiveAt' => null,
+            'activeNow' => false,
+        ];
+    }
+
+    /** @param array<string, mixed> $row řádek social_conversations */
+    private static function isGroup(array $row): bool
+    {
+        return ($row['type'] ?? 'pair') === 'group';
+    }
+
+    /**
      * Zprávy pro klienta; citované zprávy se načtou jedním dotazem.
      *
      * @param list<array<string, mixed>> $rows řádky social_messages
@@ -1220,12 +1492,34 @@ final class MessageService
         $invites = $this->attachments()->inviteStates(MessageAttachments::inviteIds($rows));
         $smart = $this->presentCards($viewer, $rows);
         $reactions = (new MessageReactions(social_db()))->forMessages(array_map(static fn (array $r): int => (int) $r['id'], $rows), $viewer);
+        // Ve skupině nese každá cizí zpráva autora (jméno, fotka) a citace jméno autora citované zprávy.
+        $types = $this->repo->conversationTypes(array_map(static fn (array $r): int => (int) $r['conversation_id'], $rows));
+        $authorIds = [];
+        foreach ($rows as $row) {
+            if (($types[(int) $row['conversation_id']] ?? 'pair') === 'group') {
+                $authorIds[] = (int) $row['author_id'];
+                if (($row['reply_to_id'] ?? null) !== null && isset($quoted[(int) $row['reply_to_id']])) {
+                    $authorIds[] = (int) $quoted[(int) $row['reply_to_id']]['author_id'];
+                }
+            }
+        }
+        $authors = $this->people->users(array_values(array_filter(array_unique($authorIds), static fn (int $id): bool => $id > 0 && $id !== $viewer)));
 
-        return array_map(static function (array $row) use ($viewer, $quoted, $otherName, $invites, $smart, $reactions): array {
+        return array_map(static function (array $row) use ($viewer, $quoted, $otherName, $invites, $smart, $reactions, $types, $authors): array {
             $q = ($row['reply_to_id'] ?? null) === null || $row['deleted_at'] !== null || ($row['hidden_at'] ?? null) !== null
                 ? null : ($quoted[(int) $row['reply_to_id']] ?? null);
+            $group = ($types[(int) $row['conversation_id']] ?? 'pair') === 'group';
+            $name = $otherName;
+            if ($group && $q !== null) {
+                $name = self::displayName($authors[(int) $q['author_id']] ?? []);
+            }
+            $payload = self::messagePayload($viewer, $row, $q, $name, $invites, $smart, $reactions[(int) $row['id']] ?? []);
+            if ($group) {
+                $payload['author'] = (int) $row['author_id'] === $viewer || (int) $row['author_id'] === self::SYSTEM_AUTHOR
+                    ? null : ($authors[(int) $row['author_id']] ?? null);
+            }
 
-            return self::messagePayload($viewer, $row, $q, $otherName, $invites, $smart, $reactions[(int) $row['id']] ?? []);
+            return $payload;
         }, $rows);
     }
 

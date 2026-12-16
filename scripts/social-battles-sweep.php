@@ -16,6 +16,6 @@ $service = new App\Social\Messages\MessageService(
     new App\Social\Messages\MessageRepository(social_db()),
     new App\Social\SocialPeople(db())
 );
-$result = $service->cards()->battles()->sweep() + ['duels' => $service->cards()->duels()->sweep()];
+$result = $service->cards()->battles()->sweep() + ['duels' => $service->cards()->duels()->sweep(), 'leagues' => $service->leagues()->sweep()];
 App\Social\SocialPush::flush();
 echo json_encode($result), "\n";
