@@ -50,6 +50,10 @@ final class CheckoutCard extends AbstractCard
             'score' => (int) ($attachment['score'] ?? 0),
             'routes' => is_array($attachment['routes'] ?? null) ? $attachment['routes'] : [],
             'setup' => $attachment['setup'] ?? null,
+            // Deterministické rady ke každé cestě; AI vysvětlení jen když ho server zapnul.
+            'tips' => array_map(static fn (array $r): array => \App\Social\Messages\CheckoutCoach::tips((int) ($attachment['score'] ?? 0), is_array($r['darts'] ?? null) ? $r['darts'] : []),
+                array_values(array_filter(is_array($attachment['routes'] ?? null) ? $attachment['routes'] : [], static fn (mixed $r): bool => is_array($r) && ($r['darts'] ?? []) !== []))),
+            'aiExplain' => \App\Social\Messages\CheckoutCoach::aiAvailable(),
         ]];
     }
 

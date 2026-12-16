@@ -84,6 +84,31 @@ final class CardContext
         }
     }
 
+    /**
+     * Víc hráčů najednou (jeden dotaz na chybějící), klíčované id.
+     *
+     * @param list<int> $ids
+     * @return array<int, array<string, mixed>>
+     */
+    public function users(array $ids): array
+    {
+        $missing = array_values(array_filter($ids, fn (int $id): bool => !isset($this->users[$id])));
+        if ($missing !== []) {
+            foreach ($missing as $id) {
+                $this->wantUser($id);
+            }
+            $this->load();
+        }
+        $out = [];
+        foreach ($ids as $id) {
+            if (isset($this->users[$id])) {
+                $out[$id] = $this->users[$id];
+            }
+        }
+
+        return $out;
+    }
+
     /** Hráč pro klienta (publicId, jméno, fotka); neznámý = prázdný záznam. @return array<string, mixed> */
     public function user(int $id): array
     {

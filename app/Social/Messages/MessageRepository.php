@@ -419,13 +419,13 @@ final class MessageRepository
      * @param list<int> $blocked hráči v blokaci (oba směry)
      * @return list<array<string, mixed>>
      */
-    public function listFor(int $viewer, string $box, ?int $before, array $blocked, int $limit): array
+    public function listFor(int $viewer, string $box, ?int $before, array $blocked, int $limit, bool $groups = false): array
     {
         $where = $box === 'requests' ? 'c.state = \'request\' AND c.requested_by <> ?' : '(c.state = \'active\' OR c.requested_by = ?)';
         $params = [$viewer, $viewer];
         $sql = 'SELECT c.* FROM social_conversations c
                 JOIN social_conversation_members m ON m.conversation_id = c.id AND m.user_id = ?
-                WHERE c.last_message_id IS NOT NULL AND m.hidden = 0 AND ' . $where;
+                WHERE c.last_message_id IS NOT NULL AND m.hidden = 0 AND m.left_at IS NULL AND ' . $where . self::groupFilter($groups);
         if ($before !== null) {
             $sql .= ' AND c.last_message_id < ?';
             $params[] = $before;
@@ -441,14 +441,14 @@ final class MessageRepository
      * @param list<int> $blocked
      * @return array{unread: int, requests: int}
      */
-    public function counts(int $viewer, array $blocked): array
+    public function counts(int $viewer, array $blocked, bool $groups = false): array
     {
         $params = [$viewer, $viewer];
         $unread = 'SELECT COUNT(*) FROM social_conversation_members m
                    JOIN social_conversations c ON c.id = m.conversation_id
                    JOIN social_messages lm ON lm.id = c.last_message_id
-                   WHERE m.user_id = ? AND m.hidden = 0 AND c.state = \'active\' AND lm.author_id <> ? AND lm.deleted_at IS NULL
-                     AND c.last_message_id > COALESCE(m.last_read_message_id, 0)' . self::notBlocked($viewer, $blocked, $params);
+                   WHERE m.user_id = ? AND m.hidden = 0 AND m.left_at IS NULL AND c.state = \'active\' AND lm.author_id <> ? AND lm.deleted_at IS NULL
+                     AND c.last_message_id > COALESCE(m.last_read_message_id, 0)' . self::groupFilter($groups) . self::notBlocked($viewer, $blocked, $params);
         $unreadCount = (int) $this->db->query($unread, $params)->fetchColumn();
 
         $params = [$viewer, $viewer];
@@ -592,7 +592,109 @@ final class MessageRepository
         $params[] = $viewer;
         array_push($params, ...$blocked);
 
-        return ' AND IF(c.user_low = ?, c.user_high, c.user_low) NOT IN (' . implode(', ', array_fill(0, count($blocked), '?')) . ')';
+        // Skupiny blokace neskrývají (druhý hráč dvojice tam není); členy vybírá správce skupiny.
+        return ' AND (c.type = \'group\' OR IF(c.user_low = ?, c.user_high, c.user_low) NOT IN (' . implode(', ', array_fill(0, count($blocked), '?')) . '))';
+    }
+
+    /** Starší aplikace skupiny neznají: bez `$groups` je seznam a počítadla vynechají. */
+    private static function groupFilter(bool $groups): string
+    {
+        return $groups ? '' : ' AND c.type = \'pair\'';
+    }
+
+    /**
+     * Založí skupinu se zakladatelem (owner) a členy. Idempotentní podle (`$createdBy`, `$clientKey`):
+     * opakování vrátí id dříve založené skupiny a `false` jako druhou hodnotu.
+     *
+     * @param list<int> $members ostatní členové (bez zakladatele)
+     * @return array{0: int, 1: bool} id konverzace, nově založená?
+     */
+    public function createGroup(int $createdBy, string $clientKey, string $title, array $members, string $now): array
+    {
+        $existing = $this->db->query('SELECT id FROM social_conversations WHERE created_by = ? AND client_key = ?', [$createdBy, $clientKey])->fetchColumn();
+        if ($existing !== false) {
+            return [(int) $existing, false];
+        }
+        $this->db->query(
+            'INSERT IGNORE INTO social_conversations (uuid, type, title, state, requested_by, created_by, client_key, requested_at, accepted_at, created_at)
+             VALUES (?, \'group\', ?, \'active\', ?, ?, ?, ?, ?, ?)',
+            [self::uuid(), $title, $createdBy, $createdBy, $clientKey, $now, $now, $now]
+        );
+        $id = (int) $this->db->query('SELECT id FROM social_conversations WHERE created_by = ? AND client_key = ?', [$createdBy, $clientKey])->fetchColumn();
+        $this->db->query(
+            'INSERT IGNORE INTO social_conversation_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, \'owner\', ?)',
+            [$id, $createdBy, $now]
+        );
+        foreach ($members as $userId) {
+            $this->addGroupMember($id, (int) $userId, null, $now);
+        }
+
+        return [$id, true];
+    }
+
+    /**
+     * Přidá člena skupiny, nebo vrátí toho, kdo odešel (historie před návratem zůstane skrytá).
+     * Vrací false, když už člen je.
+     */
+    public function addGroupMember(int $conversationId, int $userId, ?int $lastMessageId, string $now): bool
+    {
+        $member = $this->member($conversationId, $userId);
+        if ($member !== null && $member['left_at'] === null) {
+            return false;
+        }
+        if ($member === null) {
+            $this->db->query(
+                'INSERT INTO social_conversation_members (conversation_id, user_id, role, joined_at, cleared_message_id) VALUES (?, ?, \'member\', ?, ?)',
+                [$conversationId, $userId, $now, $lastMessageId]
+            );
+        } else {
+            $this->updateMember($conversationId, $userId, [
+                'role' => 'member', 'joined_at' => $now, 'left_at' => null, 'hidden' => 0,
+                'cleared_message_id' => $lastMessageId, 'cleared_at' => $lastMessageId === null ? null : $now,
+            ]);
+        }
+
+        return true;
+    }
+
+    /**
+     * Současní členové skupiny (bez těch, kdo odešli) v pořadí příchodu.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function groupMembers(int $conversationId): array
+    {
+        return $this->db->fetchAll(
+            'SELECT * FROM social_conversation_members WHERE conversation_id = ? AND left_at IS NULL
+             ORDER BY FIELD(role, \'owner\', \'admin\', \'member\'), joined_at ASC, user_id ASC',
+            [$conversationId]
+        );
+    }
+
+    /** Zruší skrytí konverzace všem současným členům (nová zpráva ji vrátí do seznamu). */
+    public function unhideAll(int $conversationId): void
+    {
+        $this->db->query('UPDATE social_conversation_members SET hidden = 0 WHERE conversation_id = ? AND left_at IS NULL', [$conversationId]);
+    }
+
+    /**
+     * Typy konverzací podle id (pair | group).
+     *
+     * @param list<int> $ids
+     * @return array<int, string>
+     */
+    public function conversationTypes(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->db->fetchAll('SELECT id, type FROM social_conversations WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids) as $row) {
+            $out[(int) $row['id']] = (string) $row['type'];
+        }
+
+        return $out;
     }
 
     private static function uuid(): string

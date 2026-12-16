@@ -195,6 +195,65 @@ final class SocialPush
         }
     }
 
+    /**
+     * Nová zpráva ve skupině: push všem současným členům kromě autora (ztlumení, blokace i odchod ho potlačí).
+     * Titulek je název skupiny, text „Jméno: zpráva“.
+     *
+     * @param array<string, mixed> $conversation řádek social_conversations
+     */
+    public function groupMessage(int $from, array $conversation, ?string $body): void
+    {
+        try {
+            $repo = new MessageRepository($this->social);
+            $uuid = (string) $conversation['uuid'];
+            $actor = $this->people->users([$from])[$from] ?? [];
+            $name = trim((string) ($actor['first'] ?? '') . ' ' . (string) ($actor['last'] ?? ''));
+            $clean = trim((string) preg_replace('/\s+/u', ' ', (string) $body));
+            $clean = mb_strlen($clean) > self::MESSAGE_PREVIEW ? rtrim(mb_substr($clean, 0, self::MESSAGE_PREVIEW - 1)) . '…' : $clean;
+            $text = ($name !== '' ? $name : 'Někdo') . ': ' . $clean;
+            foreach ($repo->groupMembers((int) $conversation['id']) as $member) {
+                $to = (int) $member['user_id'];
+                if ($to === $from || (int) ($member['muted'] ?? 0) === 1) {
+                    continue;
+                }
+                $this->notify($to, $from, 'message', 'msg:' . $uuid, $text, null, self::MESSAGE_REPEAT_AFTER, $uuid, false, (string) $conversation['title']);
+            }
+        } catch (\Throwable $e) {
+            error_log('Dartiqo social push: ' . $e->getMessage());
+        }
+    }
+
+    /** Událost skupiny (přidání do skupiny). Titulek je název skupiny; ztlumená skupina push potlačí. */
+    public function group(int $from, int $to, string $conversationUuid, string $text): void
+    {
+        $this->conversationEvent('message_group', $from, $to, $conversationUuid, $text, 'group');
+    }
+
+    /** Group League: pozvánka, začátek ligy, ligový zápas, výsledek, vyhodnocení. Ztlumená skupina push potlačí. */
+    public function league(int $from, int $to, string $conversationUuid, string $text): void
+    {
+        $this->conversationEvent('message_league', $from, $to, $conversationUuid, $text, 'league');
+    }
+
+    private function conversationEvent(string $type, int $from, int $to, string $conversationUuid, string $text, string $prefix): void
+    {
+        try {
+            $repo = new MessageRepository($this->social);
+            $row = $conversationUuid === '' ? null : $repo->conversationByUuid($conversationUuid);
+            $member = $row === null ? null : $repo->member((int) $row['id'], $to);
+            if ($member === null || $member['left_at'] !== null || (int) ($member['muted'] ?? 0) === 1) {
+                return;
+            }
+            $actor = $this->people->users([$from])[$from] ?? null;
+            $name = trim((string) ($actor['first'] ?? '') . ' ' . (string) ($actor['last'] ?? ''));
+            $body = $from > 0 && !preg_match('/^\p{Lu}/u', $text) ? ($name !== '' ? $name : 'Někdo') . ' ' . $text : $text;
+            $this->notify($to, $from, $type, $prefix . ':' . $conversationUuid . ':' . md5($text), $body, null, 60, $conversationUuid, false,
+                ($row['type'] ?? 'pair') === 'group' ? (string) $row['title'] : null);
+        } catch (\Throwable $e) {
+            error_log('Dartiqo social push: ' . $e->getMessage());
+        }
+    }
+
     /** Reakce na moji zprávu. Ztlumená konverzace push potlačí; stejná reakce se neopakuje častěji než za 10 min. */
     public function reaction(int $from, int $to, string $conversationUuid, string $messageUuid, string $text): void
     {
@@ -219,7 +278,7 @@ final class SocialPush
     public function badgeFor(int $to): int
     {
         $notifications = (new SocialNotifications($this->social, $this->people))->list($to)['unread'];
-        $messages = (new MessageService(new MessageRepository($this->social), $this->people))->unread($to, false)['unread'];
+        $messages = (new MessageService(new MessageRepository($this->social), $this->people))->unread($to, false, true)['unread'];
 
         return (int) $notifications + (int) $messages;
     }
@@ -236,7 +295,7 @@ final class SocialPush
         self::$queue = [];
     }
 
-    private function notify(int $to, int $actorId, string $type, string $key, string $text, ?string $postUuid, int $repeatAfter = self::REPEAT_AFTER, ?string $threadId = null, bool $skipHidden = true): void
+    private function notify(int $to, int $actorId, string $type, string $key, string $text, ?string $postUuid, int $repeatAfter = self::REPEAT_AFTER, ?string $threadId = null, bool $skipHidden = true, ?string $title = null): void
     {
         try {
             if ($to < 1 || $to === $actorId) {
@@ -272,7 +331,7 @@ final class SocialPush
                 // senderPublicId: aplikace podle něj potlačí push i v otevřeném chatu, který ještě nemá id konverzace.
                 $data = ['conversationId' => $threadId, 'threadId' => $threadId, 'senderPublicId' => (string) ($actor['publicId'] ?? ''), 'badge' => (string) $badge];
             }
-            self::enqueue($to, $name, $text, 'social.' . $type, $data);
+            self::enqueue($to, $title ?? $name, $text, 'social.' . $type, $data);
         } catch (\Throwable $e) {
             error_log('Dartiqo social push: ' . $e->getMessage());
         }
