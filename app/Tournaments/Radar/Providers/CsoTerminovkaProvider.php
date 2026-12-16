@@ -170,6 +170,11 @@ final class CsoTerminovkaProvider implements ListingProvider
         if ($row['title'] === '' || !checkdate($mo, $d, $y)) {
             return null;
         }
+        // Termínovka často uvádí jen „Open“ nebo „Regional“ a místo zvlášť: název = akce + místo z téhož řádku.
+        $title = $row['title'];
+        if ($row['place'] !== '' && (mb_strlen($title) < 12 || Text::titleKey($title) === '') && !str_contains(mb_strtolower($title), mb_strtolower($row['place']))) {
+            $title .= ' ' . $row['place'];
+        }
         $t = mb_strtolower($row['title']);
         $category = match (true) {
             (bool) preg_match('/mládež|mladez|junior/u', $t) => 'youth',
@@ -184,7 +189,7 @@ final class CsoTerminovkaProvider implements ListingProvider
         $url = self::SOURCE_URL . '?' . http_build_query(['datum' => $row['date'], 'akce' => mb_substr(str_replace(' ', '-', Text::key($row['title'] . ' ' . $row['place'])), 0, 120)]);
 
         return [
-            'title' => $row['title'],
+            'title' => $title,
             'description' => $row['level'] !== '' ? 'Kategorie ČŠO: ' . $row['level'] : null,
             'dart_type' => 'STEEL', // ČŠO je svaz steel šipek
             'category' => $category,

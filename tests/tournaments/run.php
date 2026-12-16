@@ -494,7 +494,7 @@ test('termínovka ČŠO: steel turnaje ze všech stránek, bez duplicit, s prodl
         }
         $body = str_contains($url, 'page=1')
             ? '<table>' . $row($day(20), 'Mistrovství České republiky družstev', '', '') . '</table>'
-            : '<table>' . $row($day(4), 'Český pohár 1.', 'Neratovice', 'II.') . $row($day(6), 'Open Olomouc', 'Olomouc', 'IV. Open') . $row($day(6), 'Open Plzeň - OPIXE', 'Plzeň', 'IV. Open') . '</table><a href="/terminovka/aktualni?order=field_termin&amp;sort=asc&amp;page=1">2</a>';
+            : '<table>' . $row($day(4), 'Český pohár 1.', 'Neratovice', 'II.') . $row($day(6), 'Open', 'Olomouc', 'IV. Open') . $row($day(6), 'Open Plzeň - OPIXE', 'Plzeň', 'IV. Open') . '</table><a href="/terminovka/aktualni?order=field_termin&amp;sort=asc&amp;page=1">2</a>';
 
         return ['status' => 200, 'body' => $body, 'type' => 'text/html', 'headers' => [], 'url' => $url];
     });
@@ -506,6 +506,7 @@ test('termínovka ČŠO: steel turnaje ze všech stránek, bez duplicit, s prodl
     same(4, count_rows('SELECT COUNT(*) c FROM tournaments'), 'čtyři akce, dva Openy ve stejný den zvlášť');
     same(4, count_rows("SELECT COUNT(*) c FROM tournaments WHERE dart_type = 'STEEL' AND start_time IS NULL"));
     same('cup', $hub->db->fetch("SELECT category FROM tournaments WHERE title = 'Český pohár 1.'")['category']);
+    same(1, count_rows("SELECT COUNT(*) c FROM tournaments WHERE title = 'Open Olomouc'"), 'obecný název doplněný o místo');
     same(null, $hub->db->fetch("SELECT city FROM tournaments WHERE title LIKE 'Mistrovství%'")['city'], 'chybějící místo se nedomýšlí');
     $hub->db->query('UPDATE tournament_sources SET content_hash = NULL');
     $hub->jobs()->scanSource((int) $src['id'], null);
