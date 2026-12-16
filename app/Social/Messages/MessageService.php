@@ -290,9 +290,12 @@ final class MessageService
         $token = self::nextChangedToken($changed, self::CHANGED_PAGE, $token, $found['more']);
         $conversation = $this->conversationPayload($viewer, $row);
         $name = self::displayName($conversation['other']);
+        // Kdo se ptá na zprávy, má chat otevřený.
+        $this->repo->touchPresence((int) $row['id'], $viewer, self::nowMs());
 
         return [
             'conversation' => $conversation,
+            'presence' => $this->presenceOf($viewer, $row),
             'messages' => $this->messagePayloads($viewer, $rows, $name),
             'hasMore' => $more,
             'changed' => $this->messagePayloads($viewer, $changed, $name),
@@ -545,6 +548,75 @@ final class MessageService
         if ($row['last_message_id'] !== null) {
             $this->repo->markRead((int) $row['id'], $viewer, (int) $row['last_message_id']);
         }
+    }
+
+    /** Jak dlouho po posledním dotazu na zprávy je hráč „v chatu“ (aplikace se ptá zhruba každé 2 s). */
+    public const PRESENCE_SECONDS = 8;
+    /** Jak dlouho po posledním „píšu“ hráč píše (aplikace ho při psaní obnovuje každé 3 s). */
+    public const TYPING_SECONDS = 6;
+
+    /**
+     * Hráč v chatu píše (`typing`), přestal psát, nebo chat zavřel (`leave`).
+     * Jen značka pro druhého hráče; nic se neukládá do historie.
+     */
+    public function presence(int $viewer, string $conversationUuid, bool $typing, bool $leave): void
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+        if ($leave) {
+            $this->repo->leavePresence((int) $row['id'], $viewer);
+
+            return;
+        }
+        $this->repo->touchPresence((int) $row['id'], $viewer, self::nowMs(), $typing);
+    }
+
+    /**
+     * Je druhý hráč teď v chatu a píše? Stejná pravidla jako „Aktivní před…“: jen přijatá konverzace
+     * a jen když mají oba zapnuté ukazování aktivity (blokaci vyloučí už participant()).
+     *
+     * @param array<string, mixed> $row řádek social_conversations
+     * @return array{inChat: bool, typing: bool}
+     */
+    private function presenceOf(int $viewer, array $row): array
+    {
+        $none = ['inChat' => false, 'typing' => false];
+        if ($row['state'] !== 'active') {
+            return $none;
+        }
+        $other = self::otherId($viewer, $row);
+        if ($this->repo->activityHidden([$viewer, $other]) !== []) {
+            return $none;
+        }
+        $member = $this->repo->member((int) $row['id'], $other);
+        $now = microtime(true);
+        $seen = self::seconds($member['chat_seen_at'] ?? null);
+        $inChat = $seen !== null && $now - $seen <= self::PRESENCE_SECONDS;
+        $typed = self::seconds($member['typing_at'] ?? null);
+
+        return [
+            'inChat' => $inChat,
+            'typing' => $inChat && $typed !== null && $now - $typed <= self::TYPING_SECONDS,
+        ];
+    }
+
+    /** Teď v UTC s milisekundami (pro DATETIME(3)). */
+    private static function nowMs(): string
+    {
+        $now = microtime(true);
+
+        return gmdate('Y-m-d H:i:s', (int) $now) . sprintf('.%03d', (int) (($now - floor($now)) * 1000));
+    }
+
+    /** DATETIME (UTC) z DB jako unixový čas se zlomky sekundy, nebo null. */
+    private static function seconds(mixed $value): ?float
+    {
+        if (!is_string($value) || $value === '') {
+            return null;
+        }
+        $date = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s.v', $value, new \DateTimeZone('UTC'))
+            ?: \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $value, new \DateTimeZone('UTC'));
+
+        return $date === false ? null : (float) $date->format('U.u');
     }
 
     /** Příjemce přijme žádost: konverzace se přesune do konverzací a oba si můžou psát. */

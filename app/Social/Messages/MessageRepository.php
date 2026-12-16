@@ -350,6 +350,29 @@ final class MessageRepository
     }
 
     /** Posune ukazatel přečtení dopředu (nikdy zpět). */
+    /**
+     * Hráč má chat otevřený (`chat_seen_at`), případně v něm píše nebo přestal (`typing`: true/false, null = beze změny).
+     */
+    public function touchPresence(int $conversationId, int $userId, string $now, ?bool $typing = null): void
+    {
+        $sql = 'UPDATE social_conversation_members SET chat_seen_at = ?';
+        $params = [$now];
+        if ($typing !== null) {
+            $sql .= ', typing_at = ?';
+            $params[] = $typing ? $now : null;
+        }
+        $this->db->query($sql . ' WHERE conversation_id = ? AND user_id = ?', [...$params, $conversationId, $userId]);
+    }
+
+    /** Hráč chat zavřel: už v něm není a nepíše. */
+    public function leavePresence(int $conversationId, int $userId): void
+    {
+        $this->db->query(
+            'UPDATE social_conversation_members SET chat_seen_at = NULL, typing_at = NULL WHERE conversation_id = ? AND user_id = ?',
+            [$conversationId, $userId]
+        );
+    }
+
     public function markRead(int $conversationId, int $userId, int $messageId): void
     {
         $this->db->query(

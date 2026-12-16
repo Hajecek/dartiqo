@@ -755,6 +755,46 @@ $ld = $user('lad');
 $friends($la, $ld);
 check('last active: never used token -> null', $laS->send($la, $pid('lad'), 'la-3', 'Ahoj')['conversation']['lastActiveAt'] === null);
 
+// ===== V chatu a píše: obnovuje se dotazem na zprávy a „píšu“, po pár sekundách vyprší =====
+$prS = new MessageService(new MessageRepository($social), new SocialPeople($main));
+$pra = $user('pra');
+$prb = $user('prb');
+$friends($pra, $prb);
+$prUuid = $prS->send($pra, $pid('prb'), 'pr-1', 'Ahoj')['conversation']['id'];
+$prc = $user('prc');
+$prConvId = (int) $social->fetch('SELECT id FROM social_conversations WHERE uuid = ?', [$prUuid])['id'];
+$prAge = static function (int $userId, string $column, int $seconds) use ($social, $prConvId): void {
+    $social->query("UPDATE social_conversation_members SET {$column} = ? WHERE conversation_id = ? AND user_id = ?",
+        [gmdate('Y-m-d H:i:s', time() - $seconds) . '.000', $prConvId, $userId]);
+};
+$social->query('UPDATE social_conversation_members SET chat_seen_at = NULL, typing_at = NULL WHERE conversation_id = ?', [$prConvId]);
+check('presence: nobody in chat yet', $prS->messages($pra, $prUuid, null, null)['presence'] === ['inChat' => false, 'typing' => false]);
+check('presence: other sees me after my poll', $prS->messages($prb, $prUuid, null, null)['presence'] === ['inChat' => true, 'typing' => false]);
+$prS->presence($prb, $prUuid, true, false);
+check('presence: typing shows', $prS->messages($pra, $prUuid, null, null)['presence'] === ['inChat' => true, 'typing' => true]);
+$prS->presence($prb, $prUuid, false, false);
+check('presence: stopped typing', $prS->messages($pra, $prUuid, null, null)['presence'] === ['inChat' => true, 'typing' => false]);
+$prS->presence($prb, $prUuid, true, false);
+$prAge($prb, 'typing_at', MessageService::TYPING_SECONDS + 2);
+check('presence: stale typing expires', $prS->messages($pra, $prUuid, null, null)['presence']['typing'] === false);
+$prAge($prb, 'chat_seen_at', MessageService::PRESENCE_SECONDS + 2);
+check('presence: stale visit expires', $prS->messages($pra, $prUuid, null, null)['presence'] === ['inChat' => false, 'typing' => false]);
+$prS->messages($prb, $prUuid, null, null);
+$prS->presence($prb, $prUuid, false, true);
+check('presence: leave clears at once', $prS->messages($pra, $prUuid, null, null)['presence'] === ['inChat' => false, 'typing' => false]);
+$prS->presence($prb, $prUuid, true, false);
+$laSettings->saveSettings($prb, ['activity' => false]);
+check('presence: other hides activity -> nothing', $prS->messages($pra, $prUuid, null, null)['presence'] === ['inChat' => false, 'typing' => false]);
+$laSettings->saveSettings($prb, ['activity' => true]);
+$laSettings->saveSettings($pra, ['activity' => false]);
+check('presence: my activity off hides theirs', $prS->messages($pra, $prUuid, null, null)['presence'] === ['inChat' => false, 'typing' => false]);
+$laSettings->saveSettings($pra, ['activity' => true]);
+check('presence: non-participant refused', throws(fn () => $prS->presence($prc, $prUuid, true, false), SocialNotFound::class));
+// Žádost (neschválená konverzace) nic neukazuje.
+$prReqUuid = $prS->send($pra, $pid('prc'), 'pr-2', 'Ahoj cizinče')['conversation']['id'];
+$prS->presence($prc, $prReqUuid, true, false);
+check('presence: request shows nothing', $prS->messages($pra, $prReqUuid, null, null)['presence'] === ['inChat' => false, 'typing' => false]);
+
 // ===== Odpověď, úprava, smazání jen pro mě, „změněno od“ =====
 $xS = new MessageService(new MessageRepository($social), new SocialPeople($main));
 $xa = $user('xra');

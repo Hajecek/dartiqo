@@ -103,6 +103,15 @@ final class SocialMessagesController extends ApiController
         $this->act($request, $params, fn (int $user, string $uuid) => $this->service()->markRead($user, $uuid));
     }
 
+    /** POST /social/messages/{uuid}/presence (typing=1|0, leave=1): jsem v chatu, píšu / nepíšu, odcházím. */
+    public function presence(Request $request, array $params = []): void
+    {
+        $flag = static fn (mixed $v): bool => in_array(strtolower((string) $v), ['1', 'true'], true);
+        $typing = $flag($request->input('typing'));
+        $leave = $flag($request->input('leave'));
+        $this->act($request, $params, fn (int $user, string $uuid) => $this->service()->presence($user, $uuid, $typing, $leave));
+    }
+
     /** POST /social/messages/{uuid}/accept */
     public function accept(Request $request, array $params = []): void
     {

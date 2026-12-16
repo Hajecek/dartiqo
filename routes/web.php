@@ -242,6 +242,7 @@ $router->post('/api/v1/social/messages/item/{uuid}/invite/decline', [SocialMessa
 $router->get('/api/v1/social/messages/item/{uuid}/media', [SocialMessagesController::class, 'media']);
 $router->get('/api/v1/social/messages/{uuid}', [SocialMessagesController::class, 'show']);
 $router->post('/api/v1/social/messages/{uuid}/read', [SocialMessagesController::class, 'read']);
+$router->post('/api/v1/social/messages/{uuid}/presence', [SocialMessagesController::class, 'presence']);
 $router->post('/api/v1/social/messages/{uuid}/accept', [SocialMessagesController::class, 'accept']);
 $router->post('/api/v1/social/messages/{uuid}/decline', [SocialMessagesController::class, 'decline']);
 $router->post('/api/v1/social/messages/{uuid}/hide', [SocialMessagesController::class, 'hide']);
