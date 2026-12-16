@@ -295,10 +295,10 @@ final class LeagueService
         $conversation = $this->conversationUuid($fresh);
         $firstDue = gmdate('j. n.', $start + $days * 86400);
         $this->event($fresh, 'league-started:' . $fresh['uuid'], 'league_started',
-            'Liga „' . $fresh['title'] . '“ začala: ' . count($players) . ' hráčů, ' . $roundsTotal . ' ' . self::plural($roundsTotal, 'kolo', 'kola', 'kol') . '. První kolo do ' . $firstDue . '.', 'trophy.fill');
+            'Liga „' . $fresh['title'] . '“ začala: ' . count($players) . ' ' . self::plural(count($players), 'hráč', 'hráči', 'hráčů') . ', ' . $roundsTotal . ' ' . self::plural($roundsTotal, 'kolo', 'kola', 'kol') . '. První kolo do ' . $firstDue, 'trophy.fill');
         foreach ($players as $player) {
             if ($player !== $viewer) {
-                ($this->push)($viewer, $player, $conversation, 'Liga „' . $fresh['title'] . '“ začala. První kolo do ' . $firstDue . '.');
+                ($this->push)($viewer, $player, $conversation, 'Liga „' . $fresh['title'] . '“ začala. První kolo do ' . $firstDue);
             }
         }
 
@@ -331,6 +331,14 @@ final class LeagueService
         [$league] = $this->participant($viewer, $uuid);
         if ($league['status'] !== 'completed') {
             throw new InvalidArgumentException('Novou sezónu jde založit po skončení ligy.');
+        }
+        // Opakovaný požadavek (stejný klíč) vrátí už založenou sezónu.
+        $replay = $this->repo->byClientKey($viewer, trim($clientKey));
+        if ($replay !== null) {
+            return $replay;
+        }
+        if ($this->superseded($league)) {
+            throw new InvalidArgumentException('Ve skupině už je novější liga.');
         }
         $rules = BattleView::rules($league);
 
@@ -668,7 +676,7 @@ final class LeagueService
         if (in_array($status, ['setup', 'running'], true) && ($creator || in_array($role, ['owner', 'admin'], true))) {
             $actions[] = 'cancel';
         }
-        if ($status === 'completed' && in_array($role, ['owner', 'admin'], true)) {
+        if ($status === 'completed' && in_array($role, ['owner', 'admin'], true) && !$this->superseded($league)) {
             $actions[] = 'newSeason';
         }
         $progress = null;
@@ -932,6 +940,15 @@ final class LeagueService
     private function now(): string
     {
         return gmdate('Y-m-d H:i:s', ($this->clock)());
+    }
+
+    /** Ve skupině po lize vznikla další (nová sezóna jde jen z té poslední). */
+    private function superseded(array $league): bool
+    {
+        return $this->repo->db()->fetch(
+            'SELECT id FROM social_leagues WHERE conversation_id = ? AND id > ? LIMIT 1',
+            [(int) $league['conversation_id'], (int) $league['id']]
+        ) !== null;
     }
 
     private static function plural(int $n, string $one, string $few, string $many): string
