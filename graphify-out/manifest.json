@@ -906,9 +906,9 @@
     "semantic_hash": ""
   },
   "app/Social/Messages/Cards/MessageCards.php": {
-    "mtime": 1797438347.7100646,
-    "seen": 1797439840.014982,
-    "ast_hash": "517dd137d34c97b16c8d9b419ea3adb7",
+    "mtime": 1797444124.5183222,
+    "seen": 1797444481.1913128,
+    "ast_hash": "d2f07aeaa4f8b09a8832504740fa5a3d",
     "semantic_hash": ""
   },
   "app/Social/Messages/Cards/StatsCard.php": {
@@ -996,9 +996,9 @@
     "semantic_hash": ""
   },
   "app/Social/Messages/MessageService.php": {
-    "mtime": 1797438009.0905614,
-    "seen": 1797439840.015269,
-    "ast_hash": "d6e9b4456a1e1b26a2332d67ef1b09af",
+    "mtime": 1797444124.5188038,
+    "seen": 1797444481.191679,
+    "ast_hash": "8ba64f642d9909e1d257a8a2523cbb51",
     "semantic_hash": ""
   },
   "app/Social/Messages/PlayerStats.php": {
@@ -1074,9 +1074,9 @@
     "semantic_hash": ""
   },
   "app/Social/SocialPush.php": {
-    "mtime": 1797437997.5143168,
-    "seen": 1797439840.015519,
-    "ast_hash": "d89f782e2215858373a56083fd8d12e3",
+    "mtime": 1797444124.519653,
+    "seen": 1797444481.1920729,
+    "ast_hash": "412c26b902f916b715e313480da7c425",
     "semantic_hash": ""
   },
   "app/Social/SocialQuotaExceeded.php": {
@@ -1236,9 +1236,9 @@
     "semantic_hash": ""
   },
   "app/Support/helpers.php": {
-    "mtime": 1797438347.7104814,
-    "seen": 1797439840.0160608,
-    "ast_hash": "91051ee82e9cd72ea1dd1088f8cf05af",
+    "mtime": 1797444124.51902,
+    "seen": 1797444481.1926138,
+    "ast_hash": "3a88e311e476291499d1fbe1bd70a2cc",
     "semantic_hash": ""
   },
   "assets/css/style.css": {
@@ -1836,9 +1836,9 @@
     "semantic_hash": ""
   },
   "routes/web.php": {
-    "mtime": 1797441911.1204927,
-    "seen": 1797443352.5123541,
-    "ast_hash": "8cb95470043bf5c6773f5715bbca3b70",
+    "mtime": 1797444124.5199978,
+    "seen": 1797444481.1951659,
+    "ast_hash": "23a2b841d59fcb809c2166f1e6d86710",
     "semantic_hash": ""
   },
   "scripts/announce-local.sh": {
@@ -1884,9 +1884,9 @@
     "semantic_hash": ""
   },
   "scripts/social-battles-sweep.php": {
-    "mtime": 1797438009.0916874,
-    "seen": 1797439840.018236,
-    "ast_hash": "6c562f287bae58863e0b0af90e6488cd",
+    "mtime": 1797444124.5193262,
+    "seen": 1797444481.1952991,
+    "ast_hash": "b79399c7a4f4c18a9fbdaf66f50c88db",
     "semantic_hash": ""
   },
   "scripts/social-migrate.php": {
@@ -2184,27 +2184,15 @@
     "semantic_hash": ""
   },
   "app/Controllers/Api/SocialGroupsController.php": {
-    "mtime": 1797443740.6320877,
-    "seen": 1797444050.150222,
-    "ast_hash": "b8654ab42f3d6787c2ff1bac8efa3650",
+    "mtime": 1797444131.1491585,
+    "seen": 1797444481.1892009,
+    "ast_hash": "1b6e5cede5ec8f48bb8a0113cb922a73",
     "semantic_hash": ""
   },
   "app/Controllers/Api/SocialWatchController.php": {
     "mtime": 1797438403.0440774,
     "seen": 1797439840.0129669,
     "ast_hash": "40948013dfa3824842cb7f75ff03dacd",
-    "semantic_hash": ""
-  },
-  "app/Social/Messages/Cards/LeagueCard.php": {
-    "mtime": 1797437940.267761,
-    "seen": 1797439840.014935,
-    "ast_hash": "bfd9c360bf35dcdbcb2e8bfdf2b7d0ea",
-    "semantic_hash": ""
-  },
-  "app/Social/Messages/Cards/LeagueResultCard.php": {
-    "mtime": 1797437940.2717273,
-    "seen": 1797439840.014936,
-    "ast_hash": "d9a9b1e6a934dbb9069d98ad19986a0b",
     "semantic_hash": ""
   },
   "app/Social/Messages/Cards/WatchMatchCard.php": {
@@ -2223,36 +2211,6 @@
     "mtime": 1797443408.1871269,
     "seen": 1797443597.367737,
     "ast_hash": "60174c875b7e9c3ec21dab26a1fa1d29",
-    "semantic_hash": ""
-  },
-  "app/Social/Messages/Leagues/LeagueRepository.php": {
-    "mtime": 1797437758.9438467,
-    "seen": 1797439840.015161,
-    "ast_hash": "128b497d054ba719e8e242b3716cfa9e",
-    "semantic_hash": ""
-  },
-  "app/Social/Messages/Leagues/LeagueSchedule.php": {
-    "mtime": 1797437918.7493536,
-    "seen": 1797439840.015161,
-    "ast_hash": "df8d7ccd0941161c31d11bea1cc96283",
-    "semantic_hash": ""
-  },
-  "app/Social/Messages/Leagues/LeagueService.php": {
-    "mtime": 1797443740.6319065,
-    "seen": 1797444050.1526752,
-    "ast_hash": "da472fa05158e95326de9a2ea36af6b7",
-    "semantic_hash": ""
-  },
-  "app/Social/Messages/Leagues/LeagueTable.php": {
-    "mtime": 1797437918.7518125,
-    "seen": 1797439840.015163,
-    "ast_hash": "8e38242391bfb0a859de9dec80c9fe52",
-    "semantic_hash": ""
-  },
-  "app/Social/Messages/Leagues/OnlineResult.php": {
-    "mtime": 1797437918.7540615,
-    "seen": 1797439840.015163,
-    "ast_hash": "f4a1265ca39b82779ef236267ef9021d",
     "semantic_hash": ""
   },
   "app/Social/Messages/Watch/DartiqoLiveProvider.php": {
@@ -2286,9 +2244,9 @@
     "semantic_hash": ""
   },
   "tests/social/groups.php": {
-    "mtime": 1797443750.7805212,
-    "seen": 1797444050.156286,
-    "ast_hash": "e2f677670c224068e8db8e9974fc82e3",
+    "mtime": 1797444124.5205705,
+    "seen": 1797444481.195691,
+    "ast_hash": "b1798c6907f5e663e65291e3c5390b72",
     "semantic_hash": ""
   },
   "tests/social/watch.php": {
