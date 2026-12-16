@@ -315,7 +315,7 @@ final class LeagueService
         if ($this->repo->transition((int) $league['id'], ['setup', 'running'], ['status' => 'cancelled', 'open_key' => null, 'completed_at' => $this->now()])) {
             $this->repo->db()->query("UPDATE social_league_matches SET status = 'void' WHERE league_id = ? AND status IN ('pending', 'in_progress')", [(int) $league['id']]);
             $this->touch($league);
-            $this->event($league, 'league-cancelled:' . $league['uuid'], 'league_cancelled', 'Liga „' . $league['title'] . '“ byla zrušena.', 'xmark.circle');
+            $this->event($league, 'league-cancelled:' . $league['uuid'], 'league_cancelled', $this->name($viewer) . ' zrušil ligu „' . $league['title'] . '“.', 'xmark.circle', $viewer);
         }
 
         return $this->repo->byId((int) $league['id']) ?? $league;
@@ -918,10 +918,10 @@ final class LeagueService
     }
 
     /** @param array<string, mixed> $league */
-    private function event(array $league, string $clientId, string $type, string $text, string $icon): void
+    private function event(array $league, string $clientId, string $type, string $text, string $icon, ?int $actor = null): void
     {
         if ($this->postSystem !== null) {
-            ($this->postSystem)((int) $league['conversation_id'], $clientId, 'system_event', ['type' => $type, 'text' => $text, 'icon' => $icon]);
+            ($this->postSystem)((int) $league['conversation_id'], $clientId, 'system_event', ['type' => $type, 'text' => $text, 'icon' => $icon, 'actor' => $actor]);
         }
     }
 

@@ -177,6 +177,11 @@ check('group: new member does not see old history', !isset(array_column($S->mess
 $G->rename($a, $guuid, 'Šipkaři Praha');
 check('group: renamed', $S->conversation($b, $guuid)['group']['title'] === 'Šipkaři Praha');
 check('group: member cannot rename', throws(fn () => $G->rename($b, $guuid, 'X')));
+$renameEvent = null;
+foreach ($S->messages($b, $guuid, null, null)['messages'] as $m) {
+    if (($m['attachment']['event']['type'] ?? null) === 'renamed') { $renameEvent = $m['attachment']['event']; }
+}
+check('group: event names actor', $renameEvent !== null && ($renameEvent['actor']['publicId'] ?? '') !== '' && str_contains($renameEvent['text'], 'přejmenoval'));
 
 // Fotka skupiny: jen správce, čtverec 512 px, adresa se mění, členům se vydá soubor.
 $img = imagecreatetruecolor(900, 600);
