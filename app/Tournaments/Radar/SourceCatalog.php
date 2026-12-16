@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tournaments\Radar;
 
 use App\Core\Database;
+use App\Tournaments\Radar\Providers\TurnajeOrgProvider;
 use App\Tournaments\Support\Text;
 use App\Tournaments\TournamentSettings;
 
@@ -28,7 +29,7 @@ final class SourceCatalog
 
     /** Výchozí stav providerů: placené volitelné služby vypnuté. */
     public const PROVIDERS = [
-        'openai_web_search' => true, 'facebook_discovery' => true, 'website_import' => true, 'calendar_import' => true,
+        'openai_web_search' => true, 'facebook_discovery' => true, 'website_import' => true, 'calendar_import' => true, 'turnaje_org' => true,
         'rss_import' => true, 'poster_vision' => true, 'manual_import' => true, 'serpapi' => false, 'apify' => false,
     ];
 
@@ -41,9 +42,11 @@ final class SourceCatalog
         foreach (self::KNOWN as [$name, $url, $type, $country, $trust]) {
             $this->db->query(
                 "INSERT IGNORE INTO tournament_sources (name, url, url_hash, source_type, provider, country_code, trust, status, discovered_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'catalog')",
-                [$name, $url, Text::urlHash($url), $type, 'website_import', $country, $trust]
+                [$name, $url, Text::urlHash($url), $type, TurnajeOrgProvider::handles($url) ? 'turnaje_org' : 'website_import', $country, $trust]
             );
         }
+        // Turnaje.org má vlastní provider (přehled s obdobím); starší instalace měly obecný import webu.
+        $this->db->query("UPDATE tournament_sources SET provider = 'turnaje_org' WHERE url_hash = ? AND provider = 'website_import'", [Text::urlHash(TurnajeOrgProvider::SOURCE_URL)]);
         foreach (self::PROVIDERS as $provider => $enabled) {
             $this->db->query('INSERT IGNORE INTO tournament_provider_settings (provider, enabled) VALUES (?, ?)', [$provider, $enabled ? 1 : 0]);
         }

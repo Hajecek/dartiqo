@@ -61,7 +61,13 @@ final class ImportPipeline
                 return $this->mergeInto($existing, $facts, $ctx, $url, $externalId, 'same_source');
             }
             // 2) Deduplikace napříč zdroji.
-            $best = Deduplicator::best($facts, $this->repo->dedupeCandidates($facts));
+            $candidates = $this->repo->dedupeCandidates($facts);
+            if ($externalId !== null && $candidates !== [] && in_array($ctx->provider, ['turnaje_org', 'calendar_import'], true)) {
+                // Strukturovaný zdroj vede pod jiným ID jiný turnaj (např. muži a ženy ve stejný den a místě): nejde o duplicitu.
+                $other = $this->repo->withOtherExternalId(array_map(static fn (array $r): int => (int) $r['id'], $candidates), $ctx->provider, $externalId);
+                $candidates = array_values(array_filter($candidates, static fn (array $r): bool => !isset($other[(int) $r['id']])));
+            }
+            $best = Deduplicator::best($facts, $candidates);
             if ($best['row'] !== null && $best['score'] >= $this->settings->float('duplicate_auto_merge')) {
                 return $this->mergeInto($best['row'], $facts, $ctx, $url, $externalId, 'duplicate', $best);
             }

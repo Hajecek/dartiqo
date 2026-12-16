@@ -199,6 +199,30 @@ final class TournamentRepository
         return $this->db->fetch('SELECT * FROM tournament_source_links WHERE url_hash = ? ORDER BY id LIMIT 1', [Text::urlHash($url)]);
     }
 
+    /**
+     * Turnaje, které stejný provider už vede pod jiným externím ID.
+     *
+     * @param list<int> $ids
+     * @return array<int, true>
+     */
+    public function withOtherExternalId(array $ids, string $provider, string $externalId): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $rows = $this->db->fetchAll(
+            "SELECT DISTINCT tournament_id FROM tournament_source_links WHERE tournament_id IN ({$in}) AND provider = ? AND external_id IS NOT NULL AND external_id <> ?",
+            [...$ids, $provider, $externalId]
+        );
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int) $r['tournament_id']] = true;
+        }
+
+        return $out;
+    }
+
     /** @return list<array<string, mixed>> */
     public function links(int $tournamentId): array
     {
