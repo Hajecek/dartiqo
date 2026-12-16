@@ -243,6 +243,11 @@ $router->post('/api/v1/social/messages/item/{uuid}/invite/decline', [SocialMessa
 $router->get('/api/v1/social/messages/item/{uuid}/media', [SocialMessagesController::class, 'media']);
 $router->get('/api/v1/social/messages/{uuid}/media', [SocialMessagesController::class, 'conversationMedia']);
 $router->get('/api/v1/social/messages/{uuid}/search', [SocialMessagesController::class, 'search']);
+$router->get('/api/v1/social/messages/{uuid}/hub', [SocialMessagesController::class, 'hub']);
+$router->get('/api/v1/social/messages/{uuid}/h2h', [SocialMessagesController::class, 'headToHead']);
+$router->get('/api/v1/social/battles/{uuid}', [SocialMessagesController::class, 'battle']);
+$router->post('/api/v1/social/battles/{uuid}/rematch', [SocialMessagesController::class, 'rematch']);
+$router->post('/api/v1/social/battles/{uuid}/{action}', [SocialMessagesController::class, 'battleAction']);
 $router->get('/api/v1/social/messages/{uuid}', [SocialMessagesController::class, 'show']);
 $router->post('/api/v1/social/messages/{uuid}/read', [SocialMessagesController::class, 'read']);
 $router->post('/api/v1/social/messages/{uuid}/presence', [SocialMessagesController::class, 'presence']);

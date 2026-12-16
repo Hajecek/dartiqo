@@ -176,7 +176,7 @@ final class MessageAttachments
             'invite' => '🎯 Pozvánka do online zápasu',
             'achievement' => '🏆 ' . (string) ($attachment['achievement']['title'] ?? 'Úspěch'),
             'match' => '🎯 ' . (string) ($attachment['match']['title'] ?? 'Zápas'),
-            default => '',
+            default => \App\Social\Messages\Cards\MessageCards::fallbackText($kind, $attachment) ?? '',
         };
     }
 

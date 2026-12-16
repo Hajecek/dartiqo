@@ -7,6 +7,9 @@ namespace App\Social\Messages;
 use App\Safety\Exceptions\ContentRejectedException;
 use App\Safety\ModerationState;
 use App\Safety\SafetyShield;
+use App\Social\Messages\Cards\CheckoutCard;
+use App\Social\Messages\Cards\MessageCard;
+use App\Social\Messages\Cards\MessageCards;
 use App\Social\SocialMediaStorage;
 use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
@@ -52,9 +55,49 @@ final class MessageService
         private readonly SocialPeople $people,
         private readonly ?SafetyShield $shield = null,
         private ?MessageAttachments $attachments = null,
+        private ?MessageCards $cards = null,
     ) {
         $this->rules = new MessageRules($repo, $people);
     }
+
+    /** Registr Smart Message Cards; výzvy z něj posílají systémové zprávy přes postSystem(). */
+    public function cards(): MessageCards
+    {
+        if ($this->cards === null) {
+            $this->cards = MessageCards::make(social_db(), db(), $this->people);
+        }
+        $this->cards->battles()->setPostSystem(fn (int $conversationId, string $clientId, string $kind, array $attachment): int => $this->postSystem($conversationId, $clientId, $kind, $attachment));
+
+        return $this->cards;
+    }
+
+    /**
+     * Systémová zpráva (autor 0) – výsledek zápasu, událost. Idempotentní podle `$clientId`.
+     *
+     * @param array<string, mixed> $attachment
+     */
+    public function postSystem(int $conversationId, string $clientId, string $kind, array $attachment): int
+    {
+        return $this->repo->transaction(function () use ($conversationId, $clientId, $kind, $attachment): int {
+            $this->repo->lockedConversation($conversationId) ?? throw new SocialNotFound('Konverzace neexistuje.');
+            $existing = $this->repo->messageByClientId(self::SYSTEM_AUTHOR, $clientId);
+            if ($existing !== null) {
+                return (int) $existing['id'];
+            }
+            $now = gmdate('Y-m-d H:i:s');
+            $id = $this->repo->insertMessage($conversationId, self::SYSTEM_AUTHOR, $clientId, '', $now, null, $kind, $attachment);
+            $this->repo->updateConversation($conversationId, ['last_message_id' => $id, 'last_message_at' => $now]);
+            $conversation = $this->repo->conversationById($conversationId);
+            foreach ([(int) ($conversation['user_low'] ?? 0), (int) ($conversation['user_high'] ?? 0)] as $member) {
+                $this->repo->updateMember($conversationId, $member, ['hidden' => 0]);
+            }
+
+            return $id;
+        });
+    }
+
+    /** Autor systémových zpráv (users.id 0 neexistuje). */
+    public const SYSTEM_AUTHOR = 0;
 
     private function attachments(): MessageAttachments
     {
@@ -74,7 +117,17 @@ final class MessageService
      */
     public function send(int $from, string $toPublicId, string $clientId, string $body, ?string $replyTo = null, string $kind = 'text', array $input = [], array $files = []): array
     {
-        $kind = MessageAttachments::kind($kind);
+        // Asistent: „@dartiqo checkout 121“ se pošle jako karta s cestou zavření (počítá server).
+        if (($kind === 'text' || $kind === '') && ($score = CheckoutCard::command($body)) !== null) {
+            $kind = 'checkout';
+            $input = ['score' => $score];
+            $body = '';
+        }
+        $card = $this->cards()->get($kind);
+        if ($card !== null && !$card->clientSendable()) {
+            throw new InvalidArgumentException('Tento typ zprávy posílá jen server.');
+        }
+        $kind = $card !== null ? $kind : MessageAttachments::kind($kind);
         $clientId = trim($clientId);
         if ($clientId === '' || mb_strlen($clientId) > self::MAX_CLIENT_ID) {
             throw new InvalidArgumentException('Neplatné id zprávy.');
@@ -87,7 +140,15 @@ final class MessageService
         }
         // U přílohy je text nepovinný popisek.
         $text = $kind === 'text' ? self::cleanBody($body) : self::cleanCaption($body);
-        $prepared = $kind === 'text' ? null : $this->attachments()->validate($kind, $input, $files);
+        $recipientEarly = $card === null ? null : $this->people->userByPublicId($toPublicId);
+        if ($card !== null && $recipientEarly === null) {
+            throw new SocialNotFound('Hráč neexistuje.');
+        }
+        $prepared = match (true) {
+            $kind === 'text' => null,
+            $card !== null => $card->validate($from, (int) $recipientEarly['id'], $input),
+            default => $this->attachments()->validate($kind, $input, $files),
+        };
         $checked = trim($text . ' ' . ($prepared['text'] ?? ''));
         // Lexikon: čistý text bez vedlejších účinků, proto před založením konverzace. Automatický sken zpráv
         // není, zprávy se kontrolují jen na nahlášení (ReportService).
@@ -110,6 +171,9 @@ final class MessageService
         $replyToId = $this->replyTarget($from, $to, $replyTo);
 
         $attachment = null;
+        if ($card !== null && $prepared !== null) {
+            return $this->sendCard($card, $prepared['data'], $from, $to, $clientId, $text, $replyToId);
+        }
         if ($prepared !== null) {
             if ($kind === 'invite') {
                 // Pozvánka se zakládá v hlavní DB mimo transakci: nejdřív ověřit, že hráči smím psát.
@@ -133,6 +197,33 @@ final class MessageService
             // Souběžné opakování se stejným client_id uložilo zprávu první: vlastní média nejsou potřeba.
             $this->attachments()->discard($attachment);
         }
+
+        return $this->result($from, $row);
+    }
+
+    /**
+     * Karta s vedlejšími účinky (např. výzva): pravidla psaní se ověří předem, karta se založí,
+     * zpráva uloží a karta se dozví id zprávy. Při chybě se vedlejší účinky vrátí.
+     *
+     * @param array<string, mixed> $data z MessageCard::validate()
+     * @return array{conversation: array<string, mixed>, message: array<string, mixed>}
+     */
+    private function sendCard(MessageCard $card, array $data, int $from, int $to, string $clientId, string $text, ?int $replyToId): array
+    {
+        $verdict = $this->rules->canMessage($from, $to, $this->repo->conversationByPair($from, $to));
+        if (!$verdict['can']) {
+            throw new InvalidArgumentException(self::REFUSALS[$verdict['reason']] ?? 'Zprávu nejde odeslat.');
+        }
+        $conversationId = $this->repo->ensureConversation($from, $to, $from);
+        $attachment = $card->store($data, $from, $to, $conversationId, $clientId);
+        try {
+            $messageId = $this->insert($from, $to, $clientId, $text, $replyToId, $card->kind(), $attachment);
+        } catch (\Throwable $e) {
+            $card->discard($attachment);
+            throw $e;
+        }
+        $card->attached($attachment, $messageId);
+        $row = $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.');
 
         return $this->result($from, $row);
     }
@@ -679,6 +770,72 @@ final class MessageService
         return $date === false ? null : (float) $date->format('U.u');
     }
 
+    /**
+     * Conversation Hub: šipkařské centrum konverzace – Head to Head, aktivní a naplánované výzvy, poslední Dart Battles.
+     *
+     * @return array<string, mixed>
+     */
+    public function hub(int $viewer, string $conversationUuid): array
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+        $other = self::otherId($viewer, $row);
+        $cards = $this->cards();
+        $battles = $cards->battles();
+        $repo = new Battles\BattleRepository(social_db());
+        $open = array_map(fn (array $b): array => $battles->refresh($b), $repo->inConversation((int) $row['id'], Battles\BattleRepository::OPEN, 20));
+        $done = $repo->inConversation((int) $row['id'], ['completed'], 10);
+        $context = $cards->context($viewer);
+        $context->wantUser($viewer);
+        $context->wantUser($other);
+        $context->load();
+        $present = static fn (array $b): array => Battles\BattleView::present($b, $viewer, $context->user(...));
+        $active = [];
+        $scheduled = [];
+        foreach ($open as $battle) {
+            $view = $present($battle);
+            if ($view['status'] === 'expired') {
+                continue;
+            }
+            if ($view['status'] === 'scheduled') {
+                $scheduled[] = $view;
+            } else {
+                $active[] = $view;
+            }
+        }
+
+        return [
+            'me' => $context->user($viewer),
+            'other' => $context->user($other),
+            'friends' => in_array($other, $this->people->friendIds($viewer), true),
+            'headToHead' => (new HeadToHead(db()))->between($viewer, $other),
+            'activeBattles' => $active,
+            'scheduledBattles' => $scheduled,
+            'recentBattles' => array_map($present, $done),
+        ];
+    }
+
+    /** Další stránka historie Head to Head. @return array<string, mixed> */
+    public function headToHead(int $viewer, string $conversationUuid, int $offset): array
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+
+        return (new HeadToHead(db()))->between($viewer, self::otherId($viewer, $row), max(0, $offset));
+    }
+
+    /** Výzva pro klienta. @param array<string, mixed> $battle @return array<string, mixed> */
+    public function battlePayload(int $viewer, array $battle): array
+    {
+        $context = $this->cards()->context($viewer);
+
+        return Battles\BattleView::present($battle, $viewer, $context->user(...));
+    }
+
+    /** Aktuální podoba zprávy s kartou výzvy (pro odpověď na akci). @param array<string, mixed> $battle @return array<string, mixed>|null */
+    public function battleMessage(int $viewer, array $battle): ?array
+    {
+        return $battle['message_id'] === null ? null : $this->freshPayload($viewer, (int) $battle['message_id']);
+    }
+
     /** Příjemce přijme žádost: konverzace se přesune do konverzací a oba si můžou psát. */
     public function accept(int $viewer, string $conversationUuid): void
     {
@@ -947,13 +1104,56 @@ final class MessageService
         }
         $quoted = $this->repo->messagesByIds($replyIds);
         $invites = $this->attachments()->inviteStates(MessageAttachments::inviteIds($rows));
+        $smart = $this->presentCards($viewer, $rows);
 
-        return array_map(static function (array $row) use ($viewer, $quoted, $otherName, $invites): array {
+        return array_map(static function (array $row) use ($viewer, $quoted, $otherName, $invites, $smart): array {
             $q = ($row['reply_to_id'] ?? null) === null || $row['deleted_at'] !== null || ($row['hidden_at'] ?? null) !== null
                 ? null : ($quoted[(int) $row['reply_to_id']] ?? null);
 
-            return self::messagePayload($viewer, $row, $q, $otherName, $invites);
+            return self::messagePayload($viewer, $row, $q, $otherName, $invites, $smart);
         }, $rows);
+    }
+
+    /**
+     * Přílohy Smart Message Cards pro stránku zpráv (výzvy a hráči se načtou najednou).
+     *
+     * @param list<array<string, mixed>> $rows
+     * @return array<int, array<string, mixed>|null> id zprávy => příloha
+     */
+    private function presentCards(int $viewer, array $rows): array
+    {
+        $cards = null;
+        $pending = [];
+        foreach ($rows as $row) {
+            if ($row['deleted_at'] !== null || ($row['hidden_at'] ?? null) !== null) {
+                continue;
+            }
+            $kind = (string) ($row['kind'] ?? 'text');
+            if (!isset(MessageCards::TEXTS[$kind])) {
+                continue;
+            }
+            $cards ??= $this->cards();
+            $card = $cards->get($kind);
+            $data = MessageAttachments::decode($row);
+            if ($card === null || $data === null) {
+                continue;
+            }
+            $pending[] = [$row, $card, $data];
+        }
+        if ($pending === []) {
+            return [];
+        }
+        $context = $cards->context($viewer);
+        foreach ($pending as [$row, $card, $data]) {
+            $card->prefetch($data, $context);
+        }
+        $context->load();
+        $out = [];
+        foreach ($pending as [$row, $card, $data]) {
+            $out[(int) $row['id']] = $card->present($row, $data, $context);
+        }
+
+        return $out;
     }
 
     /**
@@ -962,7 +1162,7 @@ final class MessageService
      * @return array<string, mixed>
      */
     /** @param array<int, array<string, mixed>> $invites stavy pozvánek (MessageInvites::states) */
-    private static function messagePayload(int $viewer, array $row, ?array $quoted = null, ?string $otherName = null, array $invites = []): array
+    private static function messagePayload(int $viewer, array $row, ?array $quoted = null, ?string $otherName = null, array $invites = [], array $smart = []): array
     {
         // Smazaná jen pro mě: zástupná bublina bez textu, citace i štítku. `deleted` je true kvůli starším
         // aplikacím (ukážou „Zpráva byla smazána“ místo prázdné bubliny), nová aplikace čte `hiddenForMe`.
@@ -993,7 +1193,9 @@ final class MessageService
             'deleted' => $deleted,
             'kind' => $deleted ? 'text' : (string) ($row['kind'] ?? 'text'),
             'caption' => $deleted || ($row['kind'] ?? 'text') === 'text' || (string) $row['body'] === '' ? null : (string) $row['body'],
-            'attachment' => $deleted ? null : MessageAttachments::present($row, $invites),
+            'attachment' => $deleted ? null : (array_key_exists((int) $row['id'], $smart) ? $smart[(int) $row['id']] : MessageAttachments::present($row, $invites)),
+            // Zpráva od serveru (výsledek zápasu, událost), ne od druhého hráče.
+            'system' => (int) $row['author_id'] === self::SYSTEM_AUTHOR,
             'createdAt' => self::iso((string) $row['created_at']),
             'edited' => !$deleted && ($row['edited_at'] ?? null) !== null,
             'replyTo' => $hidden ? null : $reply,

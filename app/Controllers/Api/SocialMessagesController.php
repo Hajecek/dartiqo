@@ -6,6 +6,7 @@ namespace App\Controllers\Api;
 
 use App\Core\Request;
 use App\Services\FileResponse;
+use App\Social\Messages\Battles\BattleView as Battles;
 use App\Social\Messages\MessageRepository;
 use App\Social\Messages\MessageService;
 use App\Social\SocialNotFound;
@@ -213,6 +214,89 @@ final class SocialMessagesController extends ApiController
     {
         $user = $this->requireUser($request);
         $this->run(fn () => ['ok' => true] + $this->service()->declineInvite((int) $user['id'], (string) ($params['uuid'] ?? '')));
+    }
+
+    /** GET /social/messages/{uuid}/hub: Conversation Hub (Head to Head, výzvy, poslední zápasy). */
+    public function hub(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->hub((int) $user['id'], (string) ($params['uuid'] ?? '')));
+    }
+
+    /** GET /social/messages/{uuid}/h2h?offset=: Head to Head s další stránkou historie. */
+    public function headToHead(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $offset = $this->int($request->input('offset')) ?? 0;
+        $this->run(fn () => ['ok' => true, 'headToHead' => $this->service()->headToHead((int) $user['id'], (string) ($params['uuid'] ?? ''), $offset)]);
+    }
+
+    /** GET /social/battles/{uuid} */
+    public function battle(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(function () use ($user, $params): array {
+            $service = $this->service();
+            $viewer = (int) $user['id'];
+            $battle = $service->cards()->battles()->member($viewer, (string) ($params['uuid'] ?? ''));
+            $battle = $service->cards()->battles()->refresh($battle);
+
+            return ['ok' => true, 'battle' => $service->battlePayload($viewer, $battle)];
+        });
+    }
+
+    /** POST /social/battles/{uuid}/{action}: accept | decline | cancel | start | join */
+    public function battleAction(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(function () use ($user, $params): array {
+            $viewer = (int) $user['id'];
+            $action = (string) ($params['action'] ?? '');
+            if (!in_array($action, ['accept', 'decline', 'cancel', 'start', 'join'], true)) {
+                throw new SocialNotFound('Neznámá akce.');
+            }
+            // Ochrana proti zahlcení (opakované starty, ťukání): 60 akcí za minutu stačí každému.
+            \App\Safety\SafetyShield::instance()->rates()->hit($viewer, 'battle_action', 60, 60);
+            $service = $this->service();
+            $battles = $service->cards()->battles();
+            $uuid = (string) ($params['uuid'] ?? '');
+            $out = match ($action) {
+                'accept' => ['battle' => $battles->accept($viewer, $uuid)],
+                'decline' => ['battle' => $battles->decline($viewer, $uuid)],
+                'cancel' => ['battle' => $battles->cancel($viewer, $uuid)],
+                'start' => $battles->start($viewer, $uuid),
+                'join' => $battles->join($viewer, $uuid),
+            };
+
+            return ['ok' => true, 'battle' => $service->battlePayload($viewer, $out['battle']), 'message' => $service->battleMessage($viewer, $out['battle'])]
+                + (isset($out['match']) ? ['match' => $out['match']] : []);
+        });
+    }
+
+    /** POST /social/battles/{uuid}/rematch {client_id}: nová výzva se stejnými pravidly jako zpráva do konverzace. */
+    public function rematch(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(function () use ($request, $user, $params): array {
+            $viewer = (int) $user['id'];
+            $service = $this->service();
+            $battle = $service->cards()->battles()->member($viewer, (string) ($params['uuid'] ?? ''));
+            $other = (int) $battle['challenger_id'] === $viewer ? (int) $battle['opponent_id'] : (int) $battle['challenger_id'];
+            $people = new SocialPeople(db());
+            $otherPublic = (string) (($people->users([$other])[$other] ?? [])['publicId'] ?? '');
+            $clientId = trim((string) $request->input('client_id'));
+            $clientId = $clientId !== '' ? $clientId : 'rematch-' . $battle['uuid'];
+            $replay = (new MessageRepository(social_db()))->messageByClientId($viewer, $clientId) !== null;
+            $result = $service->send($viewer, $otherPublic, $clientId, '', null, 'dart_challenge', [
+                'rules' => Battles::rules($battle),
+                'rematch_of' => (string) $battle['uuid'],
+            ]);
+            if (!$replay) {
+                SocialPush::make()->message($viewer, $other, $result['conversation'], $result['message']['body'], (bool) $result['conversation']['outgoingRequest']);
+            }
+
+            return ['ok' => true] + $result;
+        });
     }
 
     /** GET /social/messages/item/{uuid}/media?thumb=1: fotka / video zprávy jen pro účastníky konverzace. */

@@ -43,6 +43,15 @@ function record_challenge_match(int $userId, string $clientId): void
     } catch (Throwable $e) {
         error_log('record_challenge_match: ' . $e->getMessage());
     }
+    // Dart Battle ze zpráv: dohraný online zápas výzvy dostane výsledek a systémovou zprávu.
+    try {
+        (new App\Social\Messages\MessageService(
+            new App\Social\Messages\MessageRepository(social_db()),
+            new App\Social\SocialPeople(db())
+        ))->cards()->battles()->recordMatch($clientId);
+    } catch (Throwable $e) {
+        error_log('record_battle_match: ' . $e->getMessage());
+    }
 }
 
 /** Načte KEY=VALUE řádky ze souboru. Už nastavenou proměnnou prostředí nepřepíše. */

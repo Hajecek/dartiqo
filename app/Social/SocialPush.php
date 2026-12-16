@@ -137,6 +137,29 @@ final class SocialPush
     }
 
     /**
+     * Push o Dart Battle (přijetí, odmítnutí, zrušení, výsledek, připomínka). Otevře konverzaci
+     * (typ začíná `social.message`, takže ho aplikace směruje do chatu). Ztlumená konverzace push nepošle.
+     */
+    public function battle(int $from, int $to, string $conversationUuid, string $text): void
+    {
+        try {
+            $repo = new MessageRepository($this->social);
+            $row = $conversationUuid === '' ? null : $repo->conversationByUuid($conversationUuid);
+            $member = $row === null ? null : $repo->member((int) $row['id'], $to);
+            if ($member === null || (int) ($member['muted'] ?? 0) === 1) {
+                return;
+            }
+            $actor = $this->people->users([$from])[$from] ?? null;
+            $name = trim((string) ($actor['first'] ?? '') . ' ' . (string) ($actor['last'] ?? ''));
+            $body = str_starts_with($text, 'Vyhrál') || str_starts_with($text, 'Dart Battle') || str_starts_with($text, 'Naplánovaná')
+                ? $text : ($name !== '' ? $name : 'Soupeř') . ' ' . $text;
+            $this->notify($to, $from, 'message_battle', 'battle:' . $conversationUuid . ':' . md5($text), $body, null, 60, $conversationUuid, false);
+        } catch (\Throwable $e) {
+            error_log('Dartiqo social push: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * Číslo na ikoně aplikace: nepřečtená upozornění + konverzace s nepřečtenými zprávami.
      * Žádosti o zprávu se nepočítají, ztlumené konverzace ano (ztlumení umlčí jen push).
      * Používá ho každý push Social i push jen s číslem, aby si čísla navzájem nepřepisovala.
