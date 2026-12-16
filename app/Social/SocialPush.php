@@ -160,6 +160,58 @@ final class SocialPush
     }
 
     /**
+     * Milník společné série (Dart Streak). Ztlumená konverzace i vypnutá upozornění na sérii push potlačí.
+     * Odesílatel v hlavičce je druhý hráč dvojice (s ním je série).
+     */
+    public function streak(int $to, int $conversationId, string $conversationUuid, string $text): void
+    {
+        try {
+            $repo = new MessageRepository($this->social);
+            $member = $repo->member($conversationId, $to);
+            if ($member === null || (int) ($member['muted'] ?? 0) === 1 || (int) ($member['streak_notifications'] ?? 1) === 0) {
+                return;
+            }
+            $conversation = $repo->conversationById($conversationId);
+            $other = (int) ($conversation['user_low'] ?? 0) === $to ? (int) ($conversation['user_high'] ?? 0) : (int) ($conversation['user_low'] ?? 0);
+            $this->notify($to, $other, 'message_streak', 'streak:' . $conversationUuid . ':' . md5($text), $text, null, 3600, $conversationUuid, false);
+        } catch (\Throwable $e) {
+            error_log('Dartiqo social push: ' . $e->getMessage());
+        }
+    }
+
+    /** Daily Duel: nový duel, dohraný pokus soupeře, výsledek. Ztlumená konverzace push potlačí. */
+    public function duel(int $from, int $to, string $conversationUuid, string $text): void
+    {
+        try {
+            $repo = new MessageRepository($this->social);
+            $row = $conversationUuid === '' ? null : $repo->conversationByUuid($conversationUuid);
+            $member = $row === null ? null : $repo->member((int) $row['id'], $to);
+            if ($member === null || (int) ($member['muted'] ?? 0) === 1) {
+                return;
+            }
+            $this->notify($to, $from, 'message_duel', 'duel:' . $conversationUuid . ':' . md5($text), $text, null, 60, $conversationUuid, false);
+        } catch (\Throwable $e) {
+            error_log('Dartiqo social push: ' . $e->getMessage());
+        }
+    }
+
+    /** Reakce na moji zprávu. Ztlumená konverzace push potlačí; stejná reakce se neopakuje častěji než za 10 min. */
+    public function reaction(int $from, int $to, string $conversationUuid, string $messageUuid, string $text): void
+    {
+        try {
+            $repo = new MessageRepository($this->social);
+            $row = $repo->conversationByUuid($conversationUuid);
+            $member = $row === null ? null : $repo->member((int) $row['id'], $to);
+            if ($member === null || (int) ($member['muted'] ?? 0) === 1) {
+                return;
+            }
+            $this->notify($to, $from, 'message_reaction', 'reaction:' . $messageUuid . ':' . $from, $text, null, 600, $conversationUuid, false);
+        } catch (\Throwable $e) {
+            error_log('Dartiqo social push: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * Číslo na ikoně aplikace: nepřečtená upozornění + konverzace s nepřečtenými zprávami.
      * Žádosti o zprávu se nepočítají, ztlumené konverzace ano (ztlumení umlčí jen push).
      * Používá ho každý push Social i push jen s číslem, aby si čísla navzájem nepřepisovala.

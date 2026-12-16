@@ -52,6 +52,15 @@ function record_challenge_match(int $userId, string $clientId): void
     } catch (Throwable $e) {
         error_log('record_battle_match: ' . $e->getMessage());
     }
+    // Dart Streak: dohraný online zápas dvojice je společná aktivita dne.
+    try {
+        (new App\Social\Messages\MessageService(
+            new App\Social\Messages\MessageRepository(social_db()),
+            new App\Social\SocialPeople(db())
+        ))->cards()->streaks()->recordMatch(db(), $clientId);
+    } catch (Throwable $e) {
+        error_log('record_streak_match: ' . $e->getMessage());
+    }
 }
 
 /** Načte KEY=VALUE řádky ze souboru. Už nastavenou proměnnou prostředí nepřepíše. */

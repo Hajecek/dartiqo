@@ -248,6 +248,10 @@ $router->get('/api/v1/social/messages/{uuid}/h2h', [SocialMessagesController::cl
 $router->get('/api/v1/social/battles/{uuid}', [SocialMessagesController::class, 'battle']);
 $router->post('/api/v1/social/battles/{uuid}/rematch', [SocialMessagesController::class, 'rematch']);
 $router->post('/api/v1/social/battles/{uuid}/{action}', [SocialMessagesController::class, 'battleAction']);
+$router->get('/api/v1/social/duels/{uuid}', [SocialMessagesController::class, 'duel']);
+$router->post('/api/v1/social/duels/{uuid}/rematch', [SocialMessagesController::class, 'duelRematch']);
+$router->post('/api/v1/social/duels/{uuid}/{action}', [SocialMessagesController::class, 'duelAction']);
+$router->post('/api/v1/social/messages/item/{uuid}/reaction', [SocialMessagesController::class, 'react']);
 $router->get('/api/v1/social/messages/{uuid}', [SocialMessagesController::class, 'show']);
 $router->post('/api/v1/social/messages/{uuid}/read', [SocialMessagesController::class, 'read']);
 $router->post('/api/v1/social/messages/{uuid}/presence', [SocialMessagesController::class, 'presence']);
@@ -255,6 +259,7 @@ $router->post('/api/v1/social/messages/{uuid}/accept', [SocialMessagesController
 $router->post('/api/v1/social/messages/{uuid}/decline', [SocialMessagesController::class, 'decline']);
 $router->post('/api/v1/social/messages/{uuid}/hide', [SocialMessagesController::class, 'hide']);
 $router->post('/api/v1/social/messages/{uuid}/mute', [SocialMessagesController::class, 'mute']);
+$router->post('/api/v1/social/messages/{uuid}/streak-notifications', [SocialMessagesController::class, 'streakNotifications']);
 
 $router->get('/api/v1/careers', [ApiCareerController::class, 'index']);
 $router->post('/api/v1/careers', [ApiCareerController::class, 'store']);
