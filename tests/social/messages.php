@@ -1089,7 +1089,25 @@ $atInv3 = $atS->send($atA, $pid('atyb'), 'at-inv3', '', null, 'invite', ['match'
 $main->query("UPDATE matches SET status = 'abandoned', code = NULL WHERE public_id = ?", [$atLobby3['id']]);
 $atList = array_column($atS->messages($atB, $atUuid, null, null)['messages'], null, 'id');
 check('invite: closed lobby is expired', $atList[$atInv3['message']['id']]['attachment']['status'] === 'expired');
+// Profil chatu: fotky a videa, hledání.
+$atMedia = $atS->media($atB, $atUuid, null);
+check('media: photo listed, other kinds not', array_column($atMedia['messages'], 'id') === [$atPhoto['message']['id']] && $atMedia['hasMore'] === false);
+check('media: before skips newer', $atS->media($atB, $atUuid, $atPhoto['message']['cursor'])['messages'] === []);
+check('media: stranger refused', throws(fn () => $atS->media($atC, $atUuid, null), SocialNotFound::class));
+$atS->send($atA, $pid('atyb'), 'at-s1', 'Zítra v 18:00 u Matěje, 100% jistota_');
+check('search: finds text, newest first', array_column($atS->search($atB, $atUuid, 'matěje', null)['messages'], 'body') === ['Zítra v 18:00 u Matěje, 100% jistota_']);
+check('search: accent and case insensitive', count($atS->search($atB, $atUuid, 'MATEJE', null)['messages']) === 1);
+check('search: finds caption', array_column($atS->search($atB, $atUuid, 'koukej', null)['messages'], 'id') === [$atAch['message']['id']]);
+check('search: % and _ are literal', count($atS->search($atB, $atUuid, '0%', null)['messages']) === 1
+    && $atS->search($atB, $atUuid, 'a_b', null)['messages'] === [] && count($atS->search($atB, $atUuid, 'jistota_', null)['messages']) === 1);
+check('search: too short finds nothing', $atS->search($atB, $atUuid, ' z ', null) === ['messages' => [], 'hasMore' => false]);
+check('search: stranger refused', throws(fn () => $atS->search($atC, $atUuid, 'matěje', null), SocialNotFound::class));
+$atHid = $atS->send($atA, $pid('atyb'), 'at-s2', 'Tajný vzkaz Matěje');
+$atS->hideMessage($atB, $atHid['message']['id']);
+check('search: hidden for me not found', count($atS->search($atB, $atUuid, 'matěje', null)['messages']) === 1
+    && count($atS->search($atA, $atUuid, 'matěje', null)['messages']) === 2);
 $atS->deleteMessage($atA, $atPhoto['message']['id']);
+check('media: deleted photo gone', $atS->media($atB, $atUuid, null)['messages'] === []);
 check('deleted attachment: hidden and file 404', $atS->messages($atB, $atUuid, null, null)['messages'][0]['attachment'] === null
     && throws(fn () => $atS->mediaFile($atB, $atPhoto['message']['id'], false), SocialNotFound::class));
 // Úklid: run.php počítá soubory hráčů ve stejné složce (id hráčů se v testovací DB opakují).

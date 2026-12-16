@@ -52,6 +52,29 @@ final class SocialMessagesController extends ApiController
         ));
     }
 
+    /** GET /social/messages/{uuid}/media?before= — fotky a videa konverzace (profil chatu). */
+    public function conversationMedia(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->media(
+            (int) $user['id'],
+            (string) ($params['uuid'] ?? ''),
+            $this->int($request->input('before'))
+        ));
+    }
+
+    /** GET /social/messages/{uuid}/search?q=&before= — hledání ve zprávách konverzace. */
+    public function search(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->search(
+            (int) $user['id'],
+            (string) ($params['uuid'] ?? ''),
+            is_string($q = $request->input('q')) ? $q : '',
+            $this->int($request->input('before'))
+        ));
+    }
+
     /**
      * POST /social/messages/to/{publicId} (body, client_id, reply_to?, kind?, …příloha)
      * JSON, nebo multipart se soubory `media` (+ `poster` u videa).

@@ -20,6 +20,12 @@ final class MessageService
     private const MAX_CLIENT_ID = 64;
     private const PAGE = 30;
     private const MESSAGES_PAGE = 50;
+    /** Fotek a videí na stránku v profilu chatu (mřížka po třech). */
+    private const MEDIA_PAGE = 60;
+    private const SEARCH_PAGE = 30;
+    /** Hledání v chatu: kratší dotaz nic nehledá, delší se ořízne. */
+    private const SEARCH_MIN = 2;
+    private const SEARCH_MAX = 100;
     private const CLIENT_ID_REUSED = 'Neplatné id zprávy.';
     /** Upravit vlastní zprávu jde jen tolik sekund od odeslání (čas serveru). */
     public const EDIT_WINDOW = 900;
@@ -302,6 +308,50 @@ final class MessageService
             'hasMore' => $more,
             'changed' => $this->messagePayloads($viewer, $changed, $name),
             'changedSince' => $token,
+        ];
+    }
+
+    /**
+     * Fotky a videa, která si hráči v konverzaci poslali, od nejnovějších (profil chatu).
+     *
+     * @return array{messages: list<array<string, mixed>>, hasMore: bool}
+     */
+    public function media(int $viewer, string $conversationUuid, ?int $before): array
+    {
+        [$row, $member] = $this->participant($viewer, $conversationUuid);
+        $rows = $this->repo->mediaIn((int) $row['id'], $viewer, (int) ($member['cleared_message_id'] ?? 0), $before, self::MEDIA_PAGE + 1);
+
+        return $this->page($viewer, $rows, self::MEDIA_PAGE);
+    }
+
+    /**
+     * Hledání v textu a popiscích zpráv konverzace, od nejnovějších. Dotaz kratší než 2 znaky nic nenajde.
+     *
+     * @return array{messages: list<array<string, mixed>>, hasMore: bool}
+     */
+    public function search(int $viewer, string $conversationUuid, string $query, ?int $before): array
+    {
+        [$row, $member] = $this->participant($viewer, $conversationUuid);
+        $query = mb_substr(trim(preg_replace('/\s+/u', ' ', $query) ?? ''), 0, self::SEARCH_MAX);
+        if (mb_strlen($query) < self::SEARCH_MIN) {
+            return ['messages' => [], 'hasMore' => false];
+        }
+        $rows = $this->repo->searchIn((int) $row['id'], $viewer, (int) ($member['cleared_message_id'] ?? 0), $query, $before, self::SEARCH_PAGE + 1);
+
+        return $this->page($viewer, $rows, self::SEARCH_PAGE);
+    }
+
+    /**
+     * Stránka zpráv od nejnovějších: o jeden řádek víc, než se vrací, říká, jestli je další.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @return array{messages: list<array<string, mixed>>, hasMore: bool}
+     */
+    private function page(int $viewer, array $rows, int $size): array
+    {
+        return [
+            'messages' => $this->messagePayloads($viewer, array_slice($rows, 0, $size), null),
+            'hasMore' => count($rows) > $size,
         ];
     }
 

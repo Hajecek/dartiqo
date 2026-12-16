@@ -511,6 +511,44 @@ final class MessageRepository
         return $this->db->fetchAll($sql . ' LIMIT ' . $limit, $params);
     }
 
+    /**
+     * Fotky a videa konverzace od nejnovějších (bez smazaných, i jen pro hráče, a bez vymazané historie).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function mediaIn(int $conversationId, int $viewer, int $clearedId, ?int $before, int $limit): array
+    {
+        $params = [$viewer, $conversationId, $clearedId];
+        $sql = self::selectFor() . " WHERE m.conversation_id = ? AND m.id > ? AND m.kind IN ('photo', 'video')
+                AND m.deleted_at IS NULL AND h.created_at IS NULL";
+        if ($before !== null) {
+            $sql .= ' AND m.id < ?';
+            $params[] = $before;
+        }
+
+        return $this->db->fetchAll($sql . ' ORDER BY m.id DESC LIMIT ' . $limit, $params);
+    }
+
+    /**
+     * Zprávy, jejichž text nebo popisek obsahuje `$query` (bez ohledu na velikost písmen a diakritiku,
+     * podle řazení sloupce), od nejnovějších. Smazané a vymazaná historie se nehledají.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function searchIn(int $conversationId, int $viewer, int $clearedId, string $query, ?int $before, int $limit): array
+    {
+        $like = '%' . addcslashes($query, '%_\\') . '%';
+        $params = [$viewer, $conversationId, $clearedId, $like];
+        $sql = self::selectFor() . " WHERE m.conversation_id = ? AND m.id > ? AND m.body LIKE ?
+                AND m.deleted_at IS NULL AND h.created_at IS NULL";
+        if ($before !== null) {
+            $sql .= ' AND m.id < ?';
+            $params[] = $before;
+        }
+
+        return $this->db->fetchAll($sql . ' ORDER BY m.id DESC LIMIT ' . $limit, $params);
+    }
+
     /** Sleduje $followerId hráče $followeeId (social_follows)? */
     public function follows(int $followerId, int $followeeId): bool
     {
