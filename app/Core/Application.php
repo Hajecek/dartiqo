@@ -15,6 +15,7 @@ final class Application
     private Database $database;
     private ?Database $careerDatabase = null;
     private ?Database $socialDatabase = null;
+    private ?Database $tournamentsDatabase = null;
     private Auth $auth;
 
     /** @var array<string, mixed> */
@@ -46,6 +47,7 @@ final class Application
             'database' => require $root . '/config/database.php',
             'career' => require $root . '/config/career.php',
             'social' => require $root . '/config/social.php',
+            'tournaments' => require $root . '/config/tournaments.php',
         ];
         $this->router = new Router();
         $this->request = new Request();
@@ -100,6 +102,18 @@ final class Application
     public function socialDb(): Database
     {
         return $this->socialDatabase ??= new Database($this->config['social']);
+    }
+
+    /** Samostatné připojení k DB Tournament Hub (dartiqo_tournaments). Vzniká až při prvním použití. */
+    public function tournamentsDb(): Database
+    {
+        return $this->tournamentsDatabase ??= new Database($this->config['tournaments']);
+    }
+
+    /** Jen pro testy: podstrčí připojení k testovací DB turnajů. */
+    public function useTournamentsDb(Database $db): void
+    {
+        $this->tournamentsDatabase = $db;
     }
 
     /** @return array<string, mixed> */
