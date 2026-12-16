@@ -62,7 +62,7 @@ final class ImportPipeline
             }
             // 2) Deduplikace napříč zdroji.
             $candidates = $this->repo->dedupeCandidates($facts);
-            if ($externalId !== null && $candidates !== [] && in_array($ctx->provider, ['turnaje_org', 'calendar_import'], true)) {
+            if ($externalId !== null && $candidates !== [] && in_array($ctx->provider, ['turnaje_org', 'cso_terminovka', 'calendar_import'], true)) {
                 // Strukturovaný zdroj vede pod jiným ID jiný turnaj (např. muži a ženy ve stejný den a místě): nejde o duplicitu.
                 $other = $this->repo->withOtherExternalId(array_map(static fn (array $r): int => (int) $r['id'], $candidates), $ctx->provider, $externalId);
                 $candidates = array_values(array_filter($candidates, static fn (array $r): bool => !isset($other[(int) $r['id']])));
