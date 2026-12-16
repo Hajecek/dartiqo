@@ -28,6 +28,12 @@ function social_db(): Database
     return app()->socialDb();
 }
 
+/** Připojení k databázi Tournament Hub (dartiqo_tournaments). Nikdy nesahá na hlavní DB. */
+function tournaments_db(): Database
+{
+    return app()->tournamentsDb();
+}
+
 /**
  * Započítá dohraný zápas hráče do jeho výzev v Social. Stejné zapojení pro nahrání lokálního
  * i dohrání online zápasu. Chybu jen zaloguje, takže uložení zápasu nikdy neshodí.

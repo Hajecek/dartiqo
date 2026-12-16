@@ -25,8 +25,13 @@ $adminTabs = [
     ['settings', 'Nastavení kontrol', '/app/admin/safety/settings', 'M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M20 18h0 M16 4v4 M10 10v4 M18 16v4', 0],
     ['health', 'Stav systému', '/app/admin/safety/health', 'M4 12h3l2-5 4 10 2-5h5', 0],
     ['audit', 'Audit zásahů', '/app/admin/safety/audit', 'M9 4h6v3H9z M6 6H5v15h14V6h-1 M9 12h6 M9 16h4', 0],
+    ['tournaments', 'Tournament Radar', '/app/admin/tournaments', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M12 12l6-6', 0],
 ];
 $adminActive = static function (string $id) use ($path): bool {
+    if ($id === 'tournaments') {
+        return $path === '/app/admin/tournaments' || str_starts_with($path, '/app/admin/tournaments/');
+    }
+
     return $id === 'overview'
         ? $path === '/app/admin/safety' || $path === '/app/admin'
         : $path === '/app/admin/safety/' . $id;

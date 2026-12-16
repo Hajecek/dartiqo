@@ -24,13 +24,13 @@ final class StoryLayers
     public const DESIGN_STYLES = ['liquid', 'rings', 'edges', 'corners', 'ribbon', 'arcs', 'glow', 'signal', 'sweep', 'tide'];
     public const DESIGN_PALETTES = ['coral-prism', 'neon-contour', 'lime-ripple', 'coral-night', 'lavender-haze', 'olive-glow', 'ice-spectrum', 'rose-heat', 'iridescent-swirl', 'signal-arcs', 'album-crate', 'party-glow', 'signal-green', 'coral-sweep', 'ember-tide', 'mint-silk', 'neon-poster'];
     public const DESIGN_MOTIONS = ['still', 'flow'];
-    public const DARTIQO = ['match', 'achievement', 'record', 'playWithMe'];
+    public const DARTIQO = ['match', 'achievement', 'record', 'playWithMe', 'tournament'];
     public const MAX_LAYERS = 30;
     public const MAX_DARTIQO = 10;
     public const MAX_TEXT = 500;
 
     private const VARIANTS = ['light', 'dark', 'translucent'];
-    private const TYPES = ['text', 'mention', 'hashtag', 'location', 'time', 'emoji', 'match', 'achievement', 'record', 'playWithMe'];
+    private const TYPES = ['text', 'mention', 'hashtag', 'location', 'time', 'emoji', 'match', 'achievement', 'record', 'playWithMe', 'tournament'];
 
     /** Starý klíč přechodu, návrh styl.paleta.pohyb, nebo v2 styl.pohyb.36hex.21číslic. */
     public static function isBackground(string $key): bool
@@ -212,6 +212,13 @@ final class StoryLayers
                 return [['emoji' => $emoji], []];
             case 'match':
                 return [SocialPayload::match($data), self::variant($style)];
+            case 'tournament':
+                // Turnaj z Tournament Hub: údaje doplní server podle id.
+                try {
+                    return [\App\Tournaments\Community\TournamentShare::snapshot($data['id'] ?? null), self::variant($style)];
+                } catch (\InvalidArgumentException) {
+                    throw self::invalid();
+                }
             case 'achievement':
             case 'record':
                 // Stejná pravidla jako u příspěvku; kariérní úspěch doplní server.

@@ -80,6 +80,7 @@ final class MessageCards
                 new CheckoutCard(),
                 new StatsCard($this->stats),
                 new SystemEventCard(),
+                new TournamentCard(),
                 ...($this->duels === null ? [] : [new DuelCard($this->duels), new DuelResultCard()]),
                 ...($this->watch === null ? [] : [new WatchMatchCard($this->watch)]),
             ] as $card) {
@@ -105,6 +106,7 @@ final class MessageCards
         'daily_duel' => DuelCard::class,
         'duel_result' => DuelResultCard::class,
         'watch_match' => WatchMatchCard::class,
+        'tournament' => TournamentCard::class,
     ];
 
     /** Zástupný text karty pro starší aplikace, push a citace; neznámý typ null. @param array<string, mixed>|null $attachment */
