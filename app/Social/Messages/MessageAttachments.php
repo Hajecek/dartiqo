@@ -10,15 +10,20 @@ use App\Social\Types\AchievementType;
 use InvalidArgumentException;
 
 /**
- * Přílohy zpráv: fotka, video, pozvánka do online zápasu, úspěch a výsledek zápasu.
+ * Přílohy zpráv: fotka, video, hlasová zpráva, pozvánka do online zápasu, úspěch a výsledek zápasu.
  * Ověří vstup, uloží média a připraví údaje pro klienta. Starší aplikace vidí místo přílohy
  * zástupný text v `body` (fallback()).
  */
 final class MessageAttachments
 {
-    public const KINDS = ['text', 'photo', 'video', 'invite', 'achievement', 'match'];
+    public const KINDS = ['text', 'photo', 'video', 'voice', 'invite', 'achievement', 'match'];
     /** Nejdelší video ve zprávě (ms); kontroluje se údaj od klienta. */
     private const MAX_VIDEO_MS = 180_000;
+    /** Hlasová zpráva: nejkratší a nejdelší (ms). */
+    private const MIN_VOICE_MS = 500;
+    private const MAX_VOICE_MS = 300_000;
+    /** Průběh hlasitosti: nejvýš tolik sloupců, každý 0–100. */
+    private const WAVEFORM_BARS = 64;
 
     public function __construct(
         private readonly SocialMediaStorage $media,
@@ -63,6 +68,19 @@ final class MessageAttachments
                 }
 
                 return ['data' => ['durationMs' => $duration, 'width' => self::int($input['width'] ?? null), 'height' => self::int($input['height'] ?? null)], 'text' => ''];
+            case 'voice':
+                if (($files['media'] ?? null) === null) {
+                    throw new InvalidArgumentException('Chybí nahrávka.');
+                }
+                $duration = self::int($input['duration_ms'] ?? null);
+                if ($duration === null || $duration < self::MIN_VOICE_MS) {
+                    throw new InvalidArgumentException('Hlasová zpráva je moc krátká.');
+                }
+                if ($duration > self::MAX_VOICE_MS) {
+                    throw new InvalidArgumentException('Hlasová zpráva může mít nejvýše 5 minut.');
+                }
+
+                return ['data' => ['durationMs' => $duration, 'waveform' => self::waveform($input['waveform'] ?? null)], 'text' => ''];
             case 'invite':
                 $match = $input['match'] ?? null;
                 if (!is_string($match) || preg_match('/^[0-9a-f]{24}$/', strtolower(trim($match))) !== 1) {
@@ -118,6 +136,8 @@ final class MessageAttachments
                 }
 
                 return ['path' => $path, 'poster' => $poster] + $data;
+            case 'voice':
+                return ['path' => $this->media->audio($from, $name, (string) $files['media'])] + $data;
             case 'invite':
                 return ['match' => $data['match'], 'invite' => $this->invites->invite($from, (string) $data['match'], $to)];
         }
@@ -152,6 +172,7 @@ final class MessageAttachments
         return match ($kind) {
             'photo' => '📷 Fotka',
             'video' => '🎬 Video',
+            'voice' => '🎤 Hlasová zpráva',
             'invite' => '🎯 Pozvánka do online zápasu',
             'achievement' => '🏆 ' . (string) ($attachment['achievement']['title'] ?? 'Úspěch'),
             'match' => '🎯 ' . (string) ($attachment['match']['title'] ?? 'Zápas'),
@@ -247,6 +268,9 @@ final class MessageAttachments
                 'durationMs' => null, 'url' => $base, 'thumbUrl' => null],
             'video' => ['type' => 'video', 'width' => (int) ($data['width'] ?? 0), 'height' => (int) ($data['height'] ?? 0),
                 'durationMs' => isset($data['durationMs']) ? (int) $data['durationMs'] : null, 'url' => $base, 'thumbUrl' => $base . '?thumb=1'],
+            'voice' => ['type' => 'voice', 'width' => 0, 'height' => 0,
+                'durationMs' => (int) ($data['durationMs'] ?? 0), 'url' => $base, 'thumbUrl' => null,
+                'waveform' => array_values(array_map('intval', is_array($data['waveform'] ?? null) ? $data['waveform'] : []))],
             // Zápas, který mezitím zmizel z hlavní DB, je „vypršelá“ pozvánka bez pravidel.
             'invite' => $invites[(int) ($data['invite'] ?? 0)] ?? ['inviteId' => (int) ($data['invite'] ?? 0), 'matchId' => (string) ($data['match'] ?? ''),
                 'status' => 'expired', 'kind' => 'classic', 'startingScore' => 501, 'outRule' => 'double', 'legsToWin' => 1, 'setsToWin' => 1, 'format' => 'firstTo'],
@@ -266,8 +290,11 @@ final class MessageAttachments
     {
         $kind = (string) ($row['kind'] ?? 'text');
         $data = self::decode($row);
-        if ($data === null || !in_array($kind, ['photo', 'video'], true)) {
+        if ($data === null || !in_array($kind, ['photo', 'video', 'voice'], true)) {
             return null;
+        }
+        if ($kind === 'voice') {
+            return $thumb ? null : [$this->media->absolute((string) $data['path']), 'audio/mp4'];
         }
         if ($kind === 'video' && !$thumb) {
             $file = $this->media->absolute((string) $data['path']);
@@ -277,6 +304,36 @@ final class MessageAttachments
         $path = $kind === 'video' ? ($data['poster'] ?? null) : ($data['path'] ?? null);
 
         return is_string($path) ? [$this->media->absolute($path), 'image/jpeg'] : null;
+    }
+
+    /**
+     * Průběh hlasitosti od klienta: čísla 0–100 oddělená čárkou (nebo pole). Delší se zhustí
+     * na WAVEFORM_BARS sloupců (maximum z úseku), nesmysl se zahodí.
+     *
+     * @return list<int>
+     */
+    private static function waveform(mixed $raw): array
+    {
+        $values = is_array($raw) ? $raw : (is_string($raw) && $raw !== '' ? explode(',', $raw) : []);
+        $bars = [];
+        foreach ($values as $value) {
+            if (!is_numeric($value)) {
+                return [];
+            }
+            $bars[] = max(0, min(100, (int) round((float) $value)));
+        }
+        $count = count($bars);
+        if ($count <= self::WAVEFORM_BARS) {
+            return $bars;
+        }
+        $out = [];
+        for ($i = 0; $i < self::WAVEFORM_BARS; $i++) {
+            $from = intdiv($i * $count, self::WAVEFORM_BARS);
+            $to = max($from + 1, intdiv(($i + 1) * $count, self::WAVEFORM_BARS));
+            $out[] = max(array_slice($bars, $from, $to - $from));
+        }
+
+        return $out;
     }
 
     private static function int(mixed $value): ?int

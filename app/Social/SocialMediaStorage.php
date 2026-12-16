@@ -18,6 +18,10 @@ class SocialMediaStorage
 {
     public const VIDEO_DIR = SocialPhotoStorage::DIR . '/video';
     public const VIDEO_MIMES = ['video/mp4', 'video/quicktime'];
+    public const AUDIO_DIR = SocialPhotoStorage::DIR . '/audio';
+    /** AAC v kontejneru M4A (tak nahrává iPhone); finfo ho hlásí různě podle verze. */
+    public const AUDIO_MIMES = ['audio/x-m4a', 'audio/mp4', 'audio/m4a', 'audio/aac', 'video/mp4'];
+    public const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 
     public function __construct(private readonly SocialPhotoStorage $photos)
     {
@@ -54,6 +58,30 @@ class SocialMediaStorage
         $moved = is_uploaded_file($tmpFile) ? move_uploaded_file($tmpFile, $target) : copy($tmpFile, $target);
         if (!$moved) {
             throw new RuntimeException('Video se nepodařilo uložit.');
+        }
+
+        return $relative;
+    }
+
+    /** Uloží hlasovou zprávu (M4A) a vrátí relativní cestu. */
+    public function audio(int $userId, string $uuid, string $tmpFile): string
+    {
+        $size = (int) @filesize($tmpFile);
+        if ($size <= 0 || $size > self::MAX_AUDIO_BYTES) {
+            throw new InvalidArgumentException('Hlasová zpráva může mít nejvýše 10 MB.');
+        }
+        if (!in_array($this->mime($tmpFile), self::AUDIO_MIMES, true)) {
+            throw new InvalidArgumentException('Soubor není zvuk M4A.');
+        }
+        $relative = self::AUDIO_DIR . '/' . $userId . '/' . $this->name($uuid, 0) . '.m4a';
+        $target = $this->absolute($relative);
+        $dir = dirname($target);
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new RuntimeException('Nelze vytvořit složku pro hlasové zprávy.');
+        }
+        $moved = is_uploaded_file($tmpFile) ? move_uploaded_file($tmpFile, $target) : copy($tmpFile, $target);
+        if (!$moved) {
+            throw new RuntimeException('Hlasovou zprávu se nepodařilo uložit.');
         }
 
         return $relative;

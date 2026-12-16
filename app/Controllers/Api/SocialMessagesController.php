@@ -96,7 +96,7 @@ final class SocialMessagesController extends ApiController
         foreach (['media', 'poster'] as $field) {
             $file = $_FILES[$field] ?? null;
             if (is_array($file) && in_array($file['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
-                $this->json(['ok' => false, 'message' => 'Fotka nebo video je moc velké.'], 422);
+                $this->json(['ok' => false, 'message' => 'Fotka, video nebo nahrávka je moc velká.'], 422);
             }
             $files[$field] = is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK ? (string) $file['tmp_name'] : null;
         }

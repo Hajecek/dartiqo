@@ -1111,6 +1111,32 @@ $atHid = $atS->send($atA, $pid('atyb'), 'at-s2', 'Tajný vzkaz Matěje');
 $atS->hideMessage($atB, $atHid['message']['id']);
 check('search: hidden for me not found', count($atS->search($atB, $atUuid, 'matěje', null)['messages']) === 1
     && count($atS->search($atA, $atUuid, 'matěje', null)['messages']) === 2);
+// Hlasová zpráva: M4A, délka a průběh hlasitosti; mezi fotky a videa nepatří.
+$atVoiceTmp = tempnam(sys_get_temp_dir(), 'msgvoice');
+copy(__DIR__ . '/fixtures/voice.m4a', $atVoiceTmp);
+$atVoice = $atS->send($atA, $pid('atyb'), 'at-voice', '', null, 'voice', ['duration_ms' => '1000', 'waveform' => '0,50,100,150,-3'], ['media' => $atVoiceTmp, 'poster' => null]);
+check('voice: attachment', $atVoice['message']['kind'] === 'voice'
+    && $atVoice['message']['attachment']['type'] === 'voice'
+    && $atVoice['message']['attachment']['durationMs'] === 1000
+    && $atVoice['message']['attachment']['waveform'] === [0, 50, 100, 100, 0]
+    && $atVoice['message']['body'] === '🎤 Hlasová zpráva');
+$atVoiceFile = $atS->mediaFile($atB, $atVoice['message']['id'], false);
+check('voice: recipient gets audio', $atVoiceFile !== null && is_file($atVoiceFile[0]) && $atVoiceFile[1] === 'audio/mp4');
+check('voice: no thumbnail', $atS->mediaFile($atB, $atVoice['message']['id'], true) === null);
+check('voice: not in shared media', $atS->media($atB, $atUuid, null)['counts'] === ['photo' => 1, 'video' => 0]);
+$atLong = $atS->send($atA, $pid('atyb'), 'at-voice-long', '', null, 'voice', ['duration_ms' => '2000', 'waveform' => implode(',', range(0, 99))], ['media' => __DIR__ . '/fixtures/voice.m4a', 'poster' => null]);
+check('voice: long waveform squeezed to 64 bars', count($atLong['message']['attachment']['waveform']) === 64
+    && $atLong['message']['attachment']['waveform'][63] === 99);
+check('voice: bad waveform dropped', $atS->send($atA, $pid('atyb'), 'at-voice-bad', '', null, 'voice', ['duration_ms' => '900', 'waveform' => '1,x'], ['media' => __DIR__ . '/fixtures/voice.m4a', 'poster' => null])['message']['attachment']['waveform'] === []);
+check('voice: too short rejected', throwsWith(fn () => $atS->send($atA, $pid('atyb'), 'at-voice2', '', null, 'voice', ['duration_ms' => '200'], ['media' => __DIR__ . '/fixtures/voice.m4a', 'poster' => null]), 'krátká'));
+check('voice: too long rejected', throwsWith(fn () => $atS->send($atA, $pid('atyb'), 'at-voice3', '', null, 'voice', ['duration_ms' => '300001'], ['media' => __DIR__ . '/fixtures/voice.m4a', 'poster' => null]), '5 minut'));
+check('voice: missing file rejected', throwsWith(fn () => $atS->send($atA, $pid('atyb'), 'at-voice4', '', null, 'voice', ['duration_ms' => '1000'], ['media' => null, 'poster' => null]), 'Chybí nahrávka'));
+check('voice: not audio rejected', throwsWith(fn () => $atS->send($atA, $pid('atyb'), 'at-voice5', '', null, 'voice', ['duration_ms' => '1000'], ['media' => $atTmp, 'poster' => null]), 'M4A'));
+foreach ([$atVoice, $atLong] as $atV) {
+    $atF = $atS->mediaFile($atA, $atV['message']['id'], false);
+    if ($atF !== null) { @unlink($atF[0]); }
+}
+@unlink($atVoiceTmp);
 $atS->deleteMessage($atA, $atPhoto['message']['id']);
 check('media: deleted photo gone', $atS->media($atB, $atUuid, null)['messages'] === []);
 check('deleted attachment: hidden and file 404', $atS->messages($atB, $atUuid, null, null)['messages'][0]['attachment'] === null
