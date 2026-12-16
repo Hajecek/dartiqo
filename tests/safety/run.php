@@ -495,6 +495,9 @@ check('publish ban enforced on comments', throws(fn () => $svc->comment($striker
 check('publish ban enforced on stories', throws(fn () => (new StoryService(new StoryRepository($social), new SocialRepository($social), new SocialPeople($main), new SocialPhotoStorage()))->create($striker, uuid(), ['background' => 'gradient', 'gradient' => 'dusk', 'layers' => '[]'], null, null), RestrictedException::class));
 $strikeCount = (int) $social->fetch('SELECT COUNT(*) AS n FROM user_strikes WHERE user_id = ?', [$striker])['n'];
 check('one strike per rejected post', $strikeCount === count($strikeTexts));
+$expiries = $social->fetchAll('SELECT TIMESTAMPDIFF(HOUR, created_at, expires_at) AS h FROM user_strikes WHERE user_id = ? ORDER BY id', [$striker]);
+check('strike validity grows: 1 day, 7 days, 30 days', array_map(static fn (array $r): int => (int) round((int) $r['h'] / 24), $expiries) === [1, 7, 30]);
+check('next strike would last 90 days', SafetyShield::instance()->strikes()->nextExpiryDays($striker) === 90);
 $someJob = $social->fetch('SELECT job_id FROM user_strikes WHERE user_id = ? LIMIT 1', [$striker]);
 SafetyShield::instance()->strikes()->addForJob((int) $someJob['job_id'], $striker, 'profanity', 'MEDIUM', 'auto', null);
 check('duplicate strike ignored', (int) $social->fetch('SELECT COUNT(*) AS n FROM user_strikes WHERE user_id = ?', [$striker])['n'] === $strikeCount);
@@ -507,6 +510,16 @@ $social->query('UPDATE user_strikes SET expires_at = DATE_SUB(UTC_TIMESTAMP(), I
 SafetyShield::instance()->strikes()->expire();
 check('expired ban lifts automatically', !throws(fn () => $post($striker, 'Zase hraju v klidu'), Throwable::class));
 check('strikes expire', (int) $social->fetch("SELECT COUNT(*) AS n FROM user_strikes WHERE user_id = ? AND status = 'active'", [$striker])['n'] === 0);
+$repeat = $user('repeat');
+foreach ([1, 2, 3, 4, 5] as $n) {
+    $social->query('INSERT INTO user_strikes (user_id, category, severity, source, status, expires_at, created_at) VALUES (?, \'profanity\', \'MEDIUM\', \'auto\', \'active\', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 90 DAY), DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY))', [$repeat, 12 - $n]);
+}
+check('fifth strike in a year is permanent', SafetyShield::instance()->strikes()->nextExpiryDays($repeat) === null);
+SafetyShield::instance()->strikes()->recomputeExpiry();
+SafetyShield::instance()->strikes()->expire();
+$left = $social->fetchAll("SELECT expires_at FROM user_strikes WHERE user_id = ? AND status = 'active' ORDER BY id", [$repeat]);
+check('recompute shortens old strikes and keeps the repeated one forever', count($left) === 3 && $left[2]['expires_at'] === null && $left[0]['expires_at'] !== null);
+
 
 // ---------------------------------------------------------------- Oprávnění moderátora
 check('non-admin cannot moderate', throws(fn () => (new ModerationActions(SafetyShield::instance()))->perform((int) $csamJob['id'], 'approve', $ben, []), ForbiddenException::class));

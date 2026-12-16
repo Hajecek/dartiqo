@@ -46,7 +46,8 @@ final class SettingsEditor
         'backoff_base_seconds' => ['type' => 'int', 'min' => 5, 'max' => 3600],
         'backoff_max_seconds' => ['type' => 'int', 'min' => 5, 'max' => 86400],
         'strike_ladder' => ['type' => 'ladder'],
-        'strike_expiry_days' => ['type' => 'int', 'min' => 1, 'max' => 3650],
+        'strike_expiry_steps' => ['type' => 'days'],
+        'strike_history_days' => ['type' => 'int', 'min' => 30, 'max' => 3650],
         'report_review_weight' => ['type' => 'float', 'min' => 0.25, 'max' => 100.0],
         'report_hide_weight' => ['type' => 'float', 'min' => 0.25, 'max' => 100.0],
         'report_min_account_age_hours' => ['type' => 'int', 'min' => 0, 'max' => 720],
@@ -115,6 +116,11 @@ final class SettingsEditor
         }
         if ($changed !== []) {
             $this->shield->forgetCaches();
+        }
+        if (array_intersect($changed, ['strike_expiry_steps', 'strike_history_days']) !== []) {
+            // Nová platnost platí i pro prohřešky, které už hráči mají.
+            $this->shield->strikes()->recomputeExpiry($actorId);
+            $this->shield->strikes()->expire();
         }
 
         return $changed;
@@ -280,6 +286,22 @@ final class SettingsEditor
                 sort($ids);
 
                 return $ids;
+            case 'days':
+                $days = [];
+                foreach (preg_split('/[\s,;]+/', trim((string) $raw)) ?: [] as $part) {
+                    if ($part === '') {
+                        continue;
+                    }
+                    if (!ctype_digit($part) || (int) $part > 3650) {
+                        throw new InvalidArgumentException('Platnost prohřešků: dny 0–3650 oddělené čárkou (0 = trvale).');
+                    }
+                    $days[] = (int) $part;
+                }
+                if ($days === [] || count($days) > 10) {
+                    throw new InvalidArgumentException('Platnost prohřešků musí mít 1–10 kroků.');
+                }
+
+                return $days;
             case 'ladder':
                 $steps = [];
                 $allowed = array_values(array_diff(StrikeService::RESTRICTION_TYPES, ['permanent_ban']));

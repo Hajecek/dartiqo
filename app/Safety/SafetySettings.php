@@ -47,7 +47,10 @@ final class SafetySettings
             ['type' => 'publish_ban', 'hours' => 168],
             ['type' => 'account_review', 'hours' => 0],
         ],
-        'strike_expiry_days' => 90,
+        // Jak dlouho platí N-tý prohřešek (dny, 0 = trvale). Počítají se nezrušené prohřešky
+        // za posledních strike_history_days dní, takže hráč, který se polepší, začne znovu od jednoho dne.
+        'strike_expiry_steps' => [1, 7, 30, 90, 0],
+        'strike_history_days' => 365,
         'auto_strike_min_severity' => 'MEDIUM',
         'auto_strikes_enabled' => true,
         // Reporty
