@@ -53,6 +53,8 @@ final class TournamentSettings
         'verify_per_run' => ['type' => 'int', 'default' => 25, 'min' => 0, 'max' => 500, 'label' => 'Turnajů ke kontrole na běh', 'group' => 'Vyhledávání'],
         'batch_size' => ['type' => 'int', 'default' => 10, 'min' => 1, 'max' => 200, 'label' => 'Položek fronty na jedno spuštění', 'group' => 'Provoz'],
         'job_time_budget_seconds' => ['type' => 'int', 'default' => 240, 'min' => 20, 'max' => 3000, 'label' => 'Max. doba jednoho spuštění (s)', 'group' => 'Provoz'],
+        'turnaje_org_days_ahead' => ['type' => 'int', 'default' => 60, 'min' => 7, 'max' => 365, 'label' => 'Turnaje.org: období dopředu (dny)', 'group' => 'Vyhledávání'],
+        'turnaje_org_max_pages' => ['type' => 'int', 'default' => 80, 'min' => 1, 'max' => 300, 'label' => 'Turnaje.org: max. stránek na běh (50 turnajů/str.)', 'group' => 'Vyhledávání'],
         'source_scan_interval_hours' => ['type' => 'int', 'default' => 20, 'min' => 1, 'max' => 720, 'label' => 'Kontrola známého zdroje nejdřív po (h)', 'group' => 'Provoz'],
         'cache_ttl_hours' => ['type' => 'int', 'default' => 20, 'min' => 1, 'max' => 720, 'label' => 'Platnost cache stránek a extrakcí (h)', 'group' => 'Provoz'],
         'query_cache_hours' => ['type' => 'int', 'default' => 72, 'min' => 1, 'max' => 720, 'label' => 'Platnost cache vyhledávacích dotazů (h)', 'group' => 'Provoz'],

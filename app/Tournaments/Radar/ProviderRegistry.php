@@ -14,6 +14,7 @@ use App\Tournaments\Radar\Providers\PosterVisionProvider;
 use App\Tournaments\Radar\Providers\Provider;
 use App\Tournaments\Radar\Providers\RSSImportProvider;
 use App\Tournaments\Radar\Providers\SerpAPIProvider;
+use App\Tournaments\Radar\Providers\TurnajeOrgProvider;
 use App\Tournaments\Radar\Providers\WebsiteImportProvider;
 use App\Tournaments\TournamentSettings;
 
@@ -44,6 +45,7 @@ final class ProviderRegistry
                 new ApifyProvider($this->meter, $this->config('apify'), $this->settings->float('price_apify_per_run')),
                 new WebsiteImportProvider(OpenAiClient::configured() || $this->aiTestable() ? $extractor : null),
                 new CalendarImportProvider(),
+                new TurnajeOrgProvider($this->settings->int('turnaje_org_days_ahead'), $this->settings->int('turnaje_org_max_pages'), $this->aiTestable() ? 0 : 700),
                 new RSSImportProvider(OpenAiClient::configured() || $this->aiTestable() ? $extractor : null, $this->cache),
                 new PosterVisionProvider($this->ai, $this->settings),
                 new ManualImportProvider(),

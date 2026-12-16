@@ -8,6 +8,7 @@ use App\Tournaments\Ingest\Deduplicator;
 use App\Tournaments\Ingest\ImportContext;
 use App\Tournaments\Radar\Providers\SearchProvider;
 use App\Tournaments\Radar\Providers\SourceProvider;
+use App\Tournaments\Radar\Providers\TurnajeOrgProvider;
 use App\Tournaments\Radar\Providers\WebsiteImportProvider;
 use App\Tournaments\Support\SafeHttp;
 use App\Tournaments\Support\Text;
@@ -141,6 +142,9 @@ final class RadarJobs
     /** Nový zdroj navržený AI nebo adminem; začíná jako pending (aktivuje se až po ověření). */
     public function addSource(string $name, string $url, string $kind, string $by, int $trust = 45, string $status = 'pending'): bool
     {
+        if (TurnajeOrgProvider::handles($url)) {
+            return false; // celý turnaje.org pokrývá jeden zdroj s vlastním providerem
+        }
         try {
             SafeHttp::assertPublicUrl($url);
         } catch (\Throwable) {
@@ -207,7 +211,7 @@ final class RadarJobs
                 $fb = $this->hub->providers->get('facebook_discovery');
                 $result = $fb->search(['query' => 'site:' . Text::normalizeUrl((string) $source['url']) . ' turnaj šipky', 'text' => 'site:' . Text::normalizeUrl((string) $source['url']) . ' turnaj šipky ' . date('Y'), 'country_code' => $source['country_code']], $runId);
             } else {
-                $key = in_array($source['provider'], ['website_import', 'calendar_import', 'rss_import'], true) ? (string) $source['provider'] : 'website_import';
+                $key = in_array($source['provider'], ['website_import', 'calendar_import', 'rss_import', 'turnaje_org'], true) ? (string) $source['provider'] : 'website_import';
                 if (!$this->hub->providers->enabled($key)) {
                     throw new ProviderUnavailable('Provider ' . $key . ' je vypnutý.', false);
                 }
@@ -265,7 +269,12 @@ final class RadarJobs
             $before = (string) $t['status'];
             $url = $t['primary_source_url'];
             $checked = false;
-            if ($url !== null && DiscoveryResult::sourceType((string) $url) === 'website' && $this->hub->providers->enabled('website_import')) {
+            if (TurnajeOrgProvider::handles($url === null ? null : (string) $url) || $this->hub->db->fetch("SELECT 1 FROM tournament_source_links WHERE tournament_id = ? AND provider = 'turnaje_org' LIMIT 1", [$id]) !== null) {
+                // Turnaje.org se ověřuje novým čtením přehledu; detail zakazuje robots.txt a AI kontrola by byla zbytečný náklad.
+                $checked = true;
+                $stats['listed'] = ($stats['listed'] ?? 0) + 1;
+            }
+            if (!$checked && $url !== null && DiscoveryResult::sourceType((string) $url) === 'website' && $this->hub->providers->enabled('website_import')) {
                 try {
                     $this->consume($web->fetch((string) $url, (int) $t['source_trust'], $runId), 'website_import', $runId);
                     $stats['refetched']++;
@@ -424,6 +433,9 @@ final class RadarJobs
         if ($src['source_type'] === 'facebook_page') {
             return ['status' => 'pending', 'verification_note' => 'Facebook stránku ověř ručně (veřejná stránka pořadatele?) a pak ji aktivuj.'];
         }
+        if (TurnajeOrgProvider::handles($url)) {
+            return $this->verifyTurnajeOrg($src);
+        }
         try {
             SafeHttp::assertPublicUrl($url);
             if (!SafeHttp::robotsAllows($url)) {
@@ -462,6 +474,26 @@ final class RadarJobs
             'structured_url' => $feed['url'] ?? null, 'structured_kind' => $feed['kind'] ?? null,
             'provider' => $feed === null ? 'website_import' : ($feed['kind'] === 'calendar' ? 'calendar_import' : 'rss_import'), 'last_error' => null,
         ];
+    }
+
+    /** Turnaje.org: jen hlavní zdroj čte přehled; další adresy webu jsou duplicitní (detaily navíc zakazuje robots.txt). */
+    private function verifyTurnajeOrg(array $src): array
+    {
+        if (Text::urlHash((string) $src['url']) !== Text::urlHash(TurnajeOrgProvider::SOURCE_URL)) {
+            return ['status' => 'blocked', 'verification_note' => 'Turnaje.org se čte jako jeden zdroj „Turnaje.org“ (přehled s obdobím); tahle adresa je duplicitní.', 'last_error' => null];
+        }
+        /** @var TurnajeOrgProvider $p */
+        $p = $this->hub->providers->get('turnaje_org');
+        try {
+            $rows = $p->probe();
+        } catch (ProviderUnavailable $e) {
+            return ['status' => $e->retryable ? 'failed' : 'blocked', 'verification_note' => mb_substr($e->getMessage(), 0, 200), 'last_error' => mb_substr($e->getMessage(), 0, 500)];
+        }
+        if ($rows === 0) {
+            return ['status' => 'pending', 'verification_note' => 'Přehled Turnaje ŽIVĚ je prázdný nebo se změnila jeho podoba, zkontroluj ručně.', 'last_error' => null];
+        }
+
+        return ['status' => 'active', 'verification_note' => 'Přehled Turnaje ŽIVĚ: ' . $rows . ' turnajů na první stránce.', 'provider' => 'turnaje_org', 'structured_url' => null, 'structured_kind' => null, 'last_error' => null];
     }
 
     private function logFailure(string $provider, ?string $url, string $message, ?int $runId, ?int $tournamentId = null): void

@@ -387,6 +387,99 @@ test('SSRF: interní adresy se nestahují', function (): void {
     ok(SafeHttp::isPublicIp('93.184.216.34'));
 });
 
+// ---------------------------------------------------------------- Turnaje.org (UŠO)
+
+/** Stránka přehledu Turnaje ŽIVĚ ve stejné podobě jako na webu. @param list<array{0: string, 1: string, 2: string, 3: string}> $rows */
+function torgPage(array $rows, ?int $next = null): string
+{
+    $html = '<table><tbody>';
+    foreach ($rows as [$id, $head, $state, $place]) {
+        $html .= '<tr><td><a href="/turnaje-zive/' . $id . '">' . $head . '</a></td><td>' . $state . '</td><td>' . $place . '</td><td>Novák Jan / 12</td><td></td></tr>';
+    }
+    $html .= '</tbody></table>';
+    if ($next !== null) {
+        $html .= '<a href="?page=' . $next . '&dateF=x&dateT=y&tname=&stateF=0&regionF=-1&name=">' . ($next + 1) . '</a>';
+    }
+
+    return $html;
+}
+
+function torgDay(int $days): string
+{
+    return (new DateTimeImmutable('now', new DateTimeZone('Europe/Prague')))->modify("+{$days} days")->format('d.m.Y');
+}
+
+test('turnaje.org: řádky přehledu → fakta, testovací a odehrané se přeskočí', function (): void {
+    $rows = App\Tournaments\Radar\Providers\TurnajeOrgProvider::parse(torgPage([
+        ['501', '31.12.2026 (DKO) - JC Žatec Mandl - 501 DO', 'Připravuje se', 'Ústecký kraj - Mandl - Žatec'],
+        ['502', '30.12.2026 (SVYPO) - MO Pardubický kraj - dvojice - 501DO', 'Připravuje se', 'Pardubický kraj - Kulturní dům - Damníkov'],
+        ['503', '16.12.2026 (DKO) - Lokálna liga Nováky - 501DO', 'Hraje se', 'Slovensko - Mcasino - Nováky'],
+        ['504', '16.12.2026 (TAB6/5) - A Pracovní Varan - 501 DO', 'Připravuje se', 'Pracovní prostředí (pouze testování) - Hospoda - Pšov'],
+        ['505', '15.12.2026 (DKO) - Liga &amp; přátelé', 'Odehráno', 'Vysočina - Bar - Jihlava'],
+    ]));
+    same(5, count($rows));
+    $f = array_map([App\Tournaments\Radar\Providers\TurnajeOrgProvider::class, 'facts'], $rows);
+    same('JC Žatec Mandl - 501 DO', $f[0]['title']);
+    same('2026-12-31', $f[0]['start_date']);
+    same(null, $f[0]['start_time'], 'přehled čas neuvádí → čas upřesněn');
+    same('SOFT', $f[0]['dart_type']);
+    same('Double K.O. (DKO)', $f[0]['game_format']);
+    same(['Ústecký kraj', 'Mandl', 'Žatec', 'CZ'], [$f[0]['region'], $f[0]['venue_name'], $f[0]['city'], $f[0]['country_code']]);
+    same('https://turnaje.org/turnaje-zive/501', $f[0]['source_url']);
+    same('doubles', $f[1]['category']);
+    same(['SK', null, 'Nováky', 'league_event'], [$f[2]['country_code'], $f[2]['region'], $f[2]['city'], $f[2]['category']]);
+    same(null, $f[3], 'testovací prostředí');
+    same(null, $f[4], 'odehráno');
+});
+
+test('turnaje.org: období od dneška, stránkování, muži a ženy zvlášť, opakovaný běh bez duplicit', function (): void {
+    $hub = fresh();
+    $urls = [];
+    $a = torgDay(3);
+    $b = torgDay(5);
+    SafeHttp::fake(static function (string $url, array $o) use (&$urls, $a, $b): array {
+        $urls[] = $url;
+        if (!str_contains($url, '/turnaje-zive?')) {
+            return ['status' => 404, 'body' => '', 'type' => 'text/plain', 'headers' => []];
+        }
+        $body = str_contains($url, 'page=1')
+            ? torgPage([['702', "{$b} (DKO) - Open Libereckého kraje - jednotlivci", 'Připravuje se', 'Liberecký kraj - Pivnice - Rumburk']])
+            : torgPage([
+                ['700', "{$a} (DKO) - MO Pardubický kraj - jednotl. - 501DO muži", 'Připravuje se', 'Pardubický kraj - Kulturní dům - Damníkov'],
+                ['701', "{$a} (DKO) - MO Pardubický kraj - jednotl. - 501DO ženy", 'Připravuje se', 'Pardubický kraj - Kulturní dům - Damníkov'],
+            ], 1);
+
+        return ['status' => 200, 'body' => $body, 'type' => 'text/html', 'headers' => [], 'url' => $url];
+    });
+    $hub->db->query("UPDATE tournament_sources SET status = 'active' WHERE url = 'https://turnaje.org/'");
+    $src = $hub->db->fetch("SELECT * FROM tournament_sources WHERE url = 'https://turnaje.org/'");
+    same('turnaje_org', $src['provider']);
+    $r = $hub->jobs()->scanSource((int) $src['id'], null);
+    same(3, $r['created'] + $r['review'], 'tři turnaje, muži a ženy se nesloučí');
+    same(3, count_rows("SELECT COUNT(*) c FROM tournaments"));
+    $today = (new DateTimeImmutable('now', new DateTimeZone('Europe/Prague')))->format('Y-m-d');
+    $until = (new DateTimeImmutable('now', new DateTimeZone('Europe/Prague')))->modify('+60 days')->format('Y-m-d');
+    $list = array_values(array_filter($urls, static fn (string $u): bool => str_contains($u, '/turnaje-zive?')));
+    same(2, count($list), 'dvě stránky');
+    ok(str_contains($list[0], 'dateF=' . $today) && str_contains($list[0], 'dateT=' . $until), 'období od dneška na 60 dní');
+    ok(!array_filter($urls, static fn (string $u): bool => preg_match('#/turnaje-zive/\d#', $u) === 1), 'detaily (zakázané robots.txt) se nestahují');
+    $hub->jobs()->scanSource((int) $src['id'], null);
+    $hub->db->query("UPDATE tournament_sources SET content_hash = NULL");
+    $hub->jobs()->scanSource((int) $src['id'], null);
+    same(3, count_rows("SELECT COUNT(*) c FROM tournaments"), 'opakovaný běh bez duplicit');
+    same(null, $hub->db->fetch('SELECT start_time FROM tournaments LIMIT 1')['start_time']);
+});
+
+test('turnaje.org: jen jeden zdroj; detail i další adresy webu se nepřidají ani neaktivují', function (): void {
+    $hub = fresh();
+    ok(!$hub->jobs()->addSource('UŠO detail', 'https://turnaje.org/turnaje-zive/138197', 'website', 'openai_web_search'));
+    same(1, count_rows("SELECT COUNT(*) c FROM tournament_sources WHERE url LIKE '%turnaje.org%'"));
+    $hub->db->query("INSERT INTO tournament_sources (name, url, url_hash, source_type, provider, country_code, trust, status, discovered_by) VALUES ('Detail', 'https://turnaje.org/turnaje-zive/1', ?, 'website', 'website_import', 'CZ', 45, 'pending', 'openai_web_search')", [App\Tournaments\Support\Text::urlHash('https://turnaje.org/turnaje-zive/1')]);
+    $id = (int) $hub->db->fetch("SELECT id FROM tournament_sources WHERE url = 'https://turnaje.org/turnaje-zive/1'")['id'];
+    $hub->jobs()->refreshSources(microtime(true) + 30, $id);
+    same('blocked', $hub->db->fetch('SELECT status FROM tournament_sources WHERE id = ?', [$id])['status']);
+});
+
 // ---------------------------------------------------------------- Hledání, sdílení, admin
 
 test('vyhledávání: okruh, typ, víkend, mapa (bbox) a testovací data skrytá', function (): void {
