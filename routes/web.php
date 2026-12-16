@@ -260,6 +260,9 @@ $router->post('/api/v1/social/groups/{uuid}/members/{publicId}/remove', [SocialG
 $router->post('/api/v1/social/groups/{uuid}/members/{publicId}/role', [SocialGroupsController::class, 'role']);
 $router->post('/api/v1/social/groups/{uuid}/rename', [SocialGroupsController::class, 'rename']);
 $router->post('/api/v1/social/groups/{uuid}/leave', [SocialGroupsController::class, 'leave']);
+$router->post('/api/v1/social/groups/{uuid}/avatar', [SocialGroupsController::class, 'avatar']);
+$router->post('/api/v1/social/groups/{uuid}/avatar/remove', [SocialGroupsController::class, 'removeAvatar']);
+$router->get('/api/v1/social/groups/{uuid}/avatar', [SocialGroupsController::class, 'avatarFile']);
 $router->post('/api/v1/social/groups/{uuid}/messages', [SocialGroupsController::class, 'send']);
 $router->post('/api/v1/social/groups/{uuid}/leagues', [SocialGroupsController::class, 'createLeague']);
 $router->get('/api/v1/social/leagues/{uuid}', [SocialGroupsController::class, 'league']);

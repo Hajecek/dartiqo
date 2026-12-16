@@ -177,6 +177,33 @@ check('group: new member does not see old history', !isset(array_column($S->mess
 $G->rename($a, $guuid, 'Šipkaři Praha');
 check('group: renamed', $S->conversation($b, $guuid)['group']['title'] === 'Šipkaři Praha');
 check('group: member cannot rename', throws(fn () => $G->rename($b, $guuid, 'X')));
+
+// Fotka skupiny: jen správce, čtverec 512 px, adresa se mění, členům se vydá soubor.
+$img = imagecreatetruecolor(900, 600);
+imagefill($img, 0, 0, imagecolorallocate($img, 200, 30, 30));
+$tmpPhoto = tempnam(sys_get_temp_dir(), 'grp') . '.jpg';
+imagejpeg($img, $tmpPhoto, 90);
+check('avatar: none by default', $S->conversation($a, $guuid)['group']['avatar'] === null);
+check('avatar: member cannot set', throws(fn () => $G->setAvatar($b, $guuid, $tmpPhoto)));
+$G->setAvatar($a, $guuid, $tmpPhoto);
+$av1 = $S->conversation($c, $guuid)['group']['avatar'];
+check('avatar: url for members', is_string($av1) && str_starts_with($av1, '/api/v1/social/groups/' . $guuid . '/avatar?v='));
+$file1 = $G->avatarFile($c, $guuid);
+check('avatar: square 512 jpeg', $file1 !== null && is_file($file1) && getimagesize($file1)[0] === 512 && getimagesize($file1)[1] === 512 && getimagesize($file1)['mime'] === 'image/jpeg');
+check('avatar: stranger cannot read', throws(fn () => $G->avatarFile($x, $guuid), SocialNotFound::class));
+check('avatar: system event', (int) $social->query("SELECT COUNT(*) FROM social_messages WHERE conversation_id = ? AND kind = 'system_event' AND attachment LIKE '%fotku skupiny%'", [(int) $row['id']])->fetchColumn() === 1);
+$G->setAvatar($a, $guuid, $tmpPhoto);
+$av2 = $S->conversation($a, $guuid)['group']['avatar'];
+check('avatar: new url after change', $av2 !== $av1 && !is_file($file1));
+$bad = tempnam(sys_get_temp_dir(), 'grp');
+file_put_contents($bad, 'not an image');
+check('avatar: invalid file refused', throws(fn () => $G->setAvatar($a, $guuid, $bad)) && $S->conversation($a, $guuid)['group']['avatar'] === $av2);
+$file2 = $G->avatarFile($a, $guuid);
+$G->setAvatar($a, $guuid, null);
+check('avatar: removed', $S->conversation($a, $guuid)['group']['avatar'] === null && !is_file((string) $file2) && $G->avatarFile($a, $guuid) === null);
+check('avatar: list has avatar key', array_key_exists('avatar', array_values(array_filter($S->list($b, 'inbox', null, true)['conversations'], fn ($c2) => $c2['id'] === $guuid))[0]['group']));
+@unlink($tmpPhoto);
+@unlink($bad);
 $G->setRole($a, $guuid, $pid('grb'), 'admin');
 check('group: admin role', $S->conversation($b, $guuid)['group']['role'] === 'admin');
 check('group: admin cannot remove owner', throws(fn () => $G->removeMember($b, $guuid, $pid('gra'))));

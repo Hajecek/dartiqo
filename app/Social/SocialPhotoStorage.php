@@ -88,6 +88,40 @@ final class SocialPhotoStorage
         return $relative;
     }
 
+    /**
+     * Fotka skupiny: čtverec 512 px ze středu, čistý JPEG. Náhodné jméno = nová adresa
+     * po každé změně, takže aplikace nevezme starou fotku z mezipaměti.
+     */
+    public function storeGroupAvatar(int $conversationId, string $tmpFile): string
+    {
+        $size = (int) @filesize($tmpFile);
+        if ($size <= 0 || $size > self::MAX_BYTES) {
+            throw new InvalidArgumentException('Fotka může mít nejvýše 12 MB.');
+        }
+        \App\Safety\Media\ImageInspector::assertSafeUpload($tmpFile, self::MAX_BYTES);
+        $image = @imagecreatefromstring((string) file_get_contents($tmpFile));
+        if ($image === false) {
+            throw new InvalidArgumentException('Soubor není platná fotka.');
+        }
+        $image = $this->upright($image, $tmpFile);
+        $side = min(imagesx($image), imagesy($image));
+        $target = min(512, $side);
+        $square = imagecreatetruecolor($target, $target);
+        imagecopyresampled($square, $image, 0, 0, intdiv(imagesx($image) - $side, 2), intdiv(imagesy($image) - $side, 2), $target, $target, $side, $side);
+
+        $relative = self::DIR . '/groups/' . $conversationId . '/' . bin2hex(random_bytes(8)) . '.jpg';
+        $file = $this->absolute($relative);
+        $dir = dirname($file);
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new RuntimeException('Nelze vytvořit složku pro fotky skupin.');
+        }
+        if (!imagejpeg($square, $file, 85)) {
+            throw new RuntimeException('Fotku se nepodařilo uložit.');
+        }
+
+        return $relative;
+    }
+
     public function absolute(string $relative): string
     {
         return dirname(__DIR__, 2) . '/' . $relative;

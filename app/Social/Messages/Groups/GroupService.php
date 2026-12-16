@@ -7,12 +7,13 @@ namespace App\Social\Messages\Groups;
 use App\Safety\SafetyShield;
 use App\Social\Messages\MessageRepository;
 use App\Social\SocialNotFound;
+use App\Social\SocialPhotoStorage;
 use App\Social\SocialPeople;
 use Closure;
 use InvalidArgumentException;
 
 /**
- * Skupinové konverzace: založení, členové a role, přejmenování, odchod.
+ * Skupinové konverzace: založení, členové a role, přejmenování, fotka skupiny, odchod.
  * Přidávat smí jen správce (owner, admin) a jen svoje přátele, se kterými není v blokaci.
  * Každá změna pošle do skupiny systémovou událost (`system_event`).
  */
@@ -33,6 +34,7 @@ final class GroupService
         private readonly SocialPeople $people,
         private readonly ?SafetyShield $shield = null,
         ?Closure $push = null,
+        private readonly SocialPhotoStorage $photos = new SocialPhotoStorage(),
     ) {
         $this->push = $push ?? static function (int $from, int $to, string $conversation, string $text): void {
             \App\Social\SocialPush::make()->group($from, $to, $conversation, $text);
@@ -179,6 +181,39 @@ final class GroupService
         $this->event((int) $group['id'], 'group-renamed:' . $group['uuid'] . ':' . md5($title) . ':' . microtime(true), 'renamed', $this->name($viewer) . ' přejmenoval skupinu na „' . $title . '“.', 'pencil');
     }
 
+    /**
+     * Správce nastaví fotku skupiny (`$tmpFile`), nebo ji odebere (`null`).
+     * Fotka se znovu zakóduje na čtverec 512 px; stará se smaže až po uložení nové.
+     */
+    public function setAvatar(int $viewer, string $uuid, ?string $tmpFile): void
+    {
+        [$group] = $this->admin($viewer, $uuid);
+        $old = is_string($group['avatar_path'] ?? null) && $group['avatar_path'] !== '' ? (string) $group['avatar_path'] : null;
+        if ($tmpFile === null && $old === null) {
+            return;
+        }
+        $this->shield()->rates()->hit($viewer, 'group_avatar', 20, 3600);
+        $new = $tmpFile !== null ? $this->photos->storeGroupAvatar((int) $group['id'], $tmpFile) : null;
+        try {
+            $this->repo->updateConversation((int) $group['id'], ['avatar_path' => $new]);
+        } catch (\Throwable $e) {
+            $this->photos->delete($new);
+            throw $e;
+        }
+        $this->photos->delete($old);
+        $this->event((int) $group['id'], 'group-avatar:' . $group['uuid'] . ':' . microtime(true), 'avatar',
+            $this->name($viewer) . ($new !== null ? ' změnil fotku skupiny.' : ' odebral fotku skupiny.'), 'photo');
+    }
+
+    /** Soubor fotky skupiny pro člena (absolutní cesta), nebo null. */
+    public function avatarFile(int $viewer, string $uuid): ?string
+    {
+        [$group] = $this->member($viewer, $uuid);
+        $path = $group['avatar_path'] ?? null;
+
+        return is_string($path) && $path !== '' ? $this->photos->absolute($path) : null;
+    }
+
     /** Zakladatel jmenuje nebo sesadí správce (`admin` | `member`). */
     public function setRole(int $viewer, string $uuid, string $publicId, string $role): void
     {
@@ -222,6 +257,10 @@ final class GroupService
 
         return [
             'title' => (string) $group['title'],
+            // Adresa se mění s každou novou fotkou (verze z cesty), aby se nevzala stará z mezipaměti.
+            'avatar' => is_string($group['avatar_path'] ?? null) && $group['avatar_path'] !== ''
+                ? '/api/v1/social/groups/' . $group['uuid'] . '/avatar?v=' . substr(sha1((string) $group['avatar_path']), 0, 10)
+                : null,
             'members' => $list,
             'memberCount' => count($list),
             'role' => $role,

@@ -59,6 +59,44 @@ final class SocialGroupsController extends ApiController
         $this->groupAction($request, $params, fn (MessageService $s, int $viewer, string $uuid) => $s->groups()->rename($viewer, $uuid, $request->input('title')));
     }
 
+    /** POST /social/groups/{uuid}/avatar (multipart `photo`) — správce nastaví fotku skupiny. */
+    public function avatar(Request $request, array $params = []): void
+    {
+        $file = $_FILES['photo'] ?? null;
+        if (is_array($file) && in_array($file['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+            $this->requireUser($request);
+            $this->json(['ok' => false, 'message' => 'Fotka je moc velká.'], 422);
+        }
+        $tmp = is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK ? (string) $file['tmp_name'] : null;
+        $this->groupAction($request, $params, function (MessageService $s, int $viewer, string $uuid) use ($tmp): void {
+            if ($tmp === null) {
+                throw new \InvalidArgumentException('Chybí fotka.');
+            }
+            $s->groups()->setAvatar($viewer, $uuid, $tmp);
+        });
+    }
+
+    /** POST /social/groups/{uuid}/avatar/remove — správce odebere fotku skupiny. */
+    public function removeAvatar(Request $request, array $params = []): void
+    {
+        $this->groupAction($request, $params, fn (MessageService $s, int $viewer, string $uuid) => $s->groups()->setAvatar($viewer, $uuid, null));
+    }
+
+    /** GET /social/groups/{uuid}/avatar — fotka skupiny, jen pro členy. */
+    public function avatarFile(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        try {
+            $file = $this->service()->groups()->avatarFile((int) $user['id'], (string) ($params['uuid'] ?? ''));
+        } catch (\App\Social\SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        }
+        if ($file === null || !is_file($file)) {
+            $this->json(['ok' => false, 'message' => 'Skupina nemá fotku.'], 404);
+        }
+        \App\Services\FileResponse::send($request, $file, 'image/jpeg');
+    }
+
     /** POST /social/groups/{uuid}/leave */
     public function leave(Request $request, array $params = []): void
     {
