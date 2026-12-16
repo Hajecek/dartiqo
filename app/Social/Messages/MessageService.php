@@ -313,13 +313,15 @@ final class MessageService
 
     /**
      * Fotky a videa, která si hráči v konverzaci poslali, od nejnovějších (profil chatu).
+     * `$type` photo | video zúží na jeden druh, jiná hodnota (i null) vrátí obojí.
      *
      * @return array{messages: list<array<string, mixed>>, hasMore: bool}
      */
-    public function media(int $viewer, string $conversationUuid, ?int $before): array
+    public function media(int $viewer, string $conversationUuid, ?int $before, ?string $type = null): array
     {
         [$row, $member] = $this->participant($viewer, $conversationUuid);
-        $rows = $this->repo->mediaIn((int) $row['id'], $viewer, (int) ($member['cleared_message_id'] ?? 0), $before, self::MEDIA_PAGE + 1);
+        $kind = in_array($type, ['photo', 'video'], true) ? $type : null;
+        $rows = $this->repo->mediaIn((int) $row['id'], $viewer, (int) ($member['cleared_message_id'] ?? 0), $before, self::MEDIA_PAGE + 1, $kind);
 
         return $this->page($viewer, $rows, self::MEDIA_PAGE);
     }

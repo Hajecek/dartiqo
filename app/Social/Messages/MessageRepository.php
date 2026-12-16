@@ -516,10 +516,11 @@ final class MessageRepository
      *
      * @return list<array<string, mixed>>
      */
-    public function mediaIn(int $conversationId, int $viewer, int $clearedId, ?int $before, int $limit): array
+    public function mediaIn(int $conversationId, int $viewer, int $clearedId, ?int $before, int $limit, ?string $kind = null): array
     {
         $params = [$viewer, $conversationId, $clearedId];
-        $sql = self::selectFor() . " WHERE m.conversation_id = ? AND m.id > ? AND m.kind IN ('photo', 'video')
+        $kinds = $kind === null ? "'photo', 'video'" : ($kind === 'video' ? "'video'" : "'photo'");
+        $sql = self::selectFor() . " WHERE m.conversation_id = ? AND m.id > ? AND m.kind IN ({$kinds})
                 AND m.deleted_at IS NULL AND h.created_at IS NULL";
         if ($before !== null) {
             $sql .= ' AND m.id < ?';

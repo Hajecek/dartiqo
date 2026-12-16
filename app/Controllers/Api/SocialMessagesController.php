@@ -52,14 +52,15 @@ final class SocialMessagesController extends ApiController
         ));
     }
 
-    /** GET /social/messages/{uuid}/media?before= — fotky a videa konverzace (profil chatu). */
+    /** GET /social/messages/{uuid}/media?before=&type=photo|video — fotky a videa konverzace (profil chatu). */
     public function conversationMedia(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
         $this->run(fn () => ['ok' => true] + $this->service()->media(
             (int) $user['id'],
             (string) ($params['uuid'] ?? ''),
-            $this->int($request->input('before'))
+            $this->int($request->input('before')),
+            is_string($type = $request->input('type')) ? $type : null
         ));
     }
 

@@ -1092,6 +1092,9 @@ check('invite: closed lobby is expired', $atList[$atInv3['message']['id']]['atta
 // Profil chatu: fotky a videa, hledání.
 $atMedia = $atS->media($atB, $atUuid, null);
 check('media: photo listed, other kinds not', array_column($atMedia['messages'], 'id') === [$atPhoto['message']['id']] && $atMedia['hasMore'] === false);
+check('media: photo filter', array_column($atS->media($atB, $atUuid, null, 'photo')['messages'], 'id') === [$atPhoto['message']['id']]);
+check('media: video filter excludes photo', $atS->media($atB, $atUuid, null, 'video')['messages'] === []);
+check('media: unknown filter = all', count($atS->media($atB, $atUuid, null, 'sticker')['messages']) === 1);
 check('media: before skips newer', $atS->media($atB, $atUuid, $atPhoto['message']['cursor'])['messages'] === []);
 check('media: stranger refused', throws(fn () => $atS->media($atC, $atUuid, null), SocialNotFound::class));
 $atS->send($atA, $pid('atyb'), 'at-s1', 'Zítra v 18:00 u Matěje, 100% jistota_');
