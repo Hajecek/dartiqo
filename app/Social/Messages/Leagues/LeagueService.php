@@ -614,8 +614,9 @@ final class LeagueService
         $matches = $this->repo->matches((int) $league['id']);
         $joined = $this->repo->joinedIds((int) $league['id']);
         $users = $this->people->users(array_values(array_unique([...$joined, ...array_map(static fn (array $m): int => (int) $m['home_id'], $matches), ...array_map(static fn (array $m): int => (int) $m['away_id'], $matches)])));
-        $table = array_map(static function (array $row) use ($users): array {
+        $table = array_map(static function (array $row) use ($users, $viewer): array {
             $row['player'] = $users[$row['userId']] ?? null;
+            $row['me'] = (int) $row['userId'] === $viewer;
             unset($row['userId']);
 
             return $row;
@@ -658,6 +659,7 @@ final class LeagueService
         $users = $this->people->users(array_keys($members));
         $mine = $members[$viewer]['status'] ?? null;
         $joined = array_keys(array_filter($members, static fn (array $m): bool => $m['status'] === 'joined'));
+        $waiting = array_keys(array_filter($members, static fn (array $m): bool => $m['status'] === 'invited'));
         $creator = (int) $league['created_by'] === $viewer;
         $status = (string) $league['status'];
         $rules = BattleView::rules($league);
@@ -669,7 +671,8 @@ final class LeagueService
             if ($mine !== 'declined' && !$creator && $mine !== null) {
                 $actions[] = 'decline';
             }
-            if ($creator) {
+            // Spustit jde až s dostatkem přihlášených; do té doby karta ukazuje, na koho se čeká.
+            if ($creator && count($joined) >= self::MIN_PLAYERS) {
                 $actions[] = 'start';
             }
         }
@@ -708,7 +711,12 @@ final class LeagueService
             'roundDays' => (int) $league['round_days'],
             'creator' => $users[(int) $league['created_by']] ?? null,
             'players' => array_values(array_filter(array_map(static fn (int $id): ?array => $users[$id] ?? null, $joined))),
-            'invitedCount' => count(array_filter($members, static fn (array $m): bool => $m['status'] === 'invited')),
+            'invitedCount' => count($waiting),
+            // Pozvaní, kteří ještě neodpověděli (přihlášky), a kolik hráčů je potřeba na start.
+            'waiting' => array_values(array_filter(array_map(static fn (int $id): ?array => $users[$id] ?? null, $waiting))),
+            'declinedCount' => count(array_filter($members, static fn (array $m): bool => $m['status'] === 'declined')),
+            'minPlayers' => self::MIN_PLAYERS,
+            'isCreator' => $creator,
             'myStatus' => $mine,
             'progress' => $progress,
             'leader' => $leader,

@@ -231,7 +231,9 @@ check('league: card in group', $card !== null && (int) $card['author_id'] === 0 
 $luuid = (string) $league['uuid'];
 $sumB = $L->summary($b, $league);
 check('league: invited can join/decline', $sumB['actions'] === ['join', 'decline'] && $sumB['myStatus'] === 'invited');
-check('league: creator start/cancel', $L->summary($a, $league, 'owner')['actions'] === ['start', 'cancel']);
+$sumA = $L->summary($a, $league, 'owner');
+check('league: no start with one player', $sumA['actions'] === ['cancel'] && $sumA['minPlayers'] === 2 && $sumA['isCreator'] === true && $sumB['isCreator'] === false);
+check('league: waiting list', count($sumA['waiting']) === 3 && $sumA['invitedCount'] === 3 && $sumA['declinedCount'] === 0);
 check('league: stranger cannot see', throws(fn () => $L->join($x, $luuid), SocialNotFound::class));
 check('league: start needs 2 players', throwsWith(fn () => $L->start($a, $luuid), 'dva'));
 $token = $S->messages($a, $guuid, null, null)['changedSince'];
@@ -243,6 +245,8 @@ $changed = array_column($S->messages($a, $guuid, null, null, $token)['changed'],
 check('league: card refresh via changed_since', ($changed[$card['uuid']]['attachment']['league']['players'] ?? null) !== null
     && count($changed[$card['uuid']]['attachment']['league']['players']) === 3);
 check('league: only creator starts', throws(fn () => $L->start($b, $luuid)));
+$sumA = $L->summary($a, $L->repo()->byId((int) $league['id']) ?? $league, 'owner');
+check('league: creator start/cancel with players', $sumA['actions'] === ['start', 'cancel'] && $sumA['waiting'] === [] && $sumA['declinedCount'] === 1);
 $pushes = [];
 $started = $L->start($a, $luuid);
 check('league: running', $started['status'] === 'running' && $started['ends_at'] !== null);
@@ -254,6 +258,7 @@ check('league: start pushes', count($pushes) === 2);
 check('league: join after start refused', throws(fn () => $L->join($d, $luuid)));
 
 $detail = $L->detail($a, $L->repo()->byId((int) $league['id']), 'owner');
+check('league: table marks only me', count(array_filter($detail['table'], static fn (array $r): bool => $r['me'] === true)) === 1);
 check('league: detail table', count($detail['table']) === 3 && $detail['table'][0]['points'] === 0 && count($detail['schedule']) === 3);
 check('league: my matches', count($detail['myMatches']) === 2 && $detail['myMatches'][0]['actions'] === ['play', 'schedule']);
 
