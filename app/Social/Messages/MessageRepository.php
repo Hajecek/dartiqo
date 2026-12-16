@@ -307,6 +307,37 @@ final class MessageRepository
         return array_fill_keys(array_map(static fn (array $r): int => (int) $r['user_id'], $rows), true);
     }
 
+    /** Hlášení aplikace: je v popředí (každou minutu), nebo právě odešla do pozadí. */
+    public function saveActivity(int $userId, bool $foreground, string $now): void
+    {
+        $this->db->query(
+            'INSERT INTO social_activity (user_id, foreground, seen_at) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE foreground = VALUES(foreground), seen_at = VALUES(seen_at)',
+            [$userId, $foreground ? 1 : 0, $now]
+        );
+    }
+
+    /**
+     * @param list<int> $userIds
+     * @return array<int, array{foreground: bool, seen_at: string}>
+     */
+    public function activity(array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_map('intval', $userIds)));
+        if ($userIds === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->db->fetchAll(
+            'SELECT user_id, foreground, seen_at FROM social_activity WHERE user_id IN (' . implode(',', array_fill(0, count($userIds), '?')) . ')',
+            $userIds
+        ) as $row) {
+            $out[(int) $row['user_id']] = ['foreground' => (int) $row['foreground'] === 1, 'seen_at' => (string) $row['seen_at']];
+        }
+
+        return $out;
+    }
+
     /** @return array<string, mixed>|null */
     public function member(int $conversationId, int $userId): ?array
     {

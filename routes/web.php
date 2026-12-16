@@ -230,6 +230,7 @@ $router->post('/api/v1/social/comments/{id}/delete', [SocialController::class, '
 $router->post('/api/v1/social/comments/{id}/like', [SocialController::class, 'likeComment']);
 $router->post('/api/v1/social/comments/{id}/unlike', [SocialController::class, 'unlikeComment']);
 // Zprávy 1:1. Pevné cesty musí být před `/messages/{uuid}` (první shoda vyhrává).
+$router->post('/api/v1/social/activity', [SocialMessagesController::class, 'activity']);
 $router->get('/api/v1/social/messages/conversations', [SocialMessagesController::class, 'conversations']);
 $router->get('/api/v1/social/messages/unread', [SocialMessagesController::class, 'unread']);
 $router->get('/api/v1/social/messages/with/{publicId}', [SocialMessagesController::class, 'with']);

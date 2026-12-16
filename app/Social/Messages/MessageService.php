@@ -776,7 +776,7 @@ final class MessageService
      * Jen přijaté konverzace, jen když to mají zapnuté oba a nejsou v blokaci.
      *
      * @param list<array<string, mixed>> $rows řádky social_conversations
-     * @return array<int, string> id konverzace => ISO 8601 (UTC)
+     * @return array<int, array{at: string, now: bool}> id konverzace => kdy (ISO 8601 UTC) a zda je aktivní teď
      */
     private function lastActive(int $viewer, array $rows): array
     {
@@ -795,15 +795,35 @@ final class MessageService
         }
         $blocked = array_flip($this->people->blockedIds($viewer));
         $others = array_filter($others, static fn (int $id): bool => !isset($hidden[$id]) && !isset($blocked[$id]));
-        $seen = $this->people->lastActive(array_values($others));
+        $reported = $this->repo->activity(array_values($others));
+        // Hráči se starší aplikací (bez hlášení): poslední použití tokenu.
+        $tokens = $this->people->lastActive(array_values(array_diff($others, array_keys($reported))));
+        $now = time();
         $out = [];
         foreach ($others as $conversationId => $otherId) {
-            if (isset($seen[$otherId])) {
-                $out[$conversationId] = self::iso($seen[$otherId]);
+            if (isset($reported[$otherId])) {
+                $at = (int) strtotime($reported[$otherId]['seen_at'] . ' UTC');
+                // V popředí jen dokud chodí hlášení; zabitá aplikace se nerozloučí.
+                $activeNow = $reported[$otherId]['foreground'] && $now - $at <= self::FOREGROUND_GRACE;
+                $out[$conversationId] = ['at' => gmdate('Y-m-d\TH:i:s\Z', $activeNow ? $now : $at), 'now' => $activeNow];
+            } elseif (isset($tokens[$otherId])) {
+                $at = (int) strtotime($tokens[$otherId] . ' UTC');
+                $out[$conversationId] = ['at' => gmdate('Y-m-d\TH:i:s\Z', $at), 'now' => $now - $at < self::TOKEN_NOW_WINDOW];
             }
         }
 
         return $out;
+    }
+
+    /** Jak dlouho po posledním hlášení „v popředí“ je hráč aktivní teď (aplikace hlásí každou minutu). */
+    public const FOREGROUND_GRACE = 150;
+    /** Bez hlášení (starší aplikace): „teď“ = token použitý v posledních 6 min (zapisuje se po 5 min). */
+    public const TOKEN_NOW_WINDOW = 360;
+
+    /** Aplikace je v popředí (při otevření a každou minutu), nebo odešla do pozadí. */
+    public function reportActivity(int $viewer, bool $foreground): void
+    {
+        $this->repo->saveActivity($viewer, $foreground, gmdate('Y-m-d H:i:s'));
     }
 
     /** @param array<string, mixed> $row řádek social_conversations */
@@ -814,7 +834,7 @@ final class MessageService
 
     /**
      * @param array<string, mixed> $row řádek social_conversations
-     * @param array<int, string>|null $activity předpočítané lastActive() pro stránku; null = spočítat pro tento řádek
+     * @param array<int, array{at: string, now: bool}>|null $activity předpočítané lastActive() pro stránku; null = spočítat pro tento řádek
      * @return array<string, mixed>
      */
     private function conversationPayload(int $viewer, array $row, ?array $activity = null): array
@@ -844,7 +864,9 @@ final class MessageService
             'otherLastReadCursor' => $outgoing || ($theirs['last_read_message_id'] ?? null) === null ? null : (int) $theirs['last_read_message_id'],
             'updatedAt' => self::iso((string) ($row['last_message_at'] ?? $row['created_at'])),
             // Kdy byl druhý naposledy v aplikaci (ISO 8601 UTC), nebo null: žádost, vypnuté u kohokoli z nich, neznámé.
-            'lastActiveAt' => $activity[$id] ?? null,
+            'lastActiveAt' => $activity[$id]['at'] ?? null,
+            // Aplikace je teď otevřená. Jinak `lastActiveAt` = kdy odešla do pozadí.
+            'activeNow' => $activity[$id]['now'] ?? false,
         ];
     }
 

@@ -755,6 +755,35 @@ $ld = $user('lad');
 $friends($la, $ld);
 check('last active: never used token -> null', $laS->send($la, $pid('lad'), 'la-3', 'Ahoj')['conversation']['lastActiveAt'] === null);
 
+// ===== Hlášení aplikace: „Aktivní teď“ jen v popředí, „před…“ od odchodu do pozadí =====
+$acConv = static fn (int $viewer, string $otherName): array => $laS->with($viewer, $pid($otherName))['conversation'];
+check('activity: old token -> not now', $acConv($la, 'lab')['activeNow'] === false && $acConv($la, 'lab')['lastActiveAt'] === '2026-12-14T11:30:00Z');
+$laS->reportActivity($lb, true);
+$acNow = $acConv($la, 'lab');
+check('activity: foreground -> active now', $acNow['activeNow'] === true && abs(strtotime($acNow['lastActiveAt']) - time()) <= 2);
+$laS->reportActivity($lb, false);
+$acLeft = $social->fetch('SELECT seen_at FROM social_activity WHERE user_id = ?', [$lb])['seen_at'];
+$acBg = $acConv($la, 'lab');
+check('activity: background -> since leaving', $acBg['activeNow'] === false && $acBg['lastActiveAt'] === gmdate('Y-m-d\TH:i:s\Z', strtotime($acLeft . ' UTC')));
+check('activity: report beats newer token', $acBg['lastActiveAt'] !== '2026-12-14T11:30:00Z');
+$laS->reportActivity($lb, true);
+$social->query('UPDATE social_activity SET seen_at = ? WHERE user_id = ?', [gmdate('Y-m-d H:i:s', time() - MessageService::FOREGROUND_GRACE - 30), $lb]);
+$acStale = $acConv($la, 'lab');
+check('activity: killed app (no heartbeat) -> not now, last heartbeat', $acStale['activeNow'] === false && strtotime($acStale['lastActiveAt']) <= time() - MessageService::FOREGROUND_GRACE - 29);
+$laS->reportActivity($lb, true);
+$laSettings->saveSettings($lb, ['activity' => false]);
+check('activity: hidden -> nothing', $acConv($la, 'lab')['activeNow'] === false && $acConv($la, 'lab')['lastActiveAt'] === null);
+$laSettings->saveSettings($lb, ['activity' => true]);
+$laList = array_values(array_filter($laS->list($la, 'inbox', null)['conversations'], fn (array $c): bool => $c['id'] === $laFirst['conversation']['id']));
+check('activity: list carries activeNow', ($laList[0]['activeNow'] ?? null) === true);
+// Starší aplikace bez hlášení: čerstvý token je „teď“.
+$aca = $user('aca');
+$acb = $user('acb');
+$friends($aca, $acb);
+$token($acb, gmdate('Y-m-d H:i:s', time() - 60));
+$acOld = $laS->send($aca, $pid('acb'), 'ac-1', 'Ahoj')['conversation'];
+check('activity: fresh token without reports -> now', $acOld['state'] === 'active' && $acOld['activeNow'] === true);
+
 // ===== V chatu a píše: obnovuje se dotazem na zprávy a „píšu“, po pár sekundách vyprší =====
 $prS = new MessageService(new MessageRepository($social), new SocialPeople($main));
 $pra = $user('pra');

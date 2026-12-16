@@ -103,6 +103,21 @@ final class SocialMessagesController extends ApiController
         $this->act($request, $params, fn (int $user, string $uuid) => $this->service()->markRead($user, $uuid));
     }
 
+    /** POST /social/activity (state=foreground|background): aplikace je otevřená / odešla do pozadí. */
+    public function activity(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $state = $request->input('state');
+        if (!in_array($state, ['foreground', 'background'], true)) {
+            $this->json(['ok' => false, 'message' => 'Neplatný stav (foreground nebo background).'], 422);
+        }
+        $this->run(function () use ($user, $state): array {
+            $this->service()->reportActivity((int) $user['id'], $state === 'foreground');
+
+            return ['ok' => true];
+        });
+    }
+
     /** POST /social/messages/{uuid}/presence (typing=1|0, leave=1): jsem v chatu, píšu / nepíšu, odcházím. */
     public function presence(Request $request, array $params = []): void
     {
