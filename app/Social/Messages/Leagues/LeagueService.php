@@ -26,6 +26,15 @@ use InvalidArgumentException;
 final class LeagueService
 {
     public const MIN_PLAYERS = 2;
+
+    /**
+     * Group League je zatím vypnutá (zapne ji SOCIAL_GROUP_LEAGUE=1). Vypnutá liga: hub ji nenabízí,
+     * API lig vrací 404, cron ani dohrané zápasy na ni nesahají. Data v databázi zůstávají.
+     */
+    public static function enabled(): bool
+    {
+        return getenv('SOCIAL_GROUP_LEAGUE') === '1';
+    }
     public const MAX_PLAYERS = 16;
     public const MAX_TITLE = 60;
     /** Lobby ligového zápasu čeká na soupeře 15 min, pak se zápas vrátí k odehrání. */
@@ -459,6 +468,9 @@ final class LeagueService
      */
     public function recordMatch(string $matchPublicId): void
     {
+        if (!self::enabled()) {
+            return;
+        }
         $fixture = $this->repo->matchByPublicId($matchPublicId);
         if ($fixture === null || $fixture['status'] !== 'in_progress') {
             return;
@@ -502,6 +514,9 @@ final class LeagueService
      */
     public function sweep(): array
     {
+        if (!self::enabled()) {
+            return ['voided' => 0, 'reminded' => 0, 'completed' => 0];
+        }
         $now = ($this->clock)();
         $voided = 0;
         $reminded = 0;
@@ -583,6 +598,9 @@ final class LeagueService
      */
     public function hub(int $viewer, array $group, string $role): array
     {
+        if (!self::enabled()) {
+            return ['league' => null, 'seasons' => [], 'canCreateLeague' => false, 'leaguesEnabled' => false];
+        }
         $leagues = $this->repo->inConversation((int) $group['id'], 12);
         $current = $leagues[0] ?? null;
         $past = array_values(array_filter($leagues, static fn (array $l): bool => $current === null || (int) $l['id'] !== (int) $current['id']));
@@ -599,6 +617,7 @@ final class LeagueService
                 'completedAt' => $l['completed_at'] === null ? null : self::iso((string) $l['completed_at']),
             ], $past),
             'canCreateLeague' => in_array($role, ['owner', 'admin'], true) && ($current === null || !in_array($current['status'], LeagueRepository::OPEN, true)),
+            'leaguesEnabled' => true,
         ];
     }
 

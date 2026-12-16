@@ -11,6 +11,8 @@ declare(strict_types=1);
 
 $root = dirname(__DIR__, 2);
 require $root . '/bootstrap.php';
+// Group League je v produkci vypnutá; testy ji zapnou (a ověří i vypnutý stav).
+putenv('SOCIAL_GROUP_LEAGUE=1');
 
 use App\Career\Support\CareerMigrator;
 use App\Core\Application;
@@ -169,6 +171,11 @@ check('group: unread for others', $S->unread($c, false, true)['unread'] >= 1);
 check('group: checkout command', $S->sendToGroup($c, $guuid, 'gm-2', '@dartiqo checkout 121')['message']['kind'] === 'checkout');
 check('group: battle kind refused', throws(fn () => $S->sendToGroup($a, $guuid, 'gm-3', '', null, 'dart_challenge', ['rules' => []])));
 check('group: hub has group', $S->hub($a, $guuid)['type'] === 'group' && $S->hub($a, $guuid)['canCreateLeague'] === true);
+putenv('SOCIAL_GROUP_LEAGUE=0');
+$offHub = $S->hub($a, $guuid);
+check('league off: hub without league', $offHub['league'] === null && $offHub['canCreateLeague'] === false && $offHub['leaguesEnabled'] === false && $offHub['type'] === 'group');
+check('league off: sweep idle', $S->leagues()->sweep() === ['voided' => 0, 'reminded' => 0, 'completed' => 0]);
+putenv('SOCIAL_GROUP_LEAGUE=1');
 
 check('group: member cannot add', throws(fn () => $G->addMembers($b, $guuid, [$pid('grd')])));
 $G->addMembers($a, $guuid, [$pid('grd')]);

@@ -154,6 +154,7 @@ final class SocialGroupsController extends ApiController
     {
         $user = $this->requireUser($request);
         $this->run(function () use ($request, $user, $params): array {
+            self::requireLeagues();
             $viewer = (int) $user['id'];
             \App\Safety\SafetyShield::instance()->rates()->hit($viewer, 'league_create', 10, 86400);
             $service = $this->service();
@@ -169,6 +170,7 @@ final class SocialGroupsController extends ApiController
     {
         $user = $this->requireUser($request);
         $this->run(function () use ($user, $params): array {
+            self::requireLeagues();
             $viewer = (int) $user['id'];
             $service = $this->service();
             $league = $service->leagues()->visible($viewer, (string) ($params['uuid'] ?? ''));
@@ -182,6 +184,7 @@ final class SocialGroupsController extends ApiController
     {
         $user = $this->requireUser($request);
         $this->run(function () use ($request, $user, $params): array {
+            self::requireLeagues();
             $viewer = (int) $user['id'];
             $uuid = (string) ($params['uuid'] ?? '');
             $action = (string) ($params['action'] ?? '');
@@ -210,6 +213,7 @@ final class SocialGroupsController extends ApiController
     {
         $user = $this->requireUser($request);
         $this->run(function () use ($request, $user, $params): array {
+            self::requireLeagues();
             $viewer = (int) $user['id'];
             $uuid = (string) ($params['uuid'] ?? '');
             $action = (string) ($params['action'] ?? '');
@@ -228,6 +232,14 @@ final class SocialGroupsController extends ApiController
 
             return ['ok' => true, 'match' => $out['match']];
         });
+    }
+
+    /** Liga ve skupinách je vypnutá: endpointy se tváří, že neexistují. */
+    private static function requireLeagues(): void
+    {
+        if (!\App\Social\Messages\Leagues\LeagueService::enabled()) {
+            throw new \App\Social\SocialNotFound('Ligy ve skupinách jsou zatím vypnuté.');
+        }
     }
 
     /** @param array<string, mixed> $league */
