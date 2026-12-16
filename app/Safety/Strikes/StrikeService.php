@@ -13,6 +13,7 @@ use App\Safety\Severity;
 /**
  * Strike systém a sankce. Pořadí porušení → sankce podle strike_ladder (výchozí: upozornění,
  * oficiální varování, 24 h bez publikování, 7 dní bez publikování, přezkoumání účtu).
+ * Platnost strike roste s opakováním (strike_expiry_steps, výchozí 1, 7, 30, 90 dní, pak trvale).
  *
  * Pravidla: jeden job = nejvýš jeden strike (unikátní klíč), jeden strike = nejvýš jedna sankce,
  * permanentní ban nikdy automaticky (jen admin), kritické porušení = okamžitá blokace publikování
@@ -40,7 +41,7 @@ final class StrikeService
     public function addForJob(int $jobId, int $userId, string $category, string $severity, string $source, ?int $actorId, string $reason = ''): array
     {
         $severity = $severity === Severity::SAFE ? Severity::LOW : $severity;
-        $expires = gmdate('Y-m-d H:i:s', time() + 86400 * max(1, $this->settings->int('strike_expiry_days')));
+        $expires = $this->expiresAt($userId);
         $inserted = $this->social->query(
             'INSERT IGNORE INTO user_strikes (user_id, job_id, category, severity, reason, source, expires_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             [$userId, $jobId, $category, $severity, mb_substr($reason, 0, 500), $source, $expires, $actorId]
@@ -66,7 +67,7 @@ final class StrikeService
         $id = $this->social->insert('user_strikes', [
             'user_id' => $userId, 'job_id' => null, 'category' => mb_substr($category, 0, 40), 'severity' => $severity,
             'reason' => mb_substr($reason, 0, 500), 'source' => 'admin', 'created_by' => $actorId,
-            'expires_at' => gmdate('Y-m-d H:i:s', time() + 86400 * max(1, $this->settings->int('strike_expiry_days'))),
+            'expires_at' => $this->expiresAt($userId),
         ]);
         $this->audit->record($actorId, 'strike.add_manual', 'user', (string) $userId, null, $category . ':' . $severity, $reason);
 
@@ -209,6 +210,75 @@ final class StrikeService
         $hours = (int) ($step['hours'] ?? 0);
 
         return ['type' => $type, 'hours' => $hours > 0 ? $hours : null];
+    }
+
+    /**
+     * Kolik dní by platil další strike: krok strike_expiry_steps podle počtu nezrušených strikes
+     * za posledních strike_history_days dní (aktivních i vypršelých). Null = trvale.
+     */
+    public function nextExpiryDays(int $userId): ?int
+    {
+        $steps = array_values(array_map('intval', (array) $this->settings->get('strike_expiry_steps')));
+        if ($steps === []) {
+            $steps = [90];
+        }
+        $window = max(1, $this->settings->int('strike_history_days'));
+        $previous = (int) ($this->social->fetch(
+            'SELECT COUNT(*) AS n FROM user_strikes WHERE user_id = ? AND status <> \'revoked\' AND created_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)',
+            [$userId, $window]
+        )['n'] ?? 0);
+        $days = $steps[min($previous, count($steps) - 1)];
+
+        return $days > 0 ? $days : null;
+    }
+
+    /**
+     * Přepočítá konec aktivních strikes podle strike_expiry_steps (po změně nastavení).
+     * N-tý strike hráče v okně opakování dostane N-tý krok. Vrátí počet změněných.
+     */
+    public function recomputeExpiry(?int $actorId = null): int
+    {
+        $steps = array_values(array_map('intval', (array) $this->settings->get('strike_expiry_steps')));
+        if ($steps === []) {
+            return 0;
+        }
+        $window = max(1, $this->settings->int('strike_history_days'));
+        $changed = 0;
+        foreach ($this->social->fetchAll('SELECT DISTINCT user_id FROM user_strikes WHERE status = \'active\'') as $u) {
+            $rows = $this->social->fetchAll(
+                'SELECT id, status, created_at, expires_at FROM user_strikes WHERE user_id = ? AND status <> \'revoked\' ORDER BY created_at, id',
+                [(int) $u['user_id']]
+            );
+            foreach ($rows as $i => $row) {
+                if ($row['status'] !== 'active') {
+                    continue;
+                }
+                $created = (int) strtotime($row['created_at'] . ' UTC');
+                $previous = 0;
+                for ($j = 0; $j < $i; $j++) {
+                    if ((int) strtotime($rows[$j]['created_at'] . ' UTC') > $created - 86400 * $window) {
+                        $previous++;
+                    }
+                }
+                $days = $steps[min($previous, count($steps) - 1)];
+                $expires = $days > 0 ? gmdate('Y-m-d H:i:s', $created + 86400 * $days) : null;
+                if ($expires === $row['expires_at']) {
+                    continue;
+                }
+                $this->social->query('UPDATE user_strikes SET expires_at = ? WHERE id = ?', [$expires, (int) $row['id']]);
+                $this->audit->record($actorId, 'strike.expiry', 'user', (string) $u['user_id'], (string) $row['expires_at'], $expires ?? 'never', 'Přepočet platnosti podle nastavení', ['strike_id' => (int) $row['id']]);
+                $changed++;
+            }
+        }
+
+        return $changed;
+    }
+
+    private function expiresAt(int $userId): ?string
+    {
+        $days = $this->nextExpiryDays($userId);
+
+        return $days === null ? null : gmdate('Y-m-d H:i:s', time() + 86400 * $days);
     }
 
     /** Sankce za nový strike podle počtu aktivních strikes (kritické porušení má vlastní postup). */

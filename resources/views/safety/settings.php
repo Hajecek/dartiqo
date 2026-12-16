@@ -25,7 +25,8 @@ $labels = [
     'max_attempts' => 'Max. pokusů o kontrolu',
     'backoff_base_seconds' => 'Základní odstup opakování (s)',
     'backoff_max_seconds' => 'Maximální odstup opakování (s)',
-    'strike_expiry_days' => 'Platnost strike (dny)',
+    'strike_expiry_steps' => 'Platnost 1., 2., 3.… strike (dny, 0 = trvale)',
+    'strike_history_days' => 'Opakování se počítá za posledních (dny)',
     'report_review_weight' => 'Součet vah reportů → ruční kontrola',
     'report_hide_weight' => 'Součet vah reportů → dočasné skrytí',
     'report_min_account_age_hours' => 'Plná váha reportu od stáří účtu (h)',
@@ -71,6 +72,8 @@ $field = static function (string $key) use ($settings, $labels, $enumLabels): st
             return '<label class="m-0!" for="' . $id . '"><span class="mb-1 block">' . $label . '</span><input id="' . $id . '" name="' . $key . '" type="number" step="0.01" min="' . $def['min'] . '" max="' . $def['max'] . '" value="' . e((string) $value) . '" required></label>';
         case 'domains':
             return '<label class="m-0!" for="' . $id . '"><span class="mb-1 block">' . $label . '</span><textarea id="' . $id . '" name="' . $key . '" rows="4" class="h-auto! py-2!">' . e(implode("\n", (array) $value)) . '</textarea></label>';
+        case 'days':
+            return '<label class="m-0!" for="' . $id . '"><span class="mb-1 block">' . $label . '</span><input id="' . $id . '" name="' . $key . '" value="' . e(implode(', ', array_map('strval', (array) $value))) . '" placeholder="1, 7, 30, 90, 0" required></label>';
         case 'admins':
             return '<label class="m-0!" for="' . $id . '"><span class="mb-1 block">' . $label . '</span><input id="' . $id . '" name="' . $key . '" value="' . e(implode(', ', array_map('strval', (array) $value))) . '" placeholder="např. 1, 4"></label>';
         case 'email':
@@ -132,9 +135,9 @@ $ladderTypes = ['notice', 'warning', 'publish_ban', 'account_review', 'suspensio
 <?= $section('Zpracování a OpenAI', 'Výpadek služby se opakuje s exponenciálním odstupem až do maxima pokusů, pak job skončí ve stavu ERROR.', ['inline_processing', 'openai_model', 'openai_timeout_seconds', 'cache_ttl_days', 'video_frame_count', 'max_attempts', 'backoff_base_seconds', 'backoff_max_seconds']) ?>
 
 <form method="post" action="<?= e(url('/app/admin/safety/settings')) ?>" class="panel grid content-start gap-3">
-<?= tsc_csrf($back) ?><input type="hidden" name="_keys" value="strike_ladder,strike_expiry_days,auto_strikes_enabled,auto_strike_min_severity">
+<?= tsc_csrf($back) ?><input type="hidden" name="_keys" value="strike_ladder,strike_expiry_steps,strike_history_days,auto_strikes_enabled,auto_strike_min_severity">
 <h3 class="text-base">Strikes a sankce</h3>
-<p class="-mt-1 text-xs text-zinc-500">N-tý aktivní strike vyvolá N-tý krok žebříčku (poslední krok platí i pro další). Permanentní ban nikdy automaticky. Prázdný řádek se vynechá.</p>
+<p class="-mt-1 text-xs text-zinc-500">N-tý aktivní strike vyvolá N-tý krok žebříčku (poslední krok platí i pro další). Permanentní ban nikdy automaticky. Prázdný řádek se vynechá. Každý další prohřešek platí déle (první třeba den), opakovaný může platit trvale.</p>
 <div class="grid gap-1"><?= $field('auto_strikes_enabled') ?></div>
 <ol class="grid gap-2">
 <?php for ($i = 0; $i < min(10, max(count($ladder) + 2, 5)); $i++): $step = $ladder[$i] ?? ['type' => '', 'hours' => 0]; ?>
@@ -143,7 +146,7 @@ $ladderTypes = ['notice', 'warning', 'publish_ban', 'account_review', 'suspensio
 <input name="strike_ladder[<?= $i ?>][hours]" type="number" min="0" max="8760" value="<?= (int) ($step['hours'] ?? 0) ?>" aria-label="Hodin" title="Hodin (jen u zákazu publikování a pozastavení)"></li>
 <?php endfor; ?>
 </ol>
-<div class="grid gap-3 sm:grid-cols-2"><?= $field('strike_expiry_days') ?><?= $field('auto_strike_min_severity') ?></div>
+<div class="grid gap-3 sm:grid-cols-2"><?= $field('strike_expiry_steps') ?><?= $field('strike_history_days') ?><?= $field('auto_strike_min_severity') ?></div>
 <button class="btn-primary h-10! justify-self-start" type="submit">Uložit</button>
 </form>
 
