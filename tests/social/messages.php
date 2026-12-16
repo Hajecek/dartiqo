@@ -959,5 +959,71 @@ check('moderation restore: quote back', ($yCh[$yQ['message']['id']]['replyTo']['
 check('version: updatedAt iso ms', preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/', (string) $yCh[$yFirst['message']['id']]['updatedAt']) === 1);
 check('version: untouched message null', $xS->messages($ya, $yUuid, null, null)['messages'][0]['updatedAt'] === null);
 
+// Přílohy: fotka, úspěch, zápas, pozvánka do online zápasu.
+$atA = $user('atya');
+$atB = $user('atyb');
+$atC = $user('atyc');
+$friends($atA, $atB);
+$atS = new MessageService(new MessageRepository($social), new SocialPeople($main));
+$atImg = imagecreatetruecolor(64, 48);
+$atTmp = tempnam(sys_get_temp_dir(), 'msgphoto');
+imagejpeg($atImg, $atTmp);
+$atPhoto = $atS->send($atA, $pid('atyb'), 'at-photo', '  ', null, 'photo', [], ['media' => $atTmp, 'poster' => null]);
+check('photo: kind and media url', $atPhoto['message']['kind'] === 'photo'
+    && $atPhoto['message']['attachment']['type'] === 'photo'
+    && $atPhoto['message']['attachment']['width'] === 64
+    && str_ends_with((string) $atPhoto['message']['attachment']['url'], '/media'));
+check('photo: fallback body for old apps, no caption', $atPhoto['message']['body'] === '📷 Fotka' && $atPhoto['message']['caption'] === null);
+$atFile = $atS->mediaFile($atB, $atPhoto['message']['id'], false);
+check('photo: recipient gets file', $atFile !== null && is_file($atFile[0]) && $atFile[1] === 'image/jpeg');
+check('photo: stranger gets 404', throws(fn () => $atS->mediaFile($atC, $atPhoto['message']['id'], false), SocialNotFound::class));
+check('photo: replay does not store twice', $atS->send($atA, $pid('atyb'), 'at-photo', '', null, 'photo', [], ['media' => $atTmp, 'poster' => null])['message']['id'] === $atPhoto['message']['id']);
+check('photo: missing file rejected', throwsWith(fn () => $atS->send($atA, $pid('atyb'), 'at-photo2', '', null, 'photo', [], ['media' => null, 'poster' => null]), 'Chybí fotka'));
+check('photo: cannot edit', throwsWith(fn () => $atS->edit($atA, $atPhoto['message']['id'], 'x'), 'textovou'));
+check('unknown kind rejected', throwsWith(fn () => $atS->send($atA, $pid('atyb'), 'at-x', 'x', null, 'sticker'), 'Neznámý typ'));
+check('text still needs body', throwsWith(fn () => $atS->send($atA, $pid('atyb'), 'at-empty', '  '), 'prázdná'));
+
+$atAch = $atS->send($atA, $pid('atyb'), 'at-ach', 'Koukej!', null, 'achievement', ['achievement' => json_encode(['source' => 'training', 'key' => 'first-180', 'title' => 'První 180', 'detail' => null, 'value' => null, 'date' => '2026-12-01'])]);
+check('achievement: attachment and caption', $atAch['message']['attachment']['achievement']['title'] === 'První 180'
+    && $atAch['message']['caption'] === 'Koukej!' && $atAch['message']['body'] === "🏆 První 180\nKoukej!");
+check('achievement: invalid rejected', throws(fn () => $atS->send($atA, $pid('atyb'), 'at-ach2', '', null, 'achievement', ['achievement' => ['source' => 'nope']])));
+$atMatch = $atS->send($atA, $pid('atyb'), 'at-match', '', null, 'match', ['match' => ['title' => '501 · First to 3', 'players' => [['name' => 'Atya', 'score' => 3, 'average' => 61.2, 'winner' => true], ['name' => 'Atyb', 'score' => 1, 'average' => 55.0]]]]);
+check('match: snapshot', count($atMatch['message']['attachment']['match']['players']) === 2 && $atMatch['message']['body'] === '🎯 501 · First to 3');
+$atReply = $atS->send($atB, $pid('atya'), 'at-reply', 'Pěkný', $atMatch['message']['id']);
+check('reply to attachment: preview with kind', $atReply['message']['replyTo']['kind'] === 'match' && $atReply['message']['replyTo']['body'] === '🎯 501 · First to 3');
+
+// Pozvánka: skutečná online lobby v hlavní DB.
+$atUser = $main->fetch('SELECT * FROM users WHERE id = ?', [$atA]);
+$atLobby = (new App\Repositories\OnlineMatchRepository($main))->create($atUser, App\Services\OnlineX01::lobby(['isPublic' => false, 'startingScore' => 301, 'legsToWin' => 3]));
+$atInv = $atS->send($atA, $pid('atyb'), 'at-inv', '', null, 'invite', ['match' => $atLobby['id']]);
+check('invite: pending with rules', $atInv['message']['attachment']['status'] === 'pending'
+    && $atInv['message']['attachment']['startingScore'] === 301 && $atInv['message']['attachment']['matchId'] === $atLobby['id']);
+check('invite: author cannot accept', throwsWith(fn () => $atS->acceptInvite($atA, $atInv['message']['id']), 'není pozvánka'));
+check('invite: non-friend refused', throws(fn () => $atS->send($atA, $pid('atyc'), 'at-inv-c', '', null, 'invite', ['match' => $atLobby['id']])));
+$atUuid = $atInv['conversation']['id'];
+$atTok = $atS->messages($atA, $atUuid, null, null)['changedSince'];
+$atAccepted = $atS->acceptInvite($atB, $atInv['message']['id']);
+check('invite: accept joins lobby', ($atAccepted['match']['id'] ?? null) === $atLobby['id'] && $atAccepted['message']['attachment']['status'] === 'accepted');
+$atChanged = array_column($atS->messages($atA, $atUuid, $atReply['message']['cursor'], null, $atTok)['changed'], null, 'id');
+check('invite: sender sees accepted via changed_since', ($atChanged[$atInv['message']['id']]['attachment']['status'] ?? null) === 'accepted');
+$main->query("UPDATE matches SET status = 'abandoned', code = NULL WHERE public_id = ?", [$atLobby['id']]);
+$atLobby2 = (new App\Repositories\OnlineMatchRepository($main))->create($atUser, App\Services\OnlineX01::lobby(['isPublic' => false]));
+$atInv2 = $atS->send($atA, $pid('atyb'), 'at-inv2', '', null, 'invite', ['match' => $atLobby2['id']]);
+$atS->declineInvite($atB, $atInv2['message']['id']);
+$atList = array_column($atS->messages($atB, $atUuid, null, null)['messages'], null, 'id');
+check('invite: declined state', $atList[$atInv2['message']['id']]['attachment']['status'] === 'declined');
+$main->query("UPDATE matches SET status = 'abandoned', code = NULL WHERE public_id = ?", [$atLobby2['id']]);
+$atLobby3 = (new App\Repositories\OnlineMatchRepository($main))->create($atUser, App\Services\OnlineX01::lobby(['isPublic' => false]));
+$atInv3 = $atS->send($atA, $pid('atyb'), 'at-inv3', '', null, 'invite', ['match' => $atLobby3['id']]);
+$main->query("UPDATE matches SET status = 'abandoned', code = NULL WHERE public_id = ?", [$atLobby3['id']]);
+$atList = array_column($atS->messages($atB, $atUuid, null, null)['messages'], null, 'id');
+check('invite: closed lobby is expired', $atList[$atInv3['message']['id']]['attachment']['status'] === 'expired');
+$atS->deleteMessage($atA, $atPhoto['message']['id']);
+check('deleted attachment: hidden and file 404', $atS->messages($atB, $atUuid, null, null)['messages'][0]['attachment'] === null
+    && throws(fn () => $atS->mediaFile($atB, $atPhoto['message']['id'], false), SocialNotFound::class));
+// Úklid: run.php počítá soubory hráčů ve stejné složce (id hráčů se v testovací DB opakují).
+@unlink($atFile[0]);
+@unlink($atTmp);
+
 echo $failed === 0 ? "{$passed} ok, 0 chyb\n" : "{$passed} ok, {$failed} chyb\n";
 exit($failed === 0 ? 0 : 1);

@@ -844,7 +844,7 @@ final class OnlineMatchRepository
      * @param array<string, mixed> $user
      * @return array<string, mixed>
      */
-    public function invite(array $user, string $publicId, int $friendId): array
+    public function invite(array $user, string $publicId, int $friendId, bool $notify = true): array
     {
         $userId = (int) $user['id'];
         if ($friendId === $userId) {
@@ -906,7 +906,10 @@ final class OnlineMatchRepository
 
             return $this->present($db, (int) $match['id'], $userId);
         });
-        $this->notify($notice);
+        // Pozvánka poslaná zprávou v Social má vlastní push (zpráva), druhý by byl navíc.
+        if ($notify) {
+            $this->notify($notice);
+        }
 
         return $view;
     }

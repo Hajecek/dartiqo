@@ -333,14 +333,17 @@ final class MessageRepository
         );
     }
 
-    public function insertMessage(int $conversationId, int $authorId, string $clientId, string $body, string $createdAt, ?int $replyToId = null): int
+    /** @param array<string, mixed>|null $attachment údaje přílohy (u textu null) */
+    public function insertMessage(int $conversationId, int $authorId, string $clientId, string $body, string $createdAt, ?int $replyToId = null, string $kind = 'text', ?array $attachment = null): int
     {
         return $this->db->insert('social_messages', [
             'uuid' => self::uuid(),
             'conversation_id' => $conversationId,
             'author_id' => $authorId,
             'client_id' => $clientId,
+            'kind' => $kind,
             'body' => $body,
+            'attachment' => $attachment === null ? null : json_encode($attachment, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             'reply_to_id' => $replyToId,
             'created_at' => $createdAt,
         ]);

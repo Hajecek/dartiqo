@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Core\Request;
+use App\Services\FileResponse;
 use App\Social\Messages\MessageRepository;
 use App\Social\Messages\MessageService;
+use App\Social\SocialNotFound;
+use App\Social\SocialPayload;
 use App\Social\SocialPeople;
 use App\Social\SocialPush;
 
@@ -48,11 +51,31 @@ final class SocialMessagesController extends ApiController
         ));
     }
 
-    /** POST /social/messages/to/{publicId} (body, client_id, reply_to?) */
+    /**
+     * POST /social/messages/to/{publicId} (body, client_id, reply_to?, kind?, …příloha)
+     * JSON, nebo multipart se soubory `media` (+ `poster` u videa).
+     */
     public function send(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
-        $this->run(function () use ($request, $params, $user): array {
+        if (SocialPayload::bodyTooLarge(
+            (string) ($_SERVER['CONTENT_TYPE'] ?? ''),
+            (int) ($_SERVER['CONTENT_LENGTH'] ?? 0),
+            $_POST === [],
+            $_FILES === [],
+            (string) ini_get('post_max_size')
+        )) {
+            $this->json(['ok' => false, 'message' => 'Zpráva je moc velká. Video může mít nejvýš 30 MB.'], 413);
+        }
+        $files = [];
+        foreach (['media', 'poster'] as $field) {
+            $file = $_FILES[$field] ?? null;
+            if (is_array($file) && in_array($file['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+                $this->json(['ok' => false, 'message' => 'Fotka nebo video je moc velké.'], 422);
+            }
+            $files[$field] = is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK ? (string) $file['tmp_name'] : null;
+        }
+        $this->run(function () use ($request, $params, $user, $files): array {
             $from = (int) $user['id'];
             $clientId = (string) $request->input('client_id');
             $body = (string) $request->input('body');
@@ -60,7 +83,9 @@ final class SocialMessagesController extends ApiController
             // Opakované odeslání se stejným client_id vrací uloženou zprávu a push se neposílá znovu.
             $replay = trim($clientId) !== '' && (new MessageRepository(social_db()))->messageByClientId($from, trim($clientId)) !== null;
             $replyTo = $request->input('reply_to');
-            $result = $service->send($from, (string) ($params['publicId'] ?? ''), $clientId, $body, is_string($replyTo) ? $replyTo : null);
+            $kind = $request->input('kind');
+            $result = $service->send($from, (string) ($params['publicId'] ?? ''), $clientId, $body, is_string($replyTo) ? $replyTo : null,
+                is_string($kind) ? $kind : 'text', $request->all(), $files);
             if (!$replay) {
                 $recipient = (new SocialPeople(db()))->userByPublicId((string) ($params['publicId'] ?? ''));
                 if ($recipient !== null) {
@@ -125,6 +150,35 @@ final class SocialMessagesController extends ApiController
     public function hideMessage(Request $request, array $params = []): void
     {
         $this->act($request, $params, fn (int $user, string $uuid) => $this->service()->hideMessage($user, $uuid));
+    }
+
+    /** POST /social/messages/item/{uuid}/invite/accept: přijme pozvánku do online zápasu, vrátí lobby. */
+    public function acceptInvite(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->acceptInvite((int) $user['id'], (string) ($params['uuid'] ?? '')));
+    }
+
+    /** POST /social/messages/item/{uuid}/invite/decline */
+    public function declineInvite(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        $this->run(fn () => ['ok' => true] + $this->service()->declineInvite((int) $user['id'], (string) ($params['uuid'] ?? '')));
+    }
+
+    /** GET /social/messages/item/{uuid}/media?thumb=1: fotka / video zprávy jen pro účastníky konverzace. */
+    public function media(Request $request, array $params = []): void
+    {
+        $user = $this->requireUser($request);
+        try {
+            $file = $this->service()->mediaFile((int) $user['id'], (string) ($params['uuid'] ?? ''), $request->input('thumb') === '1');
+        } catch (SocialNotFound $e) {
+            $this->json(['ok' => false, 'message' => $e->getMessage()], 404);
+        }
+        if ($file === null || !is_file($file[0])) {
+            $this->json(['ok' => false, 'message' => 'Soubor zprávy tu není.'], 404);
+        }
+        FileResponse::send($request, $file[0], $file[1]);
     }
 
     /** @param callable(int, string): mixed $action */

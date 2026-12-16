@@ -7,8 +7,10 @@ namespace App\Social\Messages;
 use App\Safety\Exceptions\ContentRejectedException;
 use App\Safety\ModerationState;
 use App\Safety\SafetyShield;
+use App\Social\SocialMediaStorage;
 use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
+use App\Social\SocialPhotoStorage;
 use InvalidArgumentException;
 
 /** Zprávy 1:1: odeslání, konverzace s hráčem a pravidla „kdo komu smí psát“. */
@@ -43,8 +45,14 @@ final class MessageService
         private readonly MessageRepository $repo,
         private readonly SocialPeople $people,
         private readonly ?SafetyShield $shield = null,
+        private ?MessageAttachments $attachments = null,
     ) {
         $this->rules = new MessageRules($repo, $people);
+    }
+
+    private function attachments(): MessageAttachments
+    {
+        return $this->attachments ??= new MessageAttachments(new SocialMediaStorage(new SocialPhotoStorage()), new MessageInvites(db()));
     }
 
     /**
@@ -53,8 +61,14 @@ final class MessageService
      *
      * @return array{conversation: array<string, mixed>, message: array<string, mixed>}
      */
-    public function send(int $from, string $toPublicId, string $clientId, string $body, ?string $replyTo = null): array
+    /**
+     * @param string $kind text | photo | video | invite | achievement | match
+     * @param array<string, mixed> $input pole požadavku s údaji přílohy
+     * @param array<string, ?string> $files dočasné soubory `media` a `poster`
+     */
+    public function send(int $from, string $toPublicId, string $clientId, string $body, ?string $replyTo = null, string $kind = 'text', array $input = [], array $files = []): array
     {
+        $kind = MessageAttachments::kind($kind);
         $clientId = trim($clientId);
         if ($clientId === '' || mb_strlen($clientId) > self::MAX_CLIENT_ID) {
             throw new InvalidArgumentException('Neplatné id zprávy.');
@@ -65,10 +79,13 @@ final class MessageService
 
             return $this->result($from, $existing);
         }
-        $text = self::cleanBody($body);
+        // U přílohy je text nepovinný popisek.
+        $text = $kind === 'text' ? self::cleanBody($body) : self::cleanCaption($body);
+        $prepared = $kind === 'text' ? null : $this->attachments()->validate($kind, $input, $files);
+        $checked = trim($text . ' ' . ($prepared['text'] ?? ''));
         // Lexikon: čistý text bez vedlejších účinků, proto před založením konverzace. Automatický sken zpráv
         // není, zprávy se kontrolují jen na nahlášení (ReportService).
-        if ($this->shield()->filter()->check($text)['action'] === 'reject') {
+        if ($checked !== '' && $this->shield()->filter()->check($checked)['action'] === 'reject') {
             throw new ContentRejectedException([
                 'state' => ModerationState::REJECTED,
                 'jobId' => null,
@@ -86,10 +103,45 @@ final class MessageService
         $to = (int) $recipient['id'];
         $replyToId = $this->replyTarget($from, $to, $replyTo);
 
+        $attachment = null;
+        if ($prepared !== null) {
+            if ($kind === 'invite') {
+                // Pozvánka se zakládá v hlavní DB mimo transakci: nejdřív ověřit, že hráči smím psát.
+                $verdict = $this->rules->canMessage($from, $to, $this->repo->conversationByPair($from, $to));
+                if (!$verdict['can']) {
+                    throw new InvalidArgumentException(self::REFUSALS[$verdict['reason']] ?? 'Zprávu nejde odeslat.');
+                }
+            }
+            $attachment = $this->attachments()->store($kind, $prepared['data'], $files, $from, $to, $clientId);
+        }
+
+        try {
+            $messageId = $this->insert($from, $to, $clientId, $text, $replyToId, $kind, $attachment);
+        } catch (\Throwable $e) {
+            $this->attachments()->discard($attachment);
+            throw $e;
+        }
+
+        $row = $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        if (isset($attachment['path']) && (MessageAttachments::decode($row)['path'] ?? null) !== $attachment['path']) {
+            // Souběžné opakování se stejným client_id uložilo zprávu první: vlastní média nejsou potřeba.
+            $this->attachments()->discard($attachment);
+        }
+
+        return $this->result($from, $row);
+    }
+
+    /**
+     * Uloží zprávu v transakci (konverzace, žádost, počítadla) a vrátí její id.
+     *
+     * @param array<string, mixed>|null $attachment
+     */
+    private function insert(int $from, int $to, string $clientId, string $text, ?int $replyToId, string $kind, ?array $attachment): int
+    {
         // Řádek konverzace se zakládá mimo transakci (je idempotentní), v transakci se pak zamyká existující.
         $conversationId = $this->repo->ensureConversation($from, $to, $from);
 
-        $messageId = $this->repo->transaction(function () use ($from, $to, $clientId, $text, $conversationId, $replyToId): int {
+        return $this->repo->transaction(function () use ($from, $to, $clientId, $text, $conversationId, $replyToId, $kind, $attachment): int {
             // Zamykací čtení: odpověď druhé strany nepřeběhne tuhle zprávu a vidíme poslední potvrzený stav.
             $conversation = $this->repo->lockedConversation($conversationId) ?? throw new SocialNotFound('Konverzace neexistuje.');
             // Opakované odeslání, které čekalo na zámek, už najde zprávu uloženou prvním požadavkem.
@@ -130,15 +182,13 @@ final class MessageService
                 $this->repo->updateMember($conversationId, $to, ['declined_at' => null]);
             }
 
-            $id = $this->repo->insertMessage($conversationId, $from, $clientId, $text, $now, $replyToId);
+            $id = $this->repo->insertMessage($conversationId, $from, $clientId, $text, $now, $replyToId, $kind, $attachment);
             $this->repo->updateConversation($conversationId, $changes + ['last_message_id' => $id, 'last_message_at' => $now]);
             $this->repo->updateMember($conversationId, $from, ['last_read_message_id' => $id, 'hidden' => 0]);
             $this->repo->updateMember($conversationId, $to, ['hidden' => 0]);
 
             return $id;
         });
-
-        return $this->result($from, $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.'));
     }
 
     /**
@@ -290,6 +340,86 @@ final class MessageService
         return ['message' => $this->messagePayloads($viewer, [$fresh], $name)[0]];
     }
 
+    /**
+     * Přijme pozvánku do online zápasu ze zprávy. Vrátí online zápas (lobby) a zprávu s novým stavem;
+     * odesílatel změnu dostane přes `changed_since`.
+     *
+     * @return array{match: array<string, mixed>, message: array<string, mixed>}
+     */
+    public function acceptInvite(int $viewer, string $messageUuid): array
+    {
+        [$message, $inviteId] = $this->incomingInvite($viewer, $messageUuid);
+        $match = $this->attachments()->accept($viewer, $inviteId);
+        $this->repo->touchMessage((int) $message['id']);
+
+        return ['match' => $match, 'message' => $this->freshPayload($viewer, (int) $message['id'])];
+    }
+
+    /** @return array{message: array<string, mixed>} */
+    public function declineInvite(int $viewer, string $messageUuid): array
+    {
+        [$message, $inviteId] = $this->incomingInvite($viewer, $messageUuid);
+        $this->attachments()->decline($viewer, $inviteId);
+        $this->repo->touchMessage((int) $message['id']);
+
+        return ['message' => $this->freshPayload($viewer, (int) $message['id'])];
+    }
+
+    /**
+     * Příchozí pozvánka v mé konverzaci: [řádek zprávy, id pozvánky].
+     *
+     * @return array{0: array<string, mixed>, 1: int}
+     */
+    private function incomingInvite(int $viewer, string $messageUuid): array
+    {
+        $message = $this->visibleMessage($viewer, $messageUuid);
+        $inviteId = (int) (MessageAttachments::decode($message)['invite'] ?? 0);
+        if (($message['kind'] ?? 'text') !== 'invite' || $inviteId < 1 || (int) $message['author_id'] === $viewer) {
+            throw new InvalidArgumentException('Tahle zpráva není pozvánka pro tebe.');
+        }
+
+        return [$message, $inviteId];
+    }
+
+    /**
+     * Fotka nebo video zprávy (s $thumb náhled videa) pro účastníka konverzace: [cesta, MIME], nebo null.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    public function mediaFile(int $viewer, string $messageUuid, bool $thumb): ?array
+    {
+        return $this->attachments()->file($this->visibleMessage($viewer, $messageUuid), $thumb);
+    }
+
+    /**
+     * Nesmazaná zpráva z konverzace, které se účastním (a kterou jsem si neskryl); jinak „nenalezeno“.
+     *
+     * @return array<string, mixed>
+     */
+    private function visibleMessage(int $viewer, string $messageUuid): array
+    {
+        $message = $this->repo->messageByUuid($messageUuid) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        $conversation = $this->repo->conversationById((int) $message['conversation_id']) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        $this->participant($viewer, (string) $conversation['uuid']);
+        $mine = $this->repo->messageFor((int) $message['id'], $viewer);
+        if ($mine === null || $mine['deleted_at'] !== null || ($mine['hidden_at'] ?? null) !== null
+            || $mine['moderation_state'] !== 'APPROVED') {
+            throw new SocialNotFound('Zpráva neexistuje.');
+        }
+
+        return $mine;
+    }
+
+    /** @return array<string, mixed> */
+    private function freshPayload(int $viewer, int $messageId): array
+    {
+        $fresh = $this->repo->messageFor($messageId, $viewer) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        $conversation = $this->repo->conversationById((int) $fresh['conversation_id']);
+        $other = $conversation === null ? 0 : self::otherId($viewer, $conversation);
+
+        return $this->messagePayloads($viewer, [$fresh], self::displayName($this->people->users([$other])[$other] ?? []))[0];
+    }
+
     /** Smaže zprávu jen mně (i cizí); druhý ji vidí dál a nic nepozná. */
     public function hideMessage(int $viewer, string $messageUuid): void
     {
@@ -321,6 +451,9 @@ final class MessageService
     {
         if ($message['deleted_at'] !== null) {
             throw new InvalidArgumentException('Smazanou zprávu nejde upravit.');
+        }
+        if (($message['kind'] ?? 'text') !== 'text') {
+            throw new InvalidArgumentException('Upravit jde jen textovou zprávu.');
         }
         if ((int) strtotime((string) $message['created_at'] . ' UTC') + self::EDIT_WINDOW < time()) {
             throw new InvalidArgumentException('Zprávu už nejde upravit.');
@@ -659,12 +792,13 @@ final class MessageService
             }
         }
         $quoted = $this->repo->messagesByIds($replyIds);
+        $invites = $this->attachments()->inviteStates(MessageAttachments::inviteIds($rows));
 
-        return array_map(static function (array $row) use ($viewer, $quoted, $otherName): array {
+        return array_map(static function (array $row) use ($viewer, $quoted, $otherName, $invites): array {
             $q = ($row['reply_to_id'] ?? null) === null || $row['deleted_at'] !== null || ($row['hidden_at'] ?? null) !== null
                 ? null : ($quoted[(int) $row['reply_to_id']] ?? null);
 
-            return self::messagePayload($viewer, $row, $q, $otherName);
+            return self::messagePayload($viewer, $row, $q, $otherName, $invites);
         }, $rows);
     }
 
@@ -673,7 +807,8 @@ final class MessageService
      * @param array<string, mixed>|null $quoted citovaná zpráva
      * @return array<string, mixed>
      */
-    private static function messagePayload(int $viewer, array $row, ?array $quoted = null, ?string $otherName = null): array
+    /** @param array<int, array<string, mixed>> $invites stavy pozvánek (MessageInvites::states) */
+    private static function messagePayload(int $viewer, array $row, ?array $quoted = null, ?string $otherName = null, array $invites = []): array
     {
         // Smazaná jen pro mě: zástupná bublina bez textu, citace i štítku. `deleted` je true kvůli starším
         // aplikacím (ukážou „Zpráva byla smazána“ místo prázdné bubliny), nová aplikace čte `hiddenForMe`.
@@ -687,8 +822,9 @@ final class MessageService
                 'id' => (string) $quoted['uuid'],
                 'mine' => $quotedMine,
                 'authorName' => $quotedMine ? null : $otherName,
-                'body' => $quotedDeleted ? null : mb_substr((string) $quoted['body'], 0, self::REPLY_PREVIEW),
+                'body' => $quotedDeleted ? null : mb_substr(MessageAttachments::displayBody($quoted), 0, self::REPLY_PREVIEW),
                 'deleted' => $quotedDeleted,
+                'kind' => $quotedDeleted ? 'text' : (string) ($quoted['kind'] ?? 'text'),
             ];
         }
 
@@ -697,8 +833,13 @@ final class MessageService
             'cursor' => (int) $row['id'],
             'clientId' => (string) $row['client_id'],
             'mine' => (int) $row['author_id'] === $viewer,
-            'body' => $deleted ? null : (string) $row['body'],
+            // Starší aplikace přílohu neznají: v `body` dostanou zástupný text (a popisek), nová čte `kind`,
+            // `attachment` a `caption`.
+            'body' => $deleted ? null : MessageAttachments::displayBody($row),
             'deleted' => $deleted,
+            'kind' => $deleted ? 'text' : (string) ($row['kind'] ?? 'text'),
+            'caption' => $deleted || ($row['kind'] ?? 'text') === 'text' || (string) $row['body'] === '' ? null : (string) $row['body'],
+            'attachment' => $deleted ? null : MessageAttachments::present($row, $invites),
             'createdAt' => self::iso((string) $row['created_at']),
             'edited' => !$deleted && ($row['edited_at'] ?? null) !== null,
             'replyTo' => $hidden ? null : $reply,
@@ -713,6 +854,12 @@ final class MessageService
     private static function iso(string $dateTime): string
     {
         return gmdate('Y-m-d\TH:i:s\Z', (int) strtotime($dateTime . ' UTC'));
+    }
+
+    /** Popisek přílohy: jako text zprávy, ale smí být prázdný. */
+    private static function cleanCaption(string $body): string
+    {
+        return trim($body) === '' ? '' : self::cleanBody($body);
     }
 
     /** Text zprávy oříznutý o mezery, 1 až 1000 znaků. */

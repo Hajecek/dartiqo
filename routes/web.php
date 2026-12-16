@@ -237,6 +237,9 @@ $router->post('/api/v1/social/messages/to/{publicId}', [SocialMessagesController
 $router->post('/api/v1/social/messages/item/{uuid}/delete', [SocialMessagesController::class, 'deleteMessage']);
 $router->post('/api/v1/social/messages/item/{uuid}/edit', [SocialMessagesController::class, 'editMessage']);
 $router->post('/api/v1/social/messages/item/{uuid}/hide', [SocialMessagesController::class, 'hideMessage']);
+$router->post('/api/v1/social/messages/item/{uuid}/invite/accept', [SocialMessagesController::class, 'acceptInvite']);
+$router->post('/api/v1/social/messages/item/{uuid}/invite/decline', [SocialMessagesController::class, 'declineInvite']);
+$router->get('/api/v1/social/messages/item/{uuid}/media', [SocialMessagesController::class, 'media']);
 $router->get('/api/v1/social/messages/{uuid}', [SocialMessagesController::class, 'show']);
 $router->post('/api/v1/social/messages/{uuid}/read', [SocialMessagesController::class, 'read']);
 $router->post('/api/v1/social/messages/{uuid}/accept', [SocialMessagesController::class, 'accept']);
