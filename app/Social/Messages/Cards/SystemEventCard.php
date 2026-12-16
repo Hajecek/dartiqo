@@ -33,8 +33,24 @@ final class SystemEventCard extends AbstractCard
         return 'ℹ️ ' . (string) ($attachment['text'] ?? 'Událost');
     }
 
+    public function prefetch(array $attachment, CardContext $context): void
+    {
+        $actor = self::int($attachment['actor'] ?? null);
+        if ($actor !== null && $actor > 0) {
+            $context->wantUser($actor);
+        }
+    }
+
     public function present(array $row, array $attachment, CardContext $context): ?array
     {
-        return ['event' => ['type' => (string) ($attachment['type'] ?? 'info'), 'text' => (string) ($attachment['text'] ?? ''), 'icon' => $attachment['icon'] ?? null]];
+        $actor = self::int($attachment['actor'] ?? null);
+
+        return ['event' => [
+            'type' => (string) ($attachment['type'] ?? 'info'),
+            'text' => (string) ($attachment['text'] ?? ''),
+            'icon' => $attachment['icon'] ?? null,
+            // Kdo událost způsobil (aplikace zvýrazní jméno a ukáže profilovku).
+            'actor' => $actor !== null && $actor > 0 ? $context->user($actor) : null,
+        ]];
     }
 }

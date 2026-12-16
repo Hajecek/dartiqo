@@ -71,18 +71,11 @@ final class MessageService
         $this->cards->battles()->setPostSystem($post);
         $this->cards->duels()->setPostSystem($post);
         $this->cards->streaks()->setPostSystem($post);
-        $this->cards->leagues()->setPostSystem($post);
 
         return $this->cards;
     }
 
     private ?Groups\GroupService $groups = null;
-
-    /** Group League (systémové zprávy ligy jdou do skupiny). */
-    public function leagues(): Leagues\LeagueService
-    {
-        return $this->cards()->leagues();
-    }
 
     /** Skupinové konverzace (události skupiny se posílají jako systémové zprávy). */
     public function groups(): Groups\GroupService
@@ -1046,7 +1039,7 @@ final class MessageService
     }
 
     /**
-     * League Hub skupiny: skupina a její členové, aktuální liga (tabulka, zápasy, statistiky) a minulé sezóny.
+     * Stránka skupiny: skupina a její členové.
      *
      * @param array<string, mixed> $row řádek social_conversations (skupina)
      * @return array<string, mixed>
@@ -1058,7 +1051,7 @@ final class MessageService
         return [
             'type' => 'group',
             'group' => $group,
-        ] + $this->leagues()->hub($viewer, $row, (string) ($group['role'] ?? 'member'));
+        ];
     }
 
     /** Další stránka historie Head to Head. @return array<string, mixed> */

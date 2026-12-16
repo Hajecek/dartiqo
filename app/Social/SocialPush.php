@@ -229,12 +229,6 @@ final class SocialPush
         $this->conversationEvent('message_group', $from, $to, $conversationUuid, $text, 'group');
     }
 
-    /** Group League: pozvánka, začátek ligy, ligový zápas, výsledek, vyhodnocení. Ztlumená skupina push potlačí. */
-    public function league(int $from, int $to, string $conversationUuid, string $text): void
-    {
-        $this->conversationEvent('message_league', $from, $to, $conversationUuid, $text, 'league');
-    }
-
     private function conversationEvent(string $type, int $from, int $to, string $conversationUuid, string $text, string $prefix): void
     {
         try {

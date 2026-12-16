@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Dartiqo Social: skupinové konverzace a Group League.
+ * Dartiqo Social: skupinové konverzace.
  *   php tests/social/groups.php
  *
  * Používá stejné testovací DB jako run.php (SOCIAL_*_TEST_DB), znovu je založí; nespouštět souběžně.
@@ -168,7 +168,7 @@ check('group: author on message', ($pageC[$m1['message']['id']]['author']['publi
 check('group: unread for others', $S->unread($c, false, true)['unread'] >= 1);
 check('group: checkout command', $S->sendToGroup($c, $guuid, 'gm-2', '@dartiqo checkout 121')['message']['kind'] === 'checkout');
 check('group: battle kind refused', throws(fn () => $S->sendToGroup($a, $guuid, 'gm-3', '', null, 'dart_challenge', ['rules' => []])));
-check('group: hub has group', $S->hub($a, $guuid)['type'] === 'group' && $S->hub($a, $guuid)['canCreateLeague'] === true);
+check('group: hub has group', $S->hub($a, $guuid)['type'] === 'group' && !array_key_exists('league', $S->hub($a, $guuid)));
 
 check('group: member cannot add', throws(fn () => $G->addMembers($b, $guuid, [$pid('grd')])));
 $G->addMembers($a, $guuid, [$pid('grd')]);
@@ -177,130 +177,41 @@ check('group: new member does not see old history', !isset(array_column($S->mess
 $G->rename($a, $guuid, 'Šipkaři Praha');
 check('group: renamed', $S->conversation($b, $guuid)['group']['title'] === 'Šipkaři Praha');
 check('group: member cannot rename', throws(fn () => $G->rename($b, $guuid, 'X')));
+$renameEvent = null;
+foreach ($S->messages($b, $guuid, null, null)['messages'] as $m) {
+    if (($m['attachment']['event']['type'] ?? null) === 'renamed') { $renameEvent = $m['attachment']['event']; }
+}
+check('group: event names actor', $renameEvent !== null && ($renameEvent['actor']['publicId'] ?? '') !== '' && str_contains($renameEvent['text'], 'přejmenoval'));
+
+// Fotka skupiny: jen správce, čtverec 512 px, adresa se mění, členům se vydá soubor.
+$img = imagecreatetruecolor(900, 600);
+imagefill($img, 0, 0, imagecolorallocate($img, 200, 30, 30));
+$tmpPhoto = tempnam(sys_get_temp_dir(), 'grp') . '.jpg';
+imagejpeg($img, $tmpPhoto, 90);
+check('avatar: none by default', $S->conversation($a, $guuid)['group']['avatar'] === null);
+check('avatar: member cannot set', throws(fn () => $G->setAvatar($b, $guuid, $tmpPhoto)));
+$G->setAvatar($a, $guuid, $tmpPhoto);
+$av1 = $S->conversation($c, $guuid)['group']['avatar'];
+check('avatar: url for members', is_string($av1) && str_starts_with($av1, '/api/v1/social/groups/' . $guuid . '/avatar?v='));
+$file1 = $G->avatarFile($c, $guuid);
+check('avatar: square 512 jpeg', $file1 !== null && is_file($file1) && getimagesize($file1)[0] === 512 && getimagesize($file1)[1] === 512 && getimagesize($file1)['mime'] === 'image/jpeg');
+check('avatar: stranger cannot read', throws(fn () => $G->avatarFile($x, $guuid), SocialNotFound::class));
+check('avatar: system event', (int) $social->query("SELECT COUNT(*) FROM social_messages WHERE conversation_id = ? AND kind = 'system_event' AND attachment LIKE '%fotku skupiny%'", [(int) $row['id']])->fetchColumn() === 1);
+$G->setAvatar($a, $guuid, $tmpPhoto);
+$av2 = $S->conversation($a, $guuid)['group']['avatar'];
+check('avatar: new url after change', $av2 !== $av1 && !is_file($file1));
+$bad = tempnam(sys_get_temp_dir(), 'grp');
+file_put_contents($bad, 'not an image');
+check('avatar: invalid file refused', throws(fn () => $G->setAvatar($a, $guuid, $bad)) && $S->conversation($a, $guuid)['group']['avatar'] === $av2);
+$file2 = $G->avatarFile($a, $guuid);
+$G->setAvatar($a, $guuid, null);
+check('avatar: removed', $S->conversation($a, $guuid)['group']['avatar'] === null && !is_file((string) $file2) && $G->avatarFile($a, $guuid) === null);
+check('avatar: list has avatar key', array_key_exists('avatar', array_values(array_filter($S->list($b, 'inbox', null, true)['conversations'], fn ($c2) => $c2['id'] === $guuid))[0]['group']));
+@unlink($tmpPhoto);
+@unlink($bad);
 $G->setRole($a, $guuid, $pid('grb'), 'admin');
 check('group: admin role', $S->conversation($b, $guuid)['group']['role'] === 'admin');
 check('group: admin cannot remove owner', throws(fn () => $G->removeMember($b, $guuid, $pid('gra'))));
-
-// MARK: Liga
-$L = $S->leagues();
-$pushes = [];
-$L->setPush(function (int $from, int $to, string $cu, string $text) use (&$pushes): void {
-    $pushes[] = [$from, $to, $text];
-});
-$rules = ['startingScore' => 40, 'outRule' => 'double', 'legsToWin' => 1, 'setsToWin' => 1, 'format' => 'firstTo'];
-[$grow, $gm] = $G->member($a, $guuid);
-check('league: member cannot create', throws(fn () => $L->create($c, $grow, 'member', ['title' => 'Liga', 'rules' => $rules], 'l-x')));
-check('league: bad settings refused', throws(fn () => $L->create($a, $grow, 'owner', ['title' => 'Liga', 'rules' => $rules, 'rounds' => 3], 'l-x')));
-check('league: points loss < win', throws(fn () => $L->create($a, $grow, 'owner', ['title' => 'Liga', 'rules' => $rules, 'pointsWin' => 1, 'pointsLoss' => 1], 'l-x')));
-$league = $L->create($a, $grow, 'owner', ['title' => 'Zimní liga', 'rules' => $rules, 'pointsWin' => 3], 'l-1');
-check('league: created in setup', $league['status'] === 'setup' && (int) $league['season'] === 1);
-check('league: idempotent', (int) $L->create($a, $grow, 'owner', ['title' => 'Zimní liga', 'rules' => $rules], 'l-1')['id'] === (int) $league['id']);
-check('league: one open per group', throwsWith(fn () => $L->create($a, $grow, 'owner', ['title' => 'Druhá', 'rules' => $rules], 'l-2'), 'už jedna liga'));
-check('league: invites pushed', count($pushes) === 3);
-$card = $social->fetch("SELECT * FROM social_messages WHERE conversation_id = ? AND kind = 'league'", [(int) $grow['id']]);
-$cardPayload = $card === null ? null : (array_column($S->messages($b, $guuid, null, null)['messages'], null, 'id')[$card['uuid']] ?? null);
-check('league: card in group', $card !== null && (int) $card['author_id'] === 0 && str_contains((string) ($cardPayload['body'] ?? ''), 'Zimní liga')
-    && ($cardPayload['attachment']['league']['status'] ?? null) === 'setup');
-$luuid = (string) $league['uuid'];
-$sumB = $L->summary($b, $league);
-check('league: invited can join/decline', $sumB['actions'] === ['join', 'decline'] && $sumB['myStatus'] === 'invited');
-check('league: creator start/cancel', $L->summary($a, $league, 'owner')['actions'] === ['start', 'cancel']);
-check('league: stranger cannot see', throws(fn () => $L->join($x, $luuid), SocialNotFound::class));
-check('league: start needs 2 players', throwsWith(fn () => $L->start($a, $luuid), 'dva'));
-$token = $S->messages($a, $guuid, null, null)['changedSince'];
-usleep(5000);
-$L->join($b, $luuid);
-$L->join($c, $luuid);
-$L->decline($d, $luuid);
-$changed = array_column($S->messages($a, $guuid, null, null, $token)['changed'], null, 'id');
-check('league: card refresh via changed_since', ($changed[$card['uuid']]['attachment']['league']['players'] ?? null) !== null
-    && count($changed[$card['uuid']]['attachment']['league']['players']) === 3);
-check('league: only creator starts', throws(fn () => $L->start($b, $luuid)));
-$pushes = [];
-$started = $L->start($a, $luuid);
-check('league: running', $started['status'] === 'running' && $started['ends_at'] !== null);
-$fixtures = $L->repo()->matches((int) $league['id']);
-check('league: round robin 3 players = 3 matches in 3 rounds', count($fixtures) === 3 && count(array_unique(array_column($fixtures, 'round'))) === 3);
-$pairs = array_map(fn ($f) => [min((int) $f['home_id'], (int) $f['away_id']), max((int) $f['home_id'], (int) $f['away_id'])], $fixtures);
-check('league: each pair once', count(array_unique(array_map('json_encode', $pairs))) === 3 && !in_array($d, array_merge(...$pairs), true));
-check('league: start pushes', count($pushes) === 2);
-check('league: join after start refused', throws(fn () => $L->join($d, $luuid)));
-
-$detail = $L->detail($a, $L->repo()->byId((int) $league['id']), 'owner');
-check('league: detail table', count($detail['table']) === 3 && $detail['table'][0]['points'] === 0 && count($detail['schedule']) === 3);
-check('league: my matches', count($detail['myMatches']) === 2 && $detail['myMatches'][0]['actions'] === ['play', 'schedule']);
-
-// Zápas a↔b: lobby, soupeř vstoupí, server dohraje, výsledek do skupiny.
-$ab = array_values(array_filter($fixtures, fn ($f) => in_array((int) $f['home_id'], [$a, $b], true) && in_array((int) $f['away_id'], [$a, $b], true)))[0];
-check('match: not my match', throws(fn () => $L->startMatch($c, (string) $ab['uuid'])));
-check('match: schedule after due refused', throws(fn () => $L->schedule($a, (string) $ab['uuid'], gmdate('c', time() + 86400 * 40))));
-$L->schedule($a, (string) $ab['uuid'], gmdate('c', time() + 3600));
-check('match: scheduled', $L->repo()->matchByUuid((string) $ab['uuid'])['scheduled_at'] !== null);
-$st = $L->startMatch($a, (string) $ab['uuid']);
-$publicId = (string) $st['fixture']['match_public_id'];
-check('match: lobby with league rules', strlen($publicId) === 24 && ($st['match']['rules']['startingScore'] ?? null) === 40);
-check('match: second start returns same lobby', (string) $L->startMatch($b, (string) $ab['uuid'])['fixture']['match_public_id'] === $publicId);
-$online = new OnlineMatchRepository($main);
-$L->joinMatch($b, (string) $ab['uuid']);
-check('match: opponent in lobby', count($online->show($b, $publicId)['players'] ?? []) === 2);
-$online->ready($a, $publicId, true);
-$online->ready($b, $publicId, true);
-$online->start($userRow($a), $publicId);
-$seq = (int) $main->fetch('SELECT seq FROM matches WHERE public_id = ?', [$publicId])['seq'];
-$online->throwDart($userRow($a), $publicId, OnlineX01::dart(['seq' => $seq, 'dartId' => uuid(), 'dart' => ['segment' => 20, 'multiplier' => 2]]));
-$done = $L->repo()->matchByUuid((string) $ab['uuid']);
-check('match: completed from server log', $done['status'] === 'completed' && (int) $done['winner_id'] === $a);
-$resMsg = $social->fetch('SELECT * FROM social_messages WHERE id = ?', [(int) $done['result_message_id']]);
-check('match: result posted to group', $resMsg !== null && $resMsg['kind'] === 'league_result' && (int) $resMsg['conversation_id'] === (int) $grow['id']);
-$L->recordMatch($publicId);
-check('match: recorded once', (int) $social->query("SELECT COUNT(*) FROM social_messages WHERE kind = 'league_result'")->fetchColumn() === 1);
-$resCard = array_column($S->messages($c, $guuid, null, null)['messages'], null, 'id')[$resMsg['uuid']]['attachment']['leagueResult'] ?? null;
-check('match: result card', $resCard !== null && $resCard['match']['winner'] !== null && $resCard['final'] === false);
-$table = $L->detail($a, $L->repo()->byId((int) $league['id']))['table'];
-check('table: winner leads', $table[0]['player']['publicId'] === $pid('gra') && $table[0]['points'] === 3 && $table[0]['legDiff'] === 1
-    && $table[0]['bestCheckout'] === 40 && $table[0]['form'] === ['W']);
-check('table: loser', $table[2]['player']['publicId'] === $pid('grb') || $table[1]['player']['publicId'] === $pid('grb'));
-check('match: completed cannot start', throws(fn () => $L->startMatch($a, (string) $ab['uuid'])));
-
-// Zbylé zápasy po termínu propadnou, liga se vyhodnotí.
-$L->setClock(fn (): int => time() + 86400 * 30);
-$sw = $L->sweep();
-check('sweep: voided overdue', $sw['voided'] === 2 && $sw['completed'] === 1);
-$final = $L->repo()->byId((int) $league['id']);
-check('league: completed with winner', $final['status'] === 'completed' && (int) $final['winner_id'] === $a && $final['open_key'] === null);
-check('league: final card', (int) $social->query("SELECT COUNT(*) FROM social_messages WHERE kind = 'league_result'")->fetchColumn() === 2);
-check('league: sweep idempotent', $L->sweep()['completed'] === 0);
-$L->setClock(fn (): int => time());
-$hub = $S->hub($a, $guuid);
-check('hub: completed league + new season action', $hub['league']['status'] === 'completed' && in_array('newSeason', $hub['league']['actions'], true) && $hub['canCreateLeague'] === true);
-$s2 = $L->newSeason($a, $luuid, $grow, 'owner', 'l-s2');
-check('season: second season', (int) $s2['season'] === 2 && (int) $s2['previous_id'] === (int) $league['id'] && $s2['status'] === 'setup');
-$old = $L->summary($a, $L->repo()->byId((int) $league['id']), 'owner');
-check('season: old league no longer offers new season', !in_array('newSeason', $old['actions'], true));
-check('season: new season only from latest league', throws(fn () => $L->newSeason($a, $luuid, $grow, 'owner', 'l-s2-dup')));
-check('season: replay returns same season', (int) $L->newSeason($a, $luuid, $grow, 'owner', 'l-s2')['id'] === (int) $s2['id']);
-$hub = $S->hub($a, $guuid);
-check('hub: past seasons', $hub['league']['season'] === 2 && count($hub['seasons']) === 1 && $hub['seasons'][0]['winner']['publicId'] === $pid('gra'));
-$L->cancel($a, (string) $s2['uuid'], 'owner');
-check('season: cancelled frees group', $L->repo()->openIn((int) $grow['id']) === null);
-
-// Schedule: kruhová metoda.
-use App\Social\Messages\Leagues\LeagueSchedule;
-foreach ([2, 4, 5, 8] as $n) {
-    $ps = range(1, $n);
-    $fx = LeagueSchedule::roundRobin($ps, 2, 7);
-    $pairs = [];
-    foreach ($fx as $f) {
-        $pairs[] = min($f['home'], $f['away']) . '-' . max($f['home'], $f['away']);
-    }
-    $perRound = [];
-    foreach ($fx as $f) {
-        $perRound[$f['round']][] = $f['home'];
-        $perRound[$f['round']][] = $f['away'];
-    }
-    $noDouble = array_reduce($perRound, fn ($ok, $r) => $ok && count($r) === count(array_unique($r)), true);
-    check("schedule {$n}: double round robin", count($fx) === $n * ($n - 1) && count(array_unique($pairs)) === $n * ($n - 1) / 2 && $noDouble);
-}
 
 // Odchod ze skupiny: vlastník předá skupinu.
 $G->leave($a, $guuid);

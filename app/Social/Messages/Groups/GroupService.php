@@ -7,12 +7,13 @@ namespace App\Social\Messages\Groups;
 use App\Safety\SafetyShield;
 use App\Social\Messages\MessageRepository;
 use App\Social\SocialNotFound;
+use App\Social\SocialPhotoStorage;
 use App\Social\SocialPeople;
 use Closure;
 use InvalidArgumentException;
 
 /**
- * Skupinové konverzace: založení, členové a role, přejmenování, odchod.
+ * Skupinové konverzace: založení, členové a role, přejmenování, fotka skupiny, odchod.
  * Přidávat smí jen správce (owner, admin) a jen svoje přátele, se kterými není v blokaci.
  * Každá změna pošle do skupiny systémovou událost (`system_event`).
  */
@@ -33,6 +34,7 @@ final class GroupService
         private readonly SocialPeople $people,
         private readonly ?SafetyShield $shield = null,
         ?Closure $push = null,
+        private readonly SocialPhotoStorage $photos = new SocialPhotoStorage(),
     ) {
         $this->push = $push ?? static function (int $from, int $to, string $conversation, string $text): void {
             \App\Social\SocialPush::make()->group($from, $to, $conversation, $text);
@@ -79,7 +81,7 @@ final class GroupService
         [$id, $created] = $this->repo->transaction(fn (): array => $this->repo->createGroup($viewer, $clientKey, $title, $members, gmdate('Y-m-d H:i:s')));
         $row = $this->repo->conversationById($id) ?? throw new SocialNotFound('Skupina neexistuje.');
         if ($created) {
-            $this->event($id, 'group-created:' . $row['uuid'], 'group_created', $this->name($viewer) . ' založil skupinu „' . $title . '“.', 'person.3.fill');
+            $this->event($id, 'group-created:' . $row['uuid'], 'group_created', $this->name($viewer) . ' založil skupinu „' . $title . '“.', 'person.3.fill', $viewer);
             foreach ($members as $member) {
                 ($this->push)($viewer, $member, (string) $row['uuid'], 'tě přidal do skupiny „' . $title . '“.');
             }
@@ -120,7 +122,7 @@ final class GroupService
         });
         if ($added !== []) {
             $names = implode(', ', array_map(fn (int $id): string => $this->name($id), $added));
-            $this->event((int) $group['id'], 'group-added:' . $group['uuid'] . ':' . implode('-', $added) . ':' . microtime(true), 'member_added', $this->name($viewer) . ' přidal: ' . $names . '.', 'person.badge.plus');
+            $this->event((int) $group['id'], 'group-added:' . $group['uuid'] . ':' . implode('-', $added) . ':' . microtime(true), 'member_added', $this->name($viewer) . ' přidal: ' . $names . '.', 'person.badge.plus', $viewer);
             foreach ($added as $member) {
                 ($this->push)($viewer, $member, (string) $group['uuid'], 'tě přidal do skupiny „' . $group['title'] . '“.');
             }
@@ -146,7 +148,7 @@ final class GroupService
             throw new InvalidArgumentException('Tohoto člena odebrat nemůžeš.');
         }
         $this->repo->updateMember((int) $group['id'], $target, ['left_at' => gmdate('Y-m-d H:i:s'), 'role' => 'member', 'chat_seen_at' => null, 'typing_at' => null]);
-        $this->event((int) $group['id'], 'group-removed:' . $group['uuid'] . ':' . $target . ':' . microtime(true), 'member_removed', $this->name($viewer) . ' odebral ' . $this->name($target) . '.', 'person.badge.minus');
+        $this->event((int) $group['id'], 'group-removed:' . $group['uuid'] . ':' . $target . ':' . microtime(true), 'member_removed', $this->name($viewer) . ' odebral ' . $this->name($target) . '.', 'person.badge.minus', $viewer);
     }
 
     /** Odchod ze skupiny. Odchází-li zakladatel, vlastnictví převezme nejstarší správce, jinak nejstarší člen. */
@@ -164,7 +166,7 @@ final class GroupService
                 }
             }
         });
-        $this->event((int) $group['id'], 'group-left:' . $group['uuid'] . ':' . $viewer . ':' . microtime(true), 'member_left', $this->name($viewer) . ' opustil skupinu.', 'figure.walk');
+        $this->event((int) $group['id'], 'group-left:' . $group['uuid'] . ':' . $viewer . ':' . microtime(true), 'member_left', $this->name($viewer) . ' opustil skupinu.', 'figure.walk', $viewer);
     }
 
     public function rename(int $viewer, string $uuid, string $title): void
@@ -176,7 +178,40 @@ final class GroupService
         }
         $this->shield()->rates()->hit($viewer, 'group_rename', 20, 3600);
         $this->repo->updateConversation((int) $group['id'], ['title' => $title]);
-        $this->event((int) $group['id'], 'group-renamed:' . $group['uuid'] . ':' . md5($title) . ':' . microtime(true), 'renamed', $this->name($viewer) . ' přejmenoval skupinu na „' . $title . '“.', 'pencil');
+        $this->event((int) $group['id'], 'group-renamed:' . $group['uuid'] . ':' . md5($title) . ':' . microtime(true), 'renamed', $this->name($viewer) . ' přejmenoval skupinu na „' . $title . '“.', 'pencil', $viewer);
+    }
+
+    /**
+     * Správce nastaví fotku skupiny (`$tmpFile`), nebo ji odebere (`null`).
+     * Fotka se znovu zakóduje na čtverec 512 px; stará se smaže až po uložení nové.
+     */
+    public function setAvatar(int $viewer, string $uuid, ?string $tmpFile): void
+    {
+        [$group] = $this->admin($viewer, $uuid);
+        $old = is_string($group['avatar_path'] ?? null) && $group['avatar_path'] !== '' ? (string) $group['avatar_path'] : null;
+        if ($tmpFile === null && $old === null) {
+            return;
+        }
+        $this->shield()->rates()->hit($viewer, 'group_avatar', 20, 3600);
+        $new = $tmpFile !== null ? $this->photos->storeGroupAvatar((int) $group['id'], $tmpFile) : null;
+        try {
+            $this->repo->updateConversation((int) $group['id'], ['avatar_path' => $new]);
+        } catch (\Throwable $e) {
+            $this->photos->delete($new);
+            throw $e;
+        }
+        $this->photos->delete($old);
+        $this->event((int) $group['id'], 'group-avatar:' . $group['uuid'] . ':' . microtime(true), 'avatar',
+            $this->name($viewer) . ($new !== null ? ' změnil fotku skupiny.' : ' odebral fotku skupiny.'), 'photo', $viewer);
+    }
+
+    /** Soubor fotky skupiny pro člena (absolutní cesta), nebo null. */
+    public function avatarFile(int $viewer, string $uuid): ?string
+    {
+        [$group] = $this->member($viewer, $uuid);
+        $path = $group['avatar_path'] ?? null;
+
+        return is_string($path) && $path !== '' ? $this->photos->absolute($path) : null;
     }
 
     /** Zakladatel jmenuje nebo sesadí správce (`admin` | `member`). */
@@ -222,6 +257,10 @@ final class GroupService
 
         return [
             'title' => (string) $group['title'],
+            // Adresa se mění s každou novou fotkou (verze z cesty), aby se nevzala stará z mezipaměti.
+            'avatar' => is_string($group['avatar_path'] ?? null) && $group['avatar_path'] !== ''
+                ? '/api/v1/social/groups/' . $group['uuid'] . '/avatar?v=' . substr(sha1((string) $group['avatar_path']), 0, 10)
+                : null,
             'members' => $list,
             'memberCount' => count($list),
             'role' => $role,
@@ -307,14 +346,14 @@ final class GroupService
         return $title;
     }
 
-    private function event(int $conversationId, string $clientId, string $type, string $text, string $icon): void
+    private function event(int $conversationId, string $clientId, string $type, string $text, string $icon, ?int $actor = null): void
     {
         if ($this->postSystem !== null) {
             // client_id má nejvýš 64 znaků: dlouhé klíče (uuid + id + čas) se zkrátí hashem.
             if (strlen($clientId) > 64) {
                 $clientId = explode(':', $clientId, 2)[0] . ':' . sha1($clientId);
             }
-            ($this->postSystem)($conversationId, $clientId, 'system_event', ['type' => $type, 'text' => $text, 'icon' => $icon]);
+            ($this->postSystem)($conversationId, $clientId, 'system_event', ['type' => $type, 'text' => $text, 'icon' => $icon, 'actor' => $actor]);
         }
     }
 

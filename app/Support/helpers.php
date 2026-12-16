@@ -52,15 +52,6 @@ function record_challenge_match(int $userId, string $clientId): void
     } catch (Throwable $e) {
         error_log('record_battle_match: ' . $e->getMessage());
     }
-    // Group League: dohraný online zápas ligy dostane výsledek, tabulka se přepočítá.
-    try {
-        (new App\Social\Messages\MessageService(
-            new App\Social\Messages\MessageRepository(social_db()),
-            new App\Social\SocialPeople(db())
-        ))->leagues()->recordMatch($clientId);
-    } catch (Throwable $e) {
-        error_log('record_league_match: ' . $e->getMessage());
-    }
     // Watch Together: sdílené karty dohraného zápasu uzavřou tipy.
     try {
         (new App\Social\Messages\MessageService(

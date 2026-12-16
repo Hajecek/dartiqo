@@ -9,8 +9,6 @@ use App\Social\Messages\Battles\BattleRepository;
 use App\Social\Messages\Battles\BattleService;
 use App\Social\Messages\Duels\DuelRepository;
 use App\Social\Messages\Duels\DuelService;
-use App\Social\Messages\Leagues\LeagueRepository;
-use App\Social\Messages\Leagues\LeagueService;
 use App\Social\Messages\Watch\WatchProviders;
 use App\Social\Messages\Watch\WatchService;
 use App\Social\Messages\MessageRepository;
@@ -35,7 +33,6 @@ final class MessageCards
         private readonly BattleRepository $battleRepo,
         private readonly ?DuelService $duels = null,
         private readonly ?PairStreaks $streaks = null,
-        private readonly ?LeagueService $leagues = null,
         private readonly ?MessageRepository $messages = null,
         private readonly ?WatchService $watch = null,
     ) {
@@ -48,9 +45,7 @@ final class MessageCards
         $streaks = new PairStreaks($social);
         $duels = new DuelService(new DuelRepository($social), $messages, $people, $main, $streaks);
 
-        $leagues = new LeagueService(new LeagueRepository($social), $messages, $people, $main);
-
-        return new self(new BattleService($repo, $messages, $people, $main), new PlayerStats($main), $people, $repo, $duels, $streaks, $leagues, $messages,
+        return new self(new BattleService($repo, $messages, $people, $main), new PlayerStats($main), $people, $repo, $duels, $streaks, $messages,
             new WatchService($social, $messages, WatchProviders::make($main, $people), $people));
     }
 
@@ -74,11 +69,6 @@ final class MessageCards
         return $this->watch ?? throw new \LogicException('Watch Together není zapojený.');
     }
 
-    public function leagues(): LeagueService
-    {
-        return $this->leagues ?? throw new \LogicException('Group League není zapojená.');
-    }
-
     /** @return array<string, MessageCard> */
     public function cards(): array
     {
@@ -91,7 +81,6 @@ final class MessageCards
                 new StatsCard($this->stats),
                 new SystemEventCard(),
                 ...($this->duels === null ? [] : [new DuelCard($this->duels), new DuelResultCard()]),
-                ...($this->leagues === null || $this->messages === null ? [] : [new LeagueCard($this->leagues, $this->messages), new LeagueResultCard($this->leagues)]),
                 ...($this->watch === null ? [] : [new WatchMatchCard($this->watch)]),
             ] as $card) {
                 $this->cards[$card->kind()] = $card;
@@ -115,8 +104,6 @@ final class MessageCards
         'system_event' => SystemEventCard::class,
         'daily_duel' => DuelCard::class,
         'duel_result' => DuelResultCard::class,
-        'league' => LeagueCard::class,
-        'league_result' => LeagueResultCard::class,
         'watch_match' => WatchMatchCard::class,
     ];
 
