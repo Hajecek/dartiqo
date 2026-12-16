@@ -288,7 +288,7 @@ final class RadarJobs
                     $this->logFailure('website_import', (string) $url, 'Ověření: ' . $e->getMessage(), $runId, $id);
                 }
             }
-            if (!$checked && $this->hub->providers->usable('openai_web_search')) {
+            if (!$checked && $this->hub->settings->bool('verify_with_ai') && $this->hub->providers->usable('openai_web_search')) {
                 // Facebook a nedostupné weby: cílené ověření přes web search (bez přihlášení, jen veřejný obsah).
                 try {
                     /** @var SearchProvider $search */

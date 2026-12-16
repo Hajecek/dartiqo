@@ -342,6 +342,7 @@ test('AI Discovery: kandidáti projdou pipeline, usage se účtuje podle skuteč
 test('překročený rozpočet: žádné placené volání, discovery se zastaví', function (): void {
     $hub = fresh();
     $hub->providers->setEnabled('openai_web_search', true, 1);
+    $hub->settings->set('queries_per_run', 2, 1);
     $hub->settings->set('daily_budget_usd', 0, 1);
     $out = $hub->runner()->run('ai_discovery', 'manual', 1);
     same('done', $out['status']);
@@ -520,6 +521,18 @@ test('AI hledání: steel dotazy v každém kraji a mají přednost', function (
     same(14, count_rows("SELECT COUNT(DISTINCT region) c FROM tournament_search_queries WHERE channel = 'facebook' AND country_code = 'CZ' AND dart_type = 'STEEL' AND city IS NULL AND region IS NOT NULL"), 'Facebook v každém kraji');
     $next = $hub->planner->next('web', 8);
     same(8, count(array_filter($next, static fn (array $q): bool => $q['dart_type'] === 'STEEL')));
+});
+
+test('úsporný režim: bez nastavení žádné placené hledání ani AI ověřování', function (): void {
+    $hub = fresh();
+    $hub->providers->setEnabled('openai_web_search', true, 1);
+    $hub->providers->setEnabled('facebook_discovery', true, 1);
+    $GLOBALS['ai_reply'] = static fn (array $body): array => aiReply(['tournaments' => [], 'sources' => []], 3);
+    $hub->runner()->run('ai_discovery', 'manual', 1);
+    $hub->runner()->run('facebook_discovery', 'manual', 1);
+    ingest($hub, facts(['source_url' => 'https://www.facebook.com/events/42']), 'facebook_discovery', 60);
+    $hub->runner()->run('verification', 'manual', 1);
+    same(0, count($GLOBALS['ai_calls']), 'žádné volání OpenAI');
 });
 
 // ---------------------------------------------------------------- Hledání, sdílení, admin
