@@ -8,7 +8,7 @@ use App\Tournaments\Ingest\Deduplicator;
 use App\Tournaments\Ingest\ImportContext;
 use App\Tournaments\Radar\Providers\SearchProvider;
 use App\Tournaments\Radar\Providers\SourceProvider;
-use App\Tournaments\Radar\Providers\TurnajeOrgProvider;
+use App\Tournaments\Radar\Providers\ListingProvider;
 use App\Tournaments\Radar\Providers\WebsiteImportProvider;
 use App\Tournaments\Support\SafeHttp;
 use App\Tournaments\Support\Text;
@@ -142,8 +142,8 @@ final class RadarJobs
     /** Nový zdroj navržený AI nebo adminem; začíná jako pending (aktivuje se až po ověření). */
     public function addSource(string $name, string $url, string $kind, string $by, int $trust = 45, string $status = 'pending'): bool
     {
-        if (TurnajeOrgProvider::handles($url)) {
-            return false; // celý turnaje.org pokrývá jeden zdroj s vlastním providerem
+        if (SourceCatalog::listingFor($url) !== null) {
+            return false; // web s přehledem pokrývá jeden zdroj s vlastním providerem
         }
         try {
             SafeHttp::assertPublicUrl($url);
@@ -211,7 +211,7 @@ final class RadarJobs
                 $fb = $this->hub->providers->get('facebook_discovery');
                 $result = $fb->search(['query' => 'site:' . Text::normalizeUrl((string) $source['url']) . ' turnaj šipky', 'text' => 'site:' . Text::normalizeUrl((string) $source['url']) . ' turnaj šipky ' . date('Y'), 'country_code' => $source['country_code']], $runId);
             } else {
-                $key = in_array($source['provider'], ['website_import', 'calendar_import', 'rss_import', 'turnaje_org'], true) ? (string) $source['provider'] : 'website_import';
+                $key = in_array($source['provider'], ['website_import', 'calendar_import', 'rss_import', ...array_keys(SourceCatalog::LISTINGS)], true) ? (string) $source['provider'] : 'website_import';
                 if (!$this->hub->providers->enabled($key)) {
                     throw new ProviderUnavailable('Provider ' . $key . ' je vypnutý.', false);
                 }
@@ -269,8 +269,10 @@ final class RadarJobs
             $before = (string) $t['status'];
             $url = $t['primary_source_url'];
             $checked = false;
-            if (TurnajeOrgProvider::handles($url === null ? null : (string) $url) || $this->hub->db->fetch("SELECT 1 FROM tournament_source_links WHERE tournament_id = ? AND provider = 'turnaje_org' LIMIT 1", [$id]) !== null) {
-                // Turnaje.org se ověřuje novým čtením přehledu; detail zakazuje robots.txt a AI kontrola by byla zbytečný náklad.
+            $listings = array_keys(SourceCatalog::LISTINGS);
+            $in = implode(',', array_fill(0, count($listings), '?'));
+            if (SourceCatalog::listingFor($url === null ? null : (string) $url) !== null || $this->hub->db->fetch("SELECT 1 FROM tournament_source_links WHERE tournament_id = ? AND provider IN ({$in}) LIMIT 1", [$id, ...$listings]) !== null) {
+                // Turnaje z přehledů (turnaje.org, ČŠO) se ověřují novým čtením přehledu; AI kontrola by byla zbytečný náklad.
                 $checked = true;
                 $stats['listed'] = ($stats['listed'] ?? 0) + 1;
             }
@@ -433,8 +435,8 @@ final class RadarJobs
         if ($src['source_type'] === 'facebook_page') {
             return ['status' => 'pending', 'verification_note' => 'Facebook stránku ověř ručně (veřejná stránka pořadatele?) a pak ji aktivuj.'];
         }
-        if (TurnajeOrgProvider::handles($url)) {
-            return $this->verifyTurnajeOrg($src);
+        if (($listing = SourceCatalog::listingFor($url)) !== null) {
+            return $this->verifyListing($src, $listing);
         }
         try {
             SafeHttp::assertPublicUrl($url);
@@ -476,24 +478,24 @@ final class RadarJobs
         ];
     }
 
-    /** Turnaje.org: jen hlavní zdroj čte přehled; další adresy webu jsou duplicitní (detaily navíc zakazuje robots.txt). */
-    private function verifyTurnajeOrg(array $src): array
+    /** Web s přehledem (turnaje.org, ČŠO): jen hlavní zdroj čte přehled; další adresy webu jsou duplicitní. */
+    private function verifyListing(array $src, string $key): array
     {
-        if (Text::urlHash((string) $src['url']) !== Text::urlHash(TurnajeOrgProvider::SOURCE_URL)) {
-            return ['status' => 'blocked', 'verification_note' => 'Turnaje.org se čte jako jeden zdroj „Turnaje.org“ (přehled s obdobím); tahle adresa je duplicitní.', 'last_error' => null];
+        /** @var ListingProvider $p */
+        $p = $this->hub->providers->get($key);
+        if (SourceCatalog::listingKey((string) $src['url']) !== $key) {
+            return ['status' => 'blocked', 'verification_note' => 'Tento web se čte jako jeden zdroj „' . $p->label() . '“; tahle adresa je duplicitní.', 'last_error' => null];
         }
-        /** @var TurnajeOrgProvider $p */
-        $p = $this->hub->providers->get('turnaje_org');
         try {
             $rows = $p->probe();
         } catch (ProviderUnavailable $e) {
             return ['status' => $e->retryable ? 'failed' : 'blocked', 'verification_note' => mb_substr($e->getMessage(), 0, 200), 'last_error' => mb_substr($e->getMessage(), 0, 500)];
         }
         if ($rows === 0) {
-            return ['status' => 'pending', 'verification_note' => 'Přehled Turnaje ŽIVĚ je prázdný nebo se změnila jeho podoba, zkontroluj ručně.', 'last_error' => null];
+            return ['status' => 'pending', 'verification_note' => 'Přehled je prázdný nebo se změnila jeho podoba, zkontroluj ručně.', 'last_error' => null];
         }
 
-        return ['status' => 'active', 'verification_note' => 'Přehled Turnaje ŽIVĚ: ' . $rows . ' turnajů na první stránce.', 'provider' => 'turnaje_org', 'structured_url' => null, 'structured_kind' => null, 'last_error' => null];
+        return ['status' => 'active', 'verification_note' => $p->label() . ': ' . $rows . ' turnajů na první stránce.', 'provider' => $key, 'structured_url' => null, 'structured_kind' => null, 'last_error' => null];
     }
 
     private function logFailure(string $provider, ?string $url, string $message, ?int $runId, ?int $tournamentId = null): void

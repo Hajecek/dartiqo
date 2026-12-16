@@ -16,7 +16,7 @@ use App\Tournaments\Support\SafeHttp;
  * při každém běhu). Detaily turnajů robots.txt zakazuje, proto se nestahují; odkaz na detail se jen uloží
  * jako zdroj pro uživatele. Bez AI. Jméno rozhodčího a počty přihlášených hráčů se neukládají.
  */
-final class TurnajeOrgProvider implements SourceProvider
+final class TurnajeOrgProvider implements ListingProvider
 {
     public const BASE = 'https://turnaje.org/turnaje-zive';
     /** Hlavní zdroj v katalogu; ostatní adresy turnaje.org se jako samostatné zdroje nepřidávají. */
@@ -65,6 +65,11 @@ final class TurnajeOrgProvider implements SourceProvider
     public function unavailableReason(): ?string
     {
         return null;
+    }
+
+    public static function sourceUrl(): string
+    {
+        return self::SOURCE_URL;
     }
 
     public static function handles(?string $url): bool

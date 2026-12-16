@@ -480,6 +480,47 @@ test('turnaje.org: jen jeden zdroj; detail i další adresy webu se nepřidají 
     same('blocked', $hub->db->fetch('SELECT status FROM tournament_sources WHERE id = ?', [$id])['status']);
 });
 
+test('termínovka ČŠO: steel turnaje ze všech stránek, bez duplicit, s prodlevou podle robots', function (): void {
+    $hub = fresh();
+    $day = static fn (int $d): string => (new DateTimeImmutable('now', new DateTimeZone('Europe/Prague')))->modify("+{$d} days")->format('Y-m-d');
+    $row = static fn (string $date, string $title, string $place, string $level): string => '<tr><td class="views-field views-field-field-termin"><span property="dc:date" content="' . $date . 'T00:00:00+01:00">x</span></td>'
+        . '<td class="views-field views-field-field-akce active"> ' . $title . ' </td><td class="views-field views-field-field-misto"> ' . $place . ' </td>'
+        . '<td class="views-field views-field-field-kategorie views-align-center"> ' . $level . ' </td><td></td><td></td></tr>';
+    $urls = [];
+    SafeHttp::fake(static function (string $url, array $o) use (&$urls, $row, $day): array {
+        $urls[] = $url;
+        if (!str_contains($url, '/terminovka/')) {
+            return ['status' => 404, 'body' => '', 'type' => 'text/plain', 'headers' => []];
+        }
+        $body = str_contains($url, 'page=1')
+            ? '<table>' . $row($day(20), 'Mistrovství České republiky družstev', '', '') . '</table>'
+            : '<table>' . $row($day(4), 'Český pohár 1.', 'Neratovice', 'II.') . $row($day(6), 'Open Olomouc', 'Olomouc', 'IV. Open') . $row($day(6), 'Open Plzeň - OPIXE', 'Plzeň', 'IV. Open') . '</table><a href="/terminovka/aktualni?order=field_termin&amp;sort=asc&amp;page=1">2</a>';
+
+        return ['status' => 200, 'body' => $body, 'type' => 'text/html', 'headers' => [], 'url' => $url];
+    });
+    $src = $hub->db->fetch("SELECT * FROM tournament_sources WHERE url = 'https://www.czechdarts.org/terminovka/aktualni'");
+    same('cso_terminovka', $src['provider']);
+    $hub->jobs()->refreshSources(microtime(true) + 30, (int) $src['id']);
+    same('active', $hub->db->fetch('SELECT status FROM tournament_sources WHERE id = ?', [(int) $src['id']])['status']);
+    $hub->jobs()->scanSource((int) $src['id'], null);
+    same(4, count_rows('SELECT COUNT(*) c FROM tournaments'), 'čtyři akce, dva Openy ve stejný den zvlášť');
+    same(4, count_rows("SELECT COUNT(*) c FROM tournaments WHERE dart_type = 'STEEL' AND start_time IS NULL"));
+    same('cup', $hub->db->fetch("SELECT category FROM tournaments WHERE title = 'Český pohár 1.'")['category']);
+    same(null, $hub->db->fetch("SELECT city FROM tournaments WHERE title LIKE 'Mistrovství%'")['city'], 'chybějící místo se nedomýšlí');
+    $hub->db->query('UPDATE tournament_sources SET content_hash = NULL');
+    $hub->jobs()->scanSource((int) $src['id'], null);
+    same(4, count_rows('SELECT COUNT(*) c FROM tournaments'), 'opakovaný běh bez duplicit');
+    ok(!$hub->jobs()->addSource('ČŠO termínovka', 'https://czechdarts.org/terminovka/aktualni?order=field_misto&sort=asc', 'calendar', 'openai_web_search'));
+});
+
+test('AI hledání: steel dotazy v každém kraji a mají přednost', function (): void {
+    $hub = fresh();
+    same(14, count_rows("SELECT COUNT(DISTINCT region) c FROM tournament_search_queries WHERE channel = 'web' AND country_code = 'CZ' AND dart_type = 'STEEL' AND region IS NOT NULL AND city IS NULL"), 'všech 14 krajů');
+    same(14, count_rows("SELECT COUNT(DISTINCT region) c FROM tournament_search_queries WHERE channel = 'facebook' AND country_code = 'CZ' AND dart_type = 'STEEL' AND city IS NULL AND region IS NOT NULL"), 'Facebook v každém kraji');
+    $next = $hub->planner->next('web', 8);
+    same(8, count(array_filter($next, static fn (array $q): bool => $q['dart_type'] === 'STEEL')));
+});
+
 // ---------------------------------------------------------------- Hledání, sdílení, admin
 
 test('vyhledávání: okruh, typ, víkend, mapa (bbox) a testovací data skrytá', function (): void {

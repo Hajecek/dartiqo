@@ -40,6 +40,14 @@ final class QueryPlanner
                     [$term, $type] = $terms[($i + $offset) % count($terms)];
                     $added += $this->add($term . ' ' . $region, 'web', $code, $region, null, $type, $lang, 60);
                 }
+                // Steel zvlášť v každém kraji (web i veřejné události na Facebooku).
+                foreach ($terms as [$term, $type]) {
+                    if ($type === 'STEEL') {
+                        $added += $this->add($term . ' ' . $region, 'web', $code, $region, null, 'STEEL', $lang, 65);
+                        $added += $this->add('site:facebook.com/events ' . $term . ' ' . $region, 'facebook', $code, $region, null, 'STEEL', $lang, 60);
+                        break;
+                    }
+                }
                 foreach ($cities as $j => $city) {
                     [$term, $type] = $terms[($i + $j) % count($terms)];
                     $added += $this->add($term . ' ' . $city, 'web', $code, $region, $city, $type, $lang, $j === 0 ? 55 : 45);
@@ -86,12 +94,14 @@ final class QueryPlanner
             return [];
         }
         $countries = $this->settings->list('countries');
+        $focus = $this->settings->string('focus_dart_type');
+        $focus = in_array($focus, ['STEEL', 'SOFT'], true) ? $focus : '';
         $in = $countries === [] ? "''" : implode(',', array_fill(0, count($countries), '?'));
 
         return $this->db->fetchAll(
             "SELECT * FROM tournament_search_queries WHERE active = 1 AND channel = ? AND (country_code IS NULL OR country_code IN ({$in}))
-             ORDER BY (origin = 'custom') DESC, last_run_at IS NOT NULL, last_run_at ASC, priority DESC, id ASC LIMIT " . (int) $limit,
-            [$channel, ...$countries]
+             ORDER BY (origin = 'custom') DESC, last_run_at IS NOT NULL, (dart_type <=> ?) DESC, last_run_at ASC, priority DESC, id ASC LIMIT " . (int) $limit,
+            [$channel, ...$countries, $focus === '' ? '-' : $focus]
         );
     }
 
