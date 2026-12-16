@@ -192,6 +192,8 @@ $done = $social->fetch('SELECT * FROM social_battles WHERE uuid = ?', [$uuid]);
 check('battle: completed by server result', $done['status'] === 'completed' && (int) $done['winner_id'] === $a && $done['open_key'] === null);
 $resultMsg = $social->fetch('SELECT * FROM social_messages WHERE id = ?', [(int) $done['result_message_id']]);
 check('battle: system result message', $resultMsg !== null && $resultMsg['kind'] === 'match_result' && (int) $resultMsg['author_id'] === 0);
+check('battle: finished match counts to pair streak', $social->query("SELECT COUNT(*) FROM social_pair_activity WHERE source = 'match' AND ref = ?", [$matchId])->fetchColumn() == 1);
+check('battle: result has verified game shot effect', (array_column($S->messages($a, $conv, null, null)['messages'], null, 'id')[$resultMsg['uuid']]['effect'] ?? null) === ['key' => 'game_shot', 'verified' => true]);
 $page = array_column($S->messages($b, $conv, null, null)['messages'], null, 'id');
 $res = $page[$resultMsg['uuid']] ?? null;
 check('battle: result card for opponent', $res !== null && $res['system'] === true && $res['mine'] === false

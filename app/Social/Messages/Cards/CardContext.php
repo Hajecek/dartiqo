@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Social\Messages\Cards;
 
 use App\Social\Messages\Battles\BattleRepository;
+use App\Social\Messages\Duels\DuelRepository;
 use App\Social\SocialPeople;
 
 /**
@@ -21,11 +22,18 @@ final class CardContext
     private array $users = [];
     /** @var array<int, array<string, mixed>> */
     private array $battles = [];
+    /** @var array<int, true> */
+    private array $wantDuels = [];
+    /** @var array<int, array<string, mixed>> */
+    private array $duels = [];
+    /** @var array<int, array<int, array<string, mixed>>> pokusy duelů: [duel_id => [user_id => pokus]] */
+    private array $attempts = [];
 
     public function __construct(
         public readonly int $viewer,
         private readonly SocialPeople $people,
         private readonly BattleRepository $battleRepo,
+        private readonly ?DuelRepository $duelRepo = null,
     ) {
     }
 
@@ -43,8 +51,25 @@ final class CardContext
         }
     }
 
+    public function wantDuel(int $id): void
+    {
+        if ($id > 0 && !isset($this->duels[$id])) {
+            $this->wantDuels[$id] = true;
+        }
+    }
+
     public function load(): void
     {
+        if ($this->wantDuels !== [] && $this->duelRepo !== null) {
+            $ids = array_keys($this->wantDuels);
+            foreach ($this->duelRepo->byIds($ids) as $id => $duel) {
+                $this->duels[$id] = $duel;
+                $this->wantUser((int) $duel['challenger_id']);
+                $this->wantUser((int) $duel['opponent_id']);
+            }
+            $this->attempts += $this->duelRepo->attemptsFor($ids) + array_fill_keys($ids, []);
+            $this->wantDuels = [];
+        }
         if ($this->wantBattles !== []) {
             foreach ($this->battleRepo->byIds(array_keys($this->wantBattles)) as $id => $battle) {
                 $this->battles[$id] = $battle;
@@ -79,5 +104,22 @@ final class CardContext
         }
 
         return $this->battles[$id] ?? null;
+    }
+
+    /** @return array<string, mixed>|null */
+    public function duel(int $id): ?array
+    {
+        if (!isset($this->duels[$id])) {
+            $this->wantDuel($id);
+            $this->load();
+        }
+
+        return $this->duels[$id] ?? null;
+    }
+
+    /** @return array<int, array<string, mixed>> pokusy duelu podle hráče */
+    public function attempts(int $duelId): array
+    {
+        return $this->attempts[$duelId] ?? [];
     }
 }

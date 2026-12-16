@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_scripts_social_battles_sweep_php", "label": "social-battles-sweep.php", "file_type": "code", "source_file": "scripts/social-battles-sweep.php", "source_location": "L1"}], "edges": [], "raw_calls": [], "php_type_table": {"path": "$graphify-root$/scripts/social-battles-sweep.php", "table": {"service": "MessageService"}}}

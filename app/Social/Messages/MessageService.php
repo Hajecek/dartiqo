@@ -14,6 +14,7 @@ use App\Social\SocialMediaStorage;
 use App\Social\SocialNotFound;
 use App\Social\SocialPeople;
 use App\Social\SocialPhotoStorage;
+use App\Social\SocialPush;
 use InvalidArgumentException;
 
 /** Zprávy 1:1: odeslání, konverzace s hráčem a pravidla „kdo komu smí psát“. */
@@ -66,7 +67,10 @@ final class MessageService
         if ($this->cards === null) {
             $this->cards = MessageCards::make(social_db(), db(), $this->people);
         }
-        $this->cards->battles()->setPostSystem(fn (int $conversationId, string $clientId, string $kind, array $attachment): int => $this->postSystem($conversationId, $clientId, $kind, $attachment));
+        $post = fn (int $conversationId, string $clientId, string $kind, array $attachment): int => $this->postSystem($conversationId, $clientId, $kind, $attachment);
+        $this->cards->battles()->setPostSystem($post);
+        $this->cards->duels()->setPostSystem($post);
+        $this->cards->streaks()->setPostSystem($post);
 
         return $this->cards;
     }
@@ -138,6 +142,15 @@ final class MessageService
 
             return $this->result($from, $existing);
         }
+        // Efekt zprávy (180, bullseye…) volí odesílatel jen u textu, fotky a videa.
+        $effect = $input['effect'] ?? null;
+        if ($effect !== null && $effect !== '') {
+            if (!is_string($effect) || !in_array($effect, MessageReactions::EFFECTS, true) || !in_array($kind, ['text', 'photo', 'video'], true)) {
+                throw new InvalidArgumentException('Tento efekt zprávy neznáme.');
+            }
+        } else {
+            $effect = null;
+        }
         // U přílohy je text nepovinný popisek.
         $text = $kind === 'text' ? self::cleanBody($body) : self::cleanCaption($body);
         $recipientEarly = $card === null ? null : $this->people->userByPublicId($toPublicId);
@@ -192,6 +205,9 @@ final class MessageService
             throw $e;
         }
 
+        if ($effect !== null) {
+            social_db()->query('UPDATE social_messages SET effect = ? WHERE id = ? AND effect IS NULL', [$effect, $messageId]);
+        }
         $row = $this->repo->messageById($messageId) ?? throw new SocialNotFound('Zpráva neexistuje.');
         if (isset($attachment['path']) && (MessageAttachments::decode($row)['path'] ?? null) !== $attachment['path']) {
             // Souběžné opakování se stejným client_id uložilo zprávu první: vlastní média nejsou potřeba.
@@ -803,10 +819,28 @@ final class MessageService
             }
         }
 
+        $duels = $cards->duels();
+        $duelRows = array_map(fn (array $d): array => $duels->settle($d), $duels->repo()->inConversation((int) $row['id'], ['open', 'completed'], 12));
+        $duelAttempts = $duels->repo()->attemptsFor(array_map(static fn (array $d): int => (int) $d['id'], $duelRows));
+        $activeDuels = [];
+        $recentDuels = [];
+        foreach ($duelRows as $duel) {
+            $view = Duels\DuelView::present($duel, $duelAttempts[(int) $duel['id']] ?? [], $viewer, $context->user(...));
+            if ($view['status'] === 'open') {
+                $activeDuels[] = $view;
+            } elseif ($view['status'] === 'completed' && count($recentDuels) < 5) {
+                $recentDuels[] = $view;
+            }
+        }
+
         return [
             'me' => $context->user($viewer),
             'other' => $context->user($other),
             'friends' => in_array($other, $this->people->friendIds($viewer), true),
+            'activeDuels' => $activeDuels,
+            'recentDuels' => $recentDuels,
+            'streak' => $cards->streaks()->details((int) $row['id']),
+            'streakNotifications' => (bool) (($this->repo->member((int) $row['id'], $viewer) ?? [])['streak_notifications'] ?? true),
             'headToHead' => (new HeadToHead(db()))->between($viewer, $other),
             'activeBattles' => $active,
             'scheduledBattles' => $scheduled,
@@ -834,6 +868,83 @@ final class MessageService
     public function battleMessage(int $viewer, array $battle): ?array
     {
         return $battle['message_id'] === null ? null : $this->freshPayload($viewer, (int) $battle['message_id']);
+    }
+
+    /** Duel pro klienta z pohledu hráče. @param array<string, mixed> $duel @return array<string, mixed> */
+    public function duelPayload(int $viewer, array $duel): array
+    {
+        $context = $this->cards()->context($viewer);
+        $attempts = $this->cards()->duels()->repo()->attemptsFor([(int) $duel['id']])[(int) $duel['id']] ?? [];
+
+        return Duels\DuelView::present($duel, $attempts, $viewer, $context->user(...));
+    }
+
+    /**
+     * Duel s mým pokusem pro obrazovku hry: zapsané náhozy a stav spočítaný serverem (další cíl, skóre).
+     *
+     * @param array<string, mixed> $duel
+     * @return array<string, mixed>
+     */
+    public function duelPlay(int $viewer, array $duel): array
+    {
+        $attempt = $this->cards()->duels()->repo()->attempt((int) $duel['id'], $viewer);
+        $visits = $attempt === null ? [] : (json_decode((string) $attempt['visits'], true) ?: []);
+        $state = Duels\DuelChallenges::state((string) $duel['challenge'], (int) $duel['seed'], $visits);
+
+        return [
+            'duel' => $this->duelPayload($viewer, $duel),
+            'attempt' => $attempt === null ? null : [
+                'visits' => $visits,
+                'state' => $state,
+                'finished' => $attempt['status'] === 'finished',
+            ],
+        ];
+    }
+
+    /** Aktuální podoba zprávy s kartou duelu. @param array<string, mixed> $duel @return array<string, mixed>|null */
+    public function duelMessage(int $viewer, array $duel): ?array
+    {
+        return $duel['message_id'] === null ? null : $this->freshPayload($viewer, (int) $duel['message_id']);
+    }
+
+    /**
+     * Reakce na zprávu (null = odebrat). Reagovat jde v konverzaci, kde jsem účastník, na nesmazanou zprávu.
+     *
+     * @return array<string, mixed> aktuální podoba zprávy
+     */
+    public function react(int $viewer, string $messageUuid, ?string $reaction): array
+    {
+        $message = $this->repo->messageByUuid(trim($messageUuid)) ?? throw new SocialNotFound('Zpráva neexistuje.');
+        $conversation = $this->repo->conversationById((int) $message['conversation_id']) ?? throw new SocialNotFound('Konverzace neexistuje.');
+        $this->participant($viewer, (string) $conversation['uuid']);
+        if ($conversation['state'] !== 'active') {
+            throw new InvalidArgumentException('Reagovat jde až po přijetí žádosti.');
+        }
+        if ($message['deleted_at'] !== null) {
+            throw new InvalidArgumentException('Na smazanou zprávu reagovat nejde.');
+        }
+        if ($reaction !== null && !MessageReactions::valid($reaction)) {
+            throw new InvalidArgumentException('Tuhle reakci neznáme.');
+        }
+        $this->shield()->rates()->hit($viewer, 'message_reaction', 120, 60);
+        $changed = (new MessageReactions(social_db()))->set((int) $message['id'], $viewer, $reaction);
+        if ($changed) {
+            $this->repo->touchMessage((int) $message['id']);
+            $author = (int) $message['author_id'];
+            if ($reaction !== null && $author !== $viewer && $author !== self::SYSTEM_AUTHOR) {
+                SocialPush::make()->reaction($viewer, $author, (string) $conversation['uuid'], (string) $message['uuid'],
+                    'reaguje ' . MessageReactions::label($reaction) . ' na tvou zprávu.');
+            }
+        }
+
+        return $this->freshPayload($viewer, (int) $message['id']);
+    }
+
+    /** Upozornění na milníky společné série v konverzaci (zapnout / vypnout). */
+    public function setStreakNotifications(int $viewer, string $conversationUuid, bool $on): void
+    {
+        [$row] = $this->participant($viewer, $conversationUuid);
+        $this->repo->updateMember((int) $row['id'], $viewer, ['streak_notifications' => $on ? 1 : 0]);
     }
 
     /** Příjemce přijme žádost: konverzace se přesune do konverzací a oba si můžou psát. */
@@ -1077,6 +1188,9 @@ final class MessageService
             'last' => $last === null ? null : $this->messagePayloads($viewer, [$last], self::displayName($author))[0],
             'unread' => $last !== null && (int) $last['author_id'] !== $viewer && $last['deleted_at'] === null && (int) ($mine['last_read_message_id'] ?? 0) < (int) $last['id'],
             'muted' => (bool) ($mine['muted'] ?? false),
+            // Dart Streak dvojice (hlavička chatu) a jestli o ní chci push.
+            'streak' => $this->cards()->streaks()->summary($id),
+            'streakNotifications' => (bool) ($mine['streak_notifications'] ?? true),
             // Dokud žádost nikdo nepřijal, pisatel neví, jestli ji druhý četl.
             'otherLastReadCursor' => $outgoing || ($theirs['last_read_message_id'] ?? null) === null ? null : (int) $theirs['last_read_message_id'],
             'updatedAt' => self::iso((string) ($row['last_message_at'] ?? $row['created_at'])),
@@ -1105,12 +1219,13 @@ final class MessageService
         $quoted = $this->repo->messagesByIds($replyIds);
         $invites = $this->attachments()->inviteStates(MessageAttachments::inviteIds($rows));
         $smart = $this->presentCards($viewer, $rows);
+        $reactions = (new MessageReactions(social_db()))->forMessages(array_map(static fn (array $r): int => (int) $r['id'], $rows), $viewer);
 
-        return array_map(static function (array $row) use ($viewer, $quoted, $otherName, $invites, $smart): array {
+        return array_map(static function (array $row) use ($viewer, $quoted, $otherName, $invites, $smart, $reactions): array {
             $q = ($row['reply_to_id'] ?? null) === null || $row['deleted_at'] !== null || ($row['hidden_at'] ?? null) !== null
                 ? null : ($quoted[(int) $row['reply_to_id']] ?? null);
 
-            return self::messagePayload($viewer, $row, $q, $otherName, $invites, $smart);
+            return self::messagePayload($viewer, $row, $q, $otherName, $invites, $smart, $reactions[(int) $row['id']] ?? []);
         }, $rows);
     }
 
@@ -1162,7 +1277,8 @@ final class MessageService
      * @return array<string, mixed>
      */
     /** @param array<int, array<string, mixed>> $invites stavy pozvánek (MessageInvites::states) */
-    private static function messagePayload(int $viewer, array $row, ?array $quoted = null, ?string $otherName = null, array $invites = [], array $smart = []): array
+    /** @param list<array{key: string, count: int, mine: bool}> $reactions */
+    private static function messagePayload(int $viewer, array $row, ?array $quoted = null, ?string $otherName = null, array $invites = [], array $smart = [], array $reactions = []): array
     {
         // Smazaná jen pro mě: zástupná bublina bez textu, citace i štítku. `deleted` je true kvůli starším
         // aplikacím (ukážou „Zpráva byla smazána“ místo prázdné bubliny), nová aplikace čte `hiddenForMe`.
@@ -1196,6 +1312,9 @@ final class MessageService
             'attachment' => $deleted ? null : (array_key_exists((int) $row['id'], $smart) ? $smart[(int) $row['id']] : MessageAttachments::present($row, $invites)),
             // Zpráva od serveru (výsledek zápasu, událost), ne od druhého hráče.
             'system' => (int) $row['author_id'] === self::SYSTEM_AUTHOR,
+            // Reakce [{key, count, mine}] a efekt zprávy {key, verified} (ověřený = spočítal ho server).
+            'reactions' => $deleted ? [] : $reactions,
+            'effect' => $deleted ? null : MessageReactions::effect($row, $smart[(int) $row['id']] ?? null),
             'createdAt' => self::iso((string) $row['created_at']),
             'edited' => !$deleted && ($row['edited_at'] ?? null) !== null,
             'replyTo' => $hidden ? null : $reply,
