@@ -1,0 +1,2192 @@
+{
+  "_trend_preview.php": {
+    "mtime": 1797431910.2263541,
+    "seen": 1797437273.1859279,
+    "ast_hash": "7a7073d6d5ef6978fa8bf6ba15853a68",
+    "semantic_hash": ""
+  },
+  "app/Career/CareerEngine.php": {
+    "mtime": 1797431910.2266004,
+    "seen": 1797437273.18593,
+    "ast_hash": "117c94fa5ee30cf0bbffc91110683967",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/CalendarEngine.php": {
+    "mtime": 1797431910.2268364,
+    "seen": 1797437273.185931,
+    "ast_hash": "8c71b9c56a6e79374f86261977a6d2d1",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/CareerCalibration.php": {
+    "mtime": 1797431910.2269368,
+    "seen": 1797437273.185932,
+    "ast_hash": "63bd7b12eca7efe766c66aff1960359e",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/CareerChronicle.php": {
+    "mtime": 1797431910.227001,
+    "seen": 1797437273.185932,
+    "ast_hash": "655e526e530106ef190a7b6d724e01c5",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/CareerPhotos.php": {
+    "mtime": 1797431910.2270586,
+    "seen": 1797437273.185933,
+    "ast_hash": "956431a9805964add3b8ef257823ffe5",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/CareerQueries.php": {
+    "mtime": 1797431910.227228,
+    "seen": 1797437273.185934,
+    "ast_hash": "e7869af2ffaa5327b7702534bb8ca3db",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/CareerRules.php": {
+    "mtime": 1797431910.227369,
+    "seen": 1797437273.185935,
+    "ast_hash": "64512b843afaeac4bef54a9f6dc2b6b8",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/CareerStateReader.php": {
+    "mtime": 1797431910.2277071,
+    "seen": 1797437273.185936,
+    "ast_hash": "3965ac73178c6a99b3a9833c37bf5cb9",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/CareerWorld.php": {
+    "mtime": 1797431910.2279181,
+    "seen": 1797437273.185936,
+    "ast_hash": "c948ad619ac5e1741dd534b95c69e6a9",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/DartAI.php": {
+    "mtime": 1797431910.2281072,
+    "seen": 1797437273.185936,
+    "ast_hash": "63a6ff34a38a491079f1f43041ab66f6",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/DartiqoStatsReader.php": {
+    "mtime": 1797431910.228288,
+    "seen": 1797437273.185937,
+    "ast_hash": "52c6215ef255e762b5df6369b8facb93",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/FinanceEngine.php": {
+    "mtime": 1797431910.2283738,
+    "seen": 1797437273.185937,
+    "ast_hash": "1b2e495205e249e2085e2dedb816db72",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/MatchEngine.php": {
+    "mtime": 1797431910.2285457,
+    "seen": 1797437273.185938,
+    "ast_hash": "d88e882f35571fb7b8d4ebcff1597b80",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/MatchSimulator.php": {
+    "mtime": 1797431910.2286398,
+    "seen": 1797437273.185938,
+    "ast_hash": "a5d85416047c3b06759b43b5e1eb2ad0",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/NewsArticleWriter.php": {
+    "mtime": 1797431910.2288704,
+    "seen": 1797437273.1859388,
+    "ast_hash": "7e204732b625bd8ffecdfef009fccd3b",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/PlayerProfileFactory.php": {
+    "mtime": 1797431910.2290494,
+    "seen": 1797437273.1859388,
+    "ast_hash": "bc34d6d63779c38433c3dfb0b1f66319",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/QualificationEngine.php": {
+    "mtime": 1797431910.2292323,
+    "seen": 1797437273.1859388,
+    "ast_hash": "4de7f565037e5a631540fb1d62672f8d",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/RankingEngine.php": {
+    "mtime": 1797431910.2293296,
+    "seen": 1797437273.18594,
+    "ast_hash": "5876ebf605fad904fe1dae91df8c89c5",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/SaveGameEngine.php": {
+    "mtime": 1797431910.2294984,
+    "seen": 1797437273.18594,
+    "ast_hash": "cb46a74dc8b80c7c428a6feb3a0b2e5f",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/SeasonCloser.php": {
+    "mtime": 1797431910.2297566,
+    "seen": 1797437273.185941,
+    "ast_hash": "5aa34f1126a67b7755499cfed3997088",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/SeasonEngine.php": {
+    "mtime": 1797431910.229958,
+    "seen": 1797437273.185941,
+    "ast_hash": "719bbbbd7d10cc622a061f31140ab139",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/TournamentEngine.php": {
+    "mtime": 1797431910.2302582,
+    "seen": 1797437273.185942,
+    "ast_hash": "b0af0f342da9325f21fb4b5563122bc9",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/TournamentStages.php": {
+    "mtime": 1797431910.2304456,
+    "seen": 1797437273.185942,
+    "ast_hash": "656eae5ed6ff6bb80e38ace31d909632",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/VisitSimulator.php": {
+    "mtime": 1797431910.2305362,
+    "seen": 1797437273.1859431,
+    "ast_hash": "506da11565638381cb862ce73d600274",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/WorldGenerator.php": {
+    "mtime": 1797431910.2307127,
+    "seen": 1797437273.1859431,
+    "ast_hash": "b4829f29d86d57d31da9a868cd23b2fa",
+    "semantic_hash": ""
+  },
+  "app/Career/Engine/WorldSeeder.php": {
+    "mtime": 1797431910.2308097,
+    "seen": 1797437273.185944,
+    "ast_hash": "66f999fdc6fdf3ad6944069c5d18d2f8",
+    "semantic_hash": ""
+  },
+  "app/Career/Http/CareerJson.php": {
+    "mtime": 1797431910.2309184,
+    "seen": 1797437273.185944,
+    "ast_hash": "562bb7309d85a4e26a7169e4a312f723",
+    "semantic_hash": ""
+  },
+  "app/Career/Http/CareerViews.php": {
+    "mtime": 1797431910.2309892,
+    "seen": 1797437273.185944,
+    "ast_hash": "3fbeb6e50eda138a06cf7a9d9cd0b5b9",
+    "semantic_hash": ""
+  },
+  "app/Career/Import/PdcCatalogAdapter.php": {
+    "mtime": 1797431910.2311072,
+    "seen": 1797437273.185945,
+    "ast_hash": "046b7d3174d13f9f1b6a420ec8febf0f",
+    "semantic_hash": ""
+  },
+  "app/Career/Import/PdcDataImporter.php": {
+    "mtime": 1797431910.2312615,
+    "seen": 1797437273.185945,
+    "ast_hash": "ee246fa90f7f7c9393f14e5217416caf",
+    "semantic_hash": ""
+  },
+  "app/Career/Import/PdcDatasetValidator.php": {
+    "mtime": 1797431910.2314422,
+    "seen": 1797437273.185945,
+    "ast_hash": "d5649e0711b9bc874f2e371aedc6ae2c",
+    "semantic_hash": ""
+  },
+  "app/Career/Support/CareerAccess.php": {
+    "mtime": 1797431910.2316597,
+    "seen": 1797437273.1859462,
+    "ast_hash": "90b791ac16f738cf9b6f7031cb3f85e9",
+    "semantic_hash": ""
+  },
+  "app/Career/Support/CareerDiagnostics.php": {
+    "mtime": 1797431910.2318337,
+    "seen": 1797437273.1859462,
+    "ast_hash": "102172018d434dd0f57a3353c6064237",
+    "semantic_hash": ""
+  },
+  "app/Career/Support/CareerException.php": {
+    "mtime": 1797431910.2319765,
+    "seen": 1797437273.185947,
+    "ast_hash": "5316eb254698fa77c8f36fe2b0d95cb2",
+    "semantic_hash": ""
+  },
+  "app/Career/Support/CareerInput.php": {
+    "mtime": 1797431910.2320604,
+    "seen": 1797437273.185947,
+    "ast_hash": "85745ea30e50d1187c85a0f709d01827",
+    "semantic_hash": ""
+  },
+  "app/Career/Support/CareerMigrator.php": {
+    "mtime": 1797431910.232136,
+    "seen": 1797437273.185947,
+    "ast_hash": "37c8af586970bfe4c34cc6d89167c637",
+    "semantic_hash": ""
+  },
+  "app/Career/Support/DeterministicRandom.php": {
+    "mtime": 1797431910.2322698,
+    "seen": 1797437273.185948,
+    "ast_hash": "6311f215462ef206c685921a38baee70",
+    "semantic_hash": ""
+  },
+  "app/Career/Support/GameDate.php": {
+    "mtime": 1797431910.232326,
+    "seen": 1797437273.185948,
+    "ast_hash": "873800fa0421b1a139fac3d437864710",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/ApiController.php": {
+    "mtime": 1797431910.2327416,
+    "seen": 1797437273.1859488,
+    "ast_hash": "d858f24f6345b77b1d546ba75fb61102",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/AuthController.php": {
+    "mtime": 1797431910.232849,
+    "seen": 1797437273.1859488,
+    "ast_hash": "304dec51acbcf45bcd1450a5ac7c8233",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/CareerController.php": {
+    "mtime": 1797431910.2329373,
+    "seen": 1797437273.1859488,
+    "ast_hash": "797f0a987399ae3af93ba2989958483a",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/DeviceController.php": {
+    "mtime": 1797431910.2330034,
+    "seen": 1797437273.18595,
+    "ast_hash": "27a5a911a1003be6a76efb019d5d744e",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/FriendController.php": {
+    "mtime": 1797431910.2330709,
+    "seen": 1797437273.185951,
+    "ast_hash": "e5a8504b245b8cd7a280932883f15db1",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/LiveMatchController.php": {
+    "mtime": 1797431910.233148,
+    "seen": 1797437273.185951,
+    "ast_hash": "9fc3e07beb8c32657abef2caf7eff53e",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/MatchController.php": {
+    "mtime": 1797431910.2332323,
+    "seen": 1797437273.185951,
+    "ast_hash": "a2c332c37c0122f7da9bda8e9b39e485",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/MomentController.php": {
+    "mtime": 1797431910.2333918,
+    "seen": 1797437273.185952,
+    "ast_hash": "707fbfec654693c5447b82a87f8f68f0",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/OnlineMatchController.php": {
+    "mtime": 1797431910.2334757,
+    "seen": 1797437273.185952,
+    "ast_hash": "abbc8ac7e9054a41c0fa36c8732ecda3",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/PeopleController.php": {
+    "mtime": 1797431910.233539,
+    "seen": 1797437273.1859531,
+    "ast_hash": "ba5833c1b00e7c0b2083c46544cc62a5",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/RankedController.php": {
+    "mtime": 1797431910.2336662,
+    "seen": 1797437273.1859531,
+    "ast_hash": "2f178c8cff1fd838a960f368b10bdad3",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/SafetyController.php": {
+    "mtime": 1797431910.2337925,
+    "seen": 1797437273.1859531,
+    "ast_hash": "ddf364f102d02480852d09249cee1a94",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/SocialController.php": {
+    "mtime": 1797431910.2343173,
+    "seen": 1797437273.185954,
+    "ast_hash": "5a2038770de4d587ee16d80389a332a5",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Api/SocialMessagesController.php": {
+    "mtime": 1797435868.5865915,
+    "seen": 1797437273.185954,
+    "ast_hash": "63b404ed4ae588ebe80ff9cd88e780e0",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Web/AuthController.php": {
+    "mtime": 1797431910.2346923,
+    "seen": 1797437273.185955,
+    "ast_hash": "849891a3e6b0f2436e42eff1c02e31ee",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Web/CareerController.php": {
+    "mtime": 1797431910.2347956,
+    "seen": 1797437273.185955,
+    "ast_hash": "a9f5fe57ab3008a6cab4db43a34b9e80",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Web/FriendController.php": {
+    "mtime": 1797431910.2348926,
+    "seen": 1797437273.185955,
+    "ast_hash": "f1d118d2641b13358f14e8e25cbc89b2",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Web/GameController.php": {
+    "mtime": 1797431910.234966,
+    "seen": 1797437273.185956,
+    "ast_hash": "4f4986a9b94769934307eb9deec3a29f",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Web/LiveController.php": {
+    "mtime": 1797431910.2350314,
+    "seen": 1797437273.185956,
+    "ast_hash": "21f5f08b28726c880694d420925f26a5",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Web/PageController.php": {
+    "mtime": 1797431910.2351897,
+    "seen": 1797437273.1859572,
+    "ast_hash": "8c7a4ebe872e0bed5c1f5c2b9f506155",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Web/ProfileController.php": {
+    "mtime": 1797431910.2352805,
+    "seen": 1797437273.1859572,
+    "ast_hash": "36ffa6489247b5d30f057bf85c605124",
+    "semantic_hash": ""
+  },
+  "app/Controllers/Web/SafetyAdminController.php": {
+    "mtime": 1797431910.235356,
+    "seen": 1797437273.1859572,
+    "ast_hash": "3f855272df36d5ade6892d7fc64e7b51",
+    "semantic_hash": ""
+  },
+  "app/Core/Application.php": {
+    "mtime": 1797431910.2354765,
+    "seen": 1797437273.185958,
+    "ast_hash": "9dd7b1e851aa36f0d56c1328ff6eca1d",
+    "semantic_hash": ""
+  },
+  "app/Core/Auth.php": {
+    "mtime": 1797431910.2356293,
+    "seen": 1797437273.185958,
+    "ast_hash": "7f90c2aee9c7c46a2fbff40758d74c6d",
+    "semantic_hash": ""
+  },
+  "app/Core/Database.php": {
+    "mtime": 1797431910.2358353,
+    "seen": 1797437273.1859589,
+    "ast_hash": "41e98304900f38d79662c3c5708a2f85",
+    "semantic_hash": ""
+  },
+  "app/Core/Request.php": {
+    "mtime": 1797431910.2359087,
+    "seen": 1797437273.1859589,
+    "ast_hash": "4d4a610bba24e469223c9b7f3d63d016",
+    "semantic_hash": ""
+  },
+  "app/Core/Router.php": {
+    "mtime": 1797431910.2359746,
+    "seen": 1797437273.1859589,
+    "ast_hash": "fc7bddc0187bba91a786c0cbc0984e59",
+    "semantic_hash": ""
+  },
+  "app/Core/View.php": {
+    "mtime": 1797431910.2360349,
+    "seen": 1797437273.18596,
+    "ast_hash": "18370606e40601470b8d4efded49502d",
+    "semantic_hash": ""
+  },
+  "app/Repositories/ApiTokenRepository.php": {
+    "mtime": 1797431910.2361445,
+    "seen": 1797437273.18596,
+    "ast_hash": "7dca54be5704816a4dc60611ab3be183",
+    "semantic_hash": ""
+  },
+  "app/Repositories/FcmTokenRepository.php": {
+    "mtime": 1797431910.2362113,
+    "seen": 1797437273.185961,
+    "ast_hash": "e866670fbb2eb1fe8f62137d279af5d9",
+    "semantic_hash": ""
+  },
+  "app/Repositories/FriendRepository.php": {
+    "mtime": 1797431910.2362833,
+    "seen": 1797437273.185961,
+    "ast_hash": "b5b8a78ca9e71f464557dc6dd1bd64f4",
+    "semantic_hash": ""
+  },
+  "app/Repositories/MatchRepository.php": {
+    "mtime": 1797431910.2364566,
+    "seen": 1797437273.185962,
+    "ast_hash": "d23b1295dfe5f81a623d6d667419d789",
+    "semantic_hash": ""
+  },
+  "app/Repositories/MomentRepository.php": {
+    "mtime": 1797431910.2366061,
+    "seen": 1797437273.185962,
+    "ast_hash": "afabeaa6a1ea29bc7e06f626bda52332",
+    "semantic_hash": ""
+  },
+  "app/Repositories/OnlineMatchRepository.php": {
+    "mtime": 1797431910.2371492,
+    "seen": 1797437273.185962,
+    "ast_hash": "5dd9dafdde5a21556992907eccde11b2",
+    "semantic_hash": ""
+  },
+  "app/Repositories/RankedRepository.php": {
+    "mtime": 1797431910.2372668,
+    "seen": 1797437273.185963,
+    "ast_hash": "c7b415c213899f3d031ced74cfef244d",
+    "semantic_hash": ""
+  },
+  "app/Repositories/UserRepository.php": {
+    "mtime": 1797431910.2373476,
+    "seen": 1797437273.185963,
+    "ast_hash": "11289d64a58bbeca348765ab7d0300f8",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/AvatarAdapter.php": {
+    "mtime": 1797431910.237481,
+    "seen": 1797437273.185963,
+    "ast_hash": "49095cc3679d0ad76150a6359abb76b6",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/BioAdapter.php": {
+    "mtime": 1797431910.2375531,
+    "seen": 1797437273.185964,
+    "ast_hash": "802abeaf32986b80c8ab0441a9b55535",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/CommentAdapter.php": {
+    "mtime": 1797431910.2379212,
+    "seen": 1797437273.185964,
+    "ast_hash": "cf3e8fe27e2bc6bc177afb693dde0dce",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/ContentAdapter.php": {
+    "mtime": 1797431910.237993,
+    "seen": 1797437273.185965,
+    "ast_hash": "46641cac2263b994d4c6224cdf35fe69",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/MessageAdapter.php": {
+    "mtime": 1797431910.2382448,
+    "seen": 1797437273.185965,
+    "ast_hash": "7f3d76acf452f89baa6820a329177be5",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/PostAdapter.php": {
+    "mtime": 1797431910.2386208,
+    "seen": 1797437273.185965,
+    "ast_hash": "993724cd157bf99206049fe60f0639a4",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/ProfileAdapter.php": {
+    "mtime": 1797431910.2387102,
+    "seen": 1797437273.185966,
+    "ast_hash": "8623d39f43b61be3823525709294e4b6",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/ProfileNameAdapter.php": {
+    "mtime": 1797431910.2390726,
+    "seen": 1797437273.185966,
+    "ast_hash": "211e053f0b6f3c774dc89863d4075fa6",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/ReporterScoped.php": {
+    "mtime": 1797431910.2394245,
+    "seen": 1797437273.1859672,
+    "ast_hash": "c2cb24e04c2ad06e0f82be36a4003a8e",
+    "semantic_hash": ""
+  },
+  "app/Safety/Adapters/StoryAdapter.php": {
+    "mtime": 1797431910.2395067,
+    "seen": 1797437273.1859672,
+    "ast_hash": "c3d8b3a128e9016d6232674a7c50c5c6",
+    "semantic_hash": ""
+  },
+  "app/Safety/Admin/AccountActions.php": {
+    "mtime": 1797431910.2396343,
+    "seen": 1797437273.1859682,
+    "ast_hash": "cebc1f4f88996ed08e4dec4812058b1c",
+    "semantic_hash": ""
+  },
+  "app/Safety/Admin/KeywordRepository.php": {
+    "mtime": 1797431910.239714,
+    "seen": 1797437273.1859682,
+    "ast_hash": "81b80332066eb3526417eb4f671dbeda",
+    "semantic_hash": ""
+  },
+  "app/Safety/Admin/SettingsEditor.php": {
+    "mtime": 1797431910.2400553,
+    "seen": 1797437273.1859689,
+    "ast_hash": "415d3fcb3c737e9a2f95de47b98d46f9",
+    "semantic_hash": ""
+  },
+  "app/Safety/Admin/TrustCenter.php": {
+    "mtime": 1797431910.2401721,
+    "seen": 1797437273.1859689,
+    "ast_hash": "aca209e34f7d3b7e5f37cd13612134f5",
+    "semantic_hash": ""
+  },
+  "app/Safety/AuditLog.php": {
+    "mtime": 1797431910.2402933,
+    "seen": 1797437273.1859689,
+    "ast_hash": "abf06e6a36b2662852a1b90f8751cded",
+    "semantic_hash": ""
+  },
+  "app/Safety/Community/AppealService.php": {
+    "mtime": 1797431910.2404163,
+    "seen": 1797437273.1859698,
+    "ast_hash": "5100d9c3a626054638e5647c7f999bc5",
+    "semantic_hash": ""
+  },
+  "app/Safety/Community/BlockService.php": {
+    "mtime": 1797431910.2404761,
+    "seen": 1797437273.1859698,
+    "ast_hash": "5266fbd1443736a5b3c32db5cbb4e4a4",
+    "semantic_hash": ""
+  },
+  "app/Safety/Community/ModerationActions.php": {
+    "mtime": 1797431910.2406232,
+    "seen": 1797437273.185971,
+    "ast_hash": "9c469971fbf65fd6275b10f9d948f5e8",
+    "semantic_hash": ""
+  },
+  "app/Safety/Community/ReportService.php": {
+    "mtime": 1797431910.2408333,
+    "seen": 1797437273.185971,
+    "ast_hash": "1ebea298192649cd2af0db1ad4b7eeab",
+    "semantic_hash": ""
+  },
+  "app/Safety/ContentSnapshot.php": {
+    "mtime": 1797431910.2408953,
+    "seen": 1797437273.185971,
+    "ast_hash": "99061f330f5cd6f4b594938b5a8281a0",
+    "semantic_hash": ""
+  },
+  "app/Safety/Decision/DecisionEngine.php": {
+    "mtime": 1797431910.2410011,
+    "seen": 1797437273.185972,
+    "ast_hash": "9f85f01d32bde06b1ca927989046cb72",
+    "semantic_hash": ""
+  },
+  "app/Safety/Exceptions/ContentRejectedException.php": {
+    "mtime": 1797431910.2411,
+    "seen": 1797437273.185972,
+    "ast_hash": "56fe83e8bea91432a4134131bdee3d3c",
+    "semantic_hash": ""
+  },
+  "app/Safety/Exceptions/ForbiddenException.php": {
+    "mtime": 1797431910.2411606,
+    "seen": 1797437273.185972,
+    "ast_hash": "9d69dfa6488724aa470a90bb315bb485",
+    "semantic_hash": ""
+  },
+  "app/Safety/Exceptions/RateLimitedException.php": {
+    "mtime": 1797431910.2412934,
+    "seen": 1797437273.185973,
+    "ast_hash": "aa5506685ebf01c33d0456457bd0375c",
+    "semantic_hash": ""
+  },
+  "app/Safety/Exceptions/RestrictedException.php": {
+    "mtime": 1797431910.2413583,
+    "seen": 1797437273.185973,
+    "ast_hash": "bf47a6f39c0e6b545e00f597c51e5ad9",
+    "semantic_hash": ""
+  },
+  "app/Safety/Exceptions/SafetyException.php": {
+    "mtime": 1797431910.241422,
+    "seen": 1797437273.1859741,
+    "ast_hash": "836ea7603aad0be6db1c464f3cf0acbe",
+    "semantic_hash": ""
+  },
+  "app/Safety/Media/ExternalTools.php": {
+    "mtime": 1797431910.2415245,
+    "seen": 1797437273.1859741,
+    "ast_hash": "ab6f8a5303ad30eebf191add668bab76",
+    "semantic_hash": ""
+  },
+  "app/Safety/Media/ImageInspector.php": {
+    "mtime": 1797431910.2416022,
+    "seen": 1797437273.1859741,
+    "ast_hash": "21d660fd4d29ca2330eb5e336d749bb8",
+    "semantic_hash": ""
+  },
+  "app/Safety/Media/Ocr.php": {
+    "mtime": 1797431910.2416565,
+    "seen": 1797437273.185975,
+    "ast_hash": "be1995ccbb5ce9df876241b905aef1b6",
+    "semantic_hash": ""
+  },
+  "app/Safety/Media/VideoInspector.php": {
+    "mtime": 1797431910.2417111,
+    "seen": 1797437273.185975,
+    "ast_hash": "600318cab0b8c295e0f0e75dfbb6ded4",
+    "semantic_hash": ""
+  },
+  "app/Safety/ModerationState.php": {
+    "mtime": 1797431910.241764,
+    "seen": 1797437273.185976,
+    "ast_hash": "e32710f6d555358c60dae773a16ae370",
+    "semantic_hash": ""
+  },
+  "app/Safety/Providers/ModerationProvider.php": {
+    "mtime": 1797431910.2418487,
+    "seen": 1797437273.185976,
+    "ast_hash": "d106e22ad91bb394c81d276a1c68e5fb",
+    "semantic_hash": ""
+  },
+  "app/Safety/Providers/OpenAiModeration.php": {
+    "mtime": 1797431910.2419224,
+    "seen": 1797437273.185976,
+    "ast_hash": "b4beede77a6122fbccb6c4a536eb4b69",
+    "semantic_hash": ""
+  },
+  "app/Safety/Providers/OpenAiTranscriber.php": {
+    "mtime": 1797431910.2419746,
+    "seen": 1797437273.185977,
+    "ast_hash": "32300da1963f664b953ba03de4d0f0b8",
+    "semantic_hash": ""
+  },
+  "app/Safety/Providers/ProviderRejected.php": {
+    "mtime": 1797431910.2420237,
+    "seen": 1797437273.185977,
+    "ast_hash": "ed9e34584ee2ab101039c21d268ce521",
+    "semantic_hash": ""
+  },
+  "app/Safety/Providers/ProviderUnavailable.php": {
+    "mtime": 1797431910.2420776,
+    "seen": 1797437273.1859782,
+    "ast_hash": "12bad3e7c52456d7717bd08fba44b7dc",
+    "semantic_hash": ""
+  },
+  "app/Safety/Quarantine.php": {
+    "mtime": 1797431910.2422168,
+    "seen": 1797437273.1859782,
+    "ast_hash": "c3d80f70daaead69d353fc325a183ade",
+    "semantic_hash": ""
+  },
+  "app/Safety/SafetyMaintenance.php": {
+    "mtime": 1797431910.2423081,
+    "seen": 1797437273.1859782,
+    "ast_hash": "6994ced7bcb0b6f07906992e51bbc069",
+    "semantic_hash": ""
+  },
+  "app/Safety/SafetySettings.php": {
+    "mtime": 1797431910.242537,
+    "seen": 1797437273.185979,
+    "ast_hash": "ad411747d243140c9d18356db7e83589",
+    "semantic_hash": ""
+  },
+  "app/Safety/SafetyShield.php": {
+    "mtime": 1797431910.2427619,
+    "seen": 1797437273.185979,
+    "ast_hash": "eb327580f3ad4024dd8b9dc3dabe2ae5",
+    "semantic_hash": ""
+  },
+  "app/Safety/Severity.php": {
+    "mtime": 1797431910.2428396,
+    "seen": 1797437273.185979,
+    "ast_hash": "6d2a9903c4131288440b7bf838bc1623",
+    "semantic_hash": ""
+  },
+  "app/Safety/Spam/RateLimiter.php": {
+    "mtime": 1797431910.2430801,
+    "seen": 1797437273.1859798,
+    "ast_hash": "a13d331ef71e851bc60ae09cf32141be",
+    "semantic_hash": ""
+  },
+  "app/Safety/Spam/SpamGuard.php": {
+    "mtime": 1797431910.243166,
+    "seen": 1797437273.1859798,
+    "ast_hash": "d285c764172551ddb58738ed62f001a9",
+    "semantic_hash": ""
+  },
+  "app/Safety/Strikes/StrikeService.php": {
+    "mtime": 1797431910.2433295,
+    "seen": 1797437273.185981,
+    "ast_hash": "55b37a4a3e17db0de4ac9a72bcd1d784",
+    "semantic_hash": ""
+  },
+  "app/Safety/Text/ProfanityFilter.php": {
+    "mtime": 1797431910.2434578,
+    "seen": 1797437273.185981,
+    "ast_hash": "f6acd761fd258eb585cb822eefefbabb",
+    "semantic_hash": ""
+  },
+  "app/Safety/Text/TextNormalizer.php": {
+    "mtime": 1797431910.243564,
+    "seen": 1797437273.185981,
+    "ast_hash": "e5fd3264b9512cd11a11dcde8db571af",
+    "semantic_hash": ""
+  },
+  "app/Services/AvatarStorage.php": {
+    "mtime": 1797431910.2437043,
+    "seen": 1797437273.185982,
+    "ast_hash": "8318d7e54c857712d1705d42d752025f",
+    "semantic_hash": ""
+  },
+  "app/Services/FileResponse.php": {
+    "mtime": 1797431910.2437744,
+    "seen": 1797437273.185982,
+    "ast_hash": "f05caac0a6d860faeea0a0ff1dcabf0d",
+    "semantic_hash": ""
+  },
+  "app/Services/FriendDossier.php": {
+    "mtime": 1797431910.243846,
+    "seen": 1797437273.185983,
+    "ast_hash": "35dac7c1cf8717e41bc3465a9bc4fa6a",
+    "semantic_hash": ""
+  },
+  "app/Services/FriendNotifier.php": {
+    "mtime": 1797431910.2439106,
+    "seen": 1797437273.185983,
+    "ast_hash": "1fa6f13d95a043edf2ea749bdb3aa606",
+    "semantic_hash": ""
+  },
+  "app/Services/LiveMatchPayload.php": {
+    "mtime": 1797431910.243976,
+    "seen": 1797437273.185983,
+    "ast_hash": "967260de8d43195514991082b1c2ff0d",
+    "semantic_hash": ""
+  },
+  "app/Services/MatchInsights.php": {
+    "mtime": 1797431910.244221,
+    "seen": 1797437273.185984,
+    "ast_hash": "faad684b9ea7e0220b11610ff6eefd45",
+    "semantic_hash": ""
+  },
+  "app/Services/MatchPayload.php": {
+    "mtime": 1797431910.2443743,
+    "seen": 1797437273.185984,
+    "ast_hash": "81cfdb011dcec670a650f001b6bf62ff",
+    "semantic_hash": ""
+  },
+  "app/Services/MatchStats.php": {
+    "mtime": 1797431910.2444644,
+    "seen": 1797437273.185984,
+    "ast_hash": "9e7565f83f761090d671472a798a897e",
+    "semantic_hash": ""
+  },
+  "app/Services/MomentPayload.php": {
+    "mtime": 1797431910.244542,
+    "seen": 1797437273.185985,
+    "ast_hash": "1832b68e3d2e1429a87b19fce329f944",
+    "semantic_hash": ""
+  },
+  "app/Services/MomentStorage.php": {
+    "mtime": 1797431910.2446067,
+    "seen": 1797437273.185985,
+    "ast_hash": "27b3ff3697bd0935593a45d3b94417cf",
+    "semantic_hash": ""
+  },
+  "app/Services/OnlineMatchException.php": {
+    "mtime": 1797431910.2446718,
+    "seen": 1797437273.185986,
+    "ast_hash": "3ae0fb1e293a522329e03d6d8dfa8950",
+    "semantic_hash": ""
+  },
+  "app/Services/OnlinePresence.php": {
+    "mtime": 1797431910.2447414,
+    "seen": 1797437273.185986,
+    "ast_hash": "a238ad2fe6f05ffb67809647e87ec43a",
+    "semantic_hash": ""
+  },
+  "app/Services/OnlineX01.php": {
+    "mtime": 1797431910.244873,
+    "seen": 1797437273.185986,
+    "ast_hash": "e05c0ac5f632c56d81fe9f7bbb8b9cf3",
+    "semantic_hash": ""
+  },
+  "app/Services/PlayerXp.php": {
+    "mtime": 1797431910.2449508,
+    "seen": 1797437273.185987,
+    "ast_hash": "49514edd611ee8b6d3573b67faf93acf",
+    "semantic_hash": ""
+  },
+  "app/Services/ProfileService.php": {
+    "mtime": 1797431910.2450461,
+    "seen": 1797437273.185987,
+    "ast_hash": "431d45d2e032f872da6ea5cb4893029c",
+    "semantic_hash": ""
+  },
+  "app/Services/PushService.php": {
+    "mtime": 1797431910.2453396,
+    "seen": 1797437273.1859882,
+    "ast_hash": "a4e484809225a8259eac369ebe3c2e5f",
+    "semantic_hash": ""
+  },
+  "app/Services/RankedLeagues.php": {
+    "mtime": 1797431910.245532,
+    "seen": 1797437273.1859882,
+    "ast_hash": "ac02e3f83ebc9c00b0763e4d4f8eb4b3",
+    "semantic_hash": ""
+  },
+  "app/Social/ChallengeRecorder.php": {
+    "mtime": 1797431910.2456532,
+    "seen": 1797437273.1859882,
+    "ast_hash": "a6c32bd1c49d2b7364d81b91479244f0",
+    "semantic_hash": ""
+  },
+  "app/Social/MatchAudit.php": {
+    "mtime": 1797431910.245731,
+    "seen": 1797437273.1859891,
+    "ast_hash": "2dc49b1790d8c2e766646f005327ca1e",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Battles/BattleRepository.php": {
+    "mtime": 1797432223.4926195,
+    "seen": 1797437273.1859891,
+    "ast_hash": "7ed2d8d4e2e5b7ce58802ba4ffe887f3",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Battles/BattleService.php": {
+    "mtime": 1797432223.4575043,
+    "seen": 1797437273.1859899,
+    "ast_hash": "614158137b1fd1af58d247356f7b4db4",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Battles/BattleView.php": {
+    "mtime": 1797432135.0053926,
+    "seen": 1797437273.1859899,
+    "ast_hash": "ab3f51c641bde6de81623d320bcf3746",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/AbstractCard.php": {
+    "mtime": 1797432076.3666945,
+    "seen": 1797437273.1859908,
+    "ast_hash": "169cce1d3aaebf48813d7754c9b034b6",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/BattleCard.php": {
+    "mtime": 1797432329.311735,
+    "seen": 1797437273.1859908,
+    "ast_hash": "b1cddfd0d608579463bd5e8d1c75fbf0",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/CardContext.php": {
+    "mtime": 1797435685.7613268,
+    "seen": 1797437273.185992,
+    "ast_hash": "f8bd8c0f404c9f3b898c9020693d79f2",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/CheckoutCard.php": {
+    "mtime": 1797432329.3120458,
+    "seen": 1797437273.185992,
+    "ast_hash": "036f90b057fc49625ea4d53633f9253d",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/DuelCard.php": {
+    "mtime": 1797435685.7305896,
+    "seen": 1797437273.185993,
+    "ast_hash": "b9c8dbb2c1ca742d9e5ed3c60fd568fb",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/DuelResultCard.php": {
+    "mtime": 1797435685.7332413,
+    "seen": 1797437273.185993,
+    "ast_hash": "23798591801f8e3078440bcad7c6efd0",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/MatchResultCard.php": {
+    "mtime": 1797432329.3119175,
+    "seen": 1797437273.185993,
+    "ast_hash": "d8baa4bdf38222dcdffc57704a6971c5",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/MessageCard.php": {
+    "mtime": 1797432076.364022,
+    "seen": 1797437273.185994,
+    "ast_hash": "62ffb8b09f4c0cb22af7402bd639d764",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/MessageCards.php": {
+    "mtime": 1797435701.1101139,
+    "seen": 1797437273.185994,
+    "ast_hash": "8d948b89695b6cba8eb1de4d58d5cc15",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/StatsCard.php": {
+    "mtime": 1797432329.3121955,
+    "seen": 1797437273.185995,
+    "ast_hash": "412c96142b42f474eb2bde498f25ef10",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Cards/SystemEventCard.php": {
+    "mtime": 1797432329.3123286,
+    "seen": 1797437273.185995,
+    "ast_hash": "eb4a0890270c3273217a277fe3af520e",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/CheckoutSolver.php": {
+    "mtime": 1797432057.5735843,
+    "seen": 1797437273.185995,
+    "ast_hash": "dfe8df0cb106e35ecc4a37283d6094c5",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Duels/DuelChallenges.php": {
+    "mtime": 1797436048.5224326,
+    "seen": 1797437273.185996,
+    "ast_hash": "f85eb764396dad4ff6f3d534a77bebd0",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Duels/DuelRepository.php": {
+    "mtime": 1797435511.0617182,
+    "seen": 1797437273.185996,
+    "ast_hash": "bc5571a497741344aebecb2b2f8d0b99",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Duels/DuelService.php": {
+    "mtime": 1797435893.0593202,
+    "seen": 1797437273.185997,
+    "ast_hash": "298ab6cdcf303c2b71c8ceb5f52ccc7a",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Duels/DuelView.php": {
+    "mtime": 1797435666.8830774,
+    "seen": 1797437273.185997,
+    "ast_hash": "1d68a2e4a674d8cf64f07e6b32c4c812",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/HeadToHead.php": {
+    "mtime": 1797432302.9918115,
+    "seen": 1797437273.185997,
+    "ast_hash": "2c0ecb82f798372177fe23a027a993a0",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/MatchLogStats.php": {
+    "mtime": 1797432302.9864247,
+    "seen": 1797437273.185998,
+    "ast_hash": "08cfd36e76104e2dab37c0f184fbb068",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/MessageAttachments.php": {
+    "mtime": 1797432329.312835,
+    "seen": 1797437273.185998,
+    "ast_hash": "493b9866e3f01c5b0e725eddcd0db238",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/MessageInvites.php": {
+    "mtime": 1797431910.2462606,
+    "seen": 1797437273.185998,
+    "ast_hash": "6f6a225435af382dff3994c5ed5bf8da",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/MessageReactions.php": {
+    "mtime": 1797435747.849464,
+    "seen": 1797437273.1859992,
+    "ast_hash": "250f6326e35d55e3bd25d83cd761b5da",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/MessageRepository.php": {
+    "mtime": 1797431910.2466373,
+    "seen": 1797437273.1859992,
+    "ast_hash": "2989366216de02144d5b2a33b1a2e5cb",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/MessageRules.php": {
+    "mtime": 1797431910.2468488,
+    "seen": 1797437273.1859999,
+    "ast_hash": "21052e4dbc82dc52fa080f384070aa5c",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/MessageService.php": {
+    "mtime": 1797435807.456189,
+    "seen": 1797437273.1859999,
+    "ast_hash": "c0a0de6b4ef3b78bce04cfc49ae284f8",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/PlayerStats.php": {
+    "mtime": 1797432302.9889398,
+    "seen": 1797437273.1859999,
+    "ast_hash": "0bdcaf396af263c9d30fc276598c047f",
+    "semantic_hash": ""
+  },
+  "app/Social/Messages/Streaks/PairStreaks.php": {
+    "mtime": 1797435893.0589986,
+    "seen": 1797437273.1860008,
+    "ast_hash": "3950438e057df5035347cf688e21ae0e",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialCareerAchievements.php": {
+    "mtime": 1797431910.2472641,
+    "seen": 1797437273.1860008,
+    "ast_hash": "ecafb1b64e4352d49f6f8301b511c3eb",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialChallenges.php": {
+    "mtime": 1797431910.2474005,
+    "seen": 1797437273.1860008,
+    "ast_hash": "b712feb739f6cbc696bf90283ac4ef01",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialMatchReader.php": {
+    "mtime": 1797431910.2474637,
+    "seen": 1797437273.186002,
+    "ast_hash": "daf5a4ee2ed0d3c74179d272e198a6e3",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialMediaStorage.php": {
+    "mtime": 1797431910.247626,
+    "seen": 1797437273.186003,
+    "ast_hash": "ff70e65e57d258ec295187b53844fe3d",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialNotFound.php": {
+    "mtime": 1797431910.2476904,
+    "seen": 1797437273.186003,
+    "ast_hash": "68afd6b74e3f353ba380285e1f3d4a79",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialNotifications.php": {
+    "mtime": 1797431910.2477655,
+    "seen": 1797437273.186004,
+    "ast_hash": "0338fcd90edaa044c044f65131612aba",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialOpponents.php": {
+    "mtime": 1797431910.24784,
+    "seen": 1797437273.186004,
+    "ast_hash": "125ef59621e4b580046cb6a4aa4902cf",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialPayload.php": {
+    "mtime": 1797431910.247921,
+    "seen": 1797437273.186004,
+    "ast_hash": "f9a02137f41cf23d3cab5e271b9b5465",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialPeople.php": {
+    "mtime": 1797431910.2481105,
+    "seen": 1797437273.1860049,
+    "ast_hash": "fbfa45a11c6641b15fa4a4df25c4e752",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialPhotoStorage.php": {
+    "mtime": 1797431910.248206,
+    "seen": 1797437273.1860049,
+    "ast_hash": "82522bbc3e08deb52881dad5f5e46f74",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialPush.php": {
+    "mtime": 1797435585.6800075,
+    "seen": 1797437273.186006,
+    "ast_hash": "30e47c0136f6ac3b6dfd26f9f17ee559",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialQuotaExceeded.php": {
+    "mtime": 1797431910.248471,
+    "seen": 1797437273.186006,
+    "ast_hash": "4ee1dbe0272ae7fd33fb32a024e1e082",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialRepository.php": {
+    "mtime": 1797431910.2486706,
+    "seen": 1797437273.186006,
+    "ast_hash": "ec5f60f37adc0261b482220b8db4d94d",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialService.php": {
+    "mtime": 1797431910.249041,
+    "seen": 1797437273.186007,
+    "ast_hash": "3d3df7b9805d06c107bed773e34ec885",
+    "semantic_hash": ""
+  },
+  "app/Social/SocialText.php": {
+    "mtime": 1797431910.2491236,
+    "seen": 1797437273.186007,
+    "ast_hash": "2a8c37e95f424e60d87053329eb6d933",
+    "semantic_hash": ""
+  },
+  "app/Social/Stories/StoryCleaner.php": {
+    "mtime": 1797431910.249214,
+    "seen": 1797437273.186008,
+    "ast_hash": "48025fb1e6229fe2b46313c9cbdb9c67",
+    "semantic_hash": ""
+  },
+  "app/Social/Stories/StoryLayers.php": {
+    "mtime": 1797431910.2493408,
+    "seen": 1797437273.186008,
+    "ast_hash": "b11d4a046becc585ea9536dc24df94e8",
+    "semantic_hash": ""
+  },
+  "app/Social/Stories/StoryRepository.php": {
+    "mtime": 1797431910.2494142,
+    "seen": 1797437273.186008,
+    "ast_hash": "cc667e1e5d346341a534c37368d2d640",
+    "semantic_hash": ""
+  },
+  "app/Social/Stories/StoryService.php": {
+    "mtime": 1797431910.2494895,
+    "seen": 1797437273.1860092,
+    "ast_hash": "cd08b6c63e6888a58061d1b3be376758",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/AbstractType.php": {
+    "mtime": 1797431910.2496037,
+    "seen": 1797437273.1860092,
+    "ast_hash": "2f10b0f3c46c360d7c1e2c751055d8e9",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/AchievementType.php": {
+    "mtime": 1797431910.249686,
+    "seen": 1797437273.1860092,
+    "ast_hash": "bdde0f979a617044ed286ebde36f8ce6",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/ChallengeType.php": {
+    "mtime": 1797431910.2497983,
+    "seen": 1797437273.1860101,
+    "ast_hash": "69c64288ac2c1bb008268fb25a9e75d9",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/CreateContext.php": {
+    "mtime": 1797431910.2498655,
+    "seen": 1797437273.1860101,
+    "ast_hash": "b3f14c087f59a7ef2cc3b21834c1fb9b",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/DuelType.php": {
+    "mtime": 1797435835.2218971,
+    "seen": 1797437273.1860108,
+    "ast_hash": "3b6e07b7fa8cff3cc92422e85a1d4b9c",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/FindOpponentType.php": {
+    "mtime": 1797431910.2499218,
+    "seen": 1797437273.1860108,
+    "ast_hash": "7d3b899c267de44908fcf7be89171aa7",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/MatchType.php": {
+    "mtime": 1797431910.2499936,
+    "seen": 1797437273.1860108,
+    "ast_hash": "babf5373420b5c150c9f4bfa8017ee5c",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/MomentType.php": {
+    "mtime": 1797431910.2500584,
+    "seen": 1797437273.1860118,
+    "ast_hash": "81264a8054b92e0a42d98663b4bd2d34",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/PhotoType.php": {
+    "mtime": 1797431910.2501256,
+    "seen": 1797437273.1860118,
+    "ast_hash": "782345f4e1affa525b4c0645f5665721",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/PollType.php": {
+    "mtime": 1797431910.2501915,
+    "seen": 1797437273.1860118,
+    "ast_hash": "450231ecf57007dcf0382a48fe028857",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/PostType.php": {
+    "mtime": 1797431910.250273,
+    "seen": 1797437273.186013,
+    "ast_hash": "ff6a4953f73cd9eeb57057988af1743b",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/PresentContext.php": {
+    "mtime": 1797431910.250344,
+    "seen": 1797437273.186013,
+    "ast_hash": "491abedf379a658365985d55ad6f3de9",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/QuizType.php": {
+    "mtime": 1797431910.2504008,
+    "seen": 1797437273.186014,
+    "ast_hash": "45e6a2cf0861efff765fe598686a4796",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/SocialPostType.php": {
+    "mtime": 1797431910.250466,
+    "seen": 1797437273.186014,
+    "ast_hash": "df08ba3dd04b2063927e3e9016648827",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/SocialPostTypes.php": {
+    "mtime": 1797435835.7119963,
+    "seen": 1797437273.186014,
+    "ast_hash": "754a4e79ff9d931bea04582e0ecfc4fc",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/TextType.php": {
+    "mtime": 1797431910.250589,
+    "seen": 1797437273.186015,
+    "ast_hash": "70930ec9e33b3ab1b09e8c01cd863a30",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/ThisOrThatType.php": {
+    "mtime": 1797431910.250676,
+    "seen": 1797437273.186015,
+    "ast_hash": "0573174165308ab1072854c963c03acf",
+    "semantic_hash": ""
+  },
+  "app/Social/Types/VotingType.php": {
+    "mtime": 1797431910.2507606,
+    "seen": 1797437273.186015,
+    "ast_hash": "2d008a171b3716fa43bc5419394e4782",
+    "semantic_hash": ""
+  },
+  "app/Support/helpers.php": {
+    "mtime": 1797435716.3719785,
+    "seen": 1797437273.186016,
+    "ast_hash": "7c076b6b539104a29c1584e540407ae1",
+    "semantic_hash": ""
+  },
+  "assets/css/style.css": {
+    "mtime": 1797431910.2513611,
+    "seen": 1797437273.186016,
+    "ast_hash": "cd14be00d67d56ecf62a449bdd1536ad",
+    "semantic_hash": ""
+  },
+  "assets/js/app.js": {
+    "mtime": 1797431910.2644165,
+    "seen": 1797437273.186017,
+    "ast_hash": "54671669485c48a298bf5c9b35614e5f",
+    "semantic_hash": ""
+  },
+  "assets/js/board.js": {
+    "mtime": 1797431910.264507,
+    "seen": 1797437273.186017,
+    "ast_hash": "655f83af2e476b7e1909b36f6a5322f9",
+    "semantic_hash": ""
+  },
+  "assets/js/career.js": {
+    "mtime": 1797431910.2645974,
+    "seen": 1797437273.186017,
+    "ast_hash": "7c0fd8998f1f5027110c0c2c04772f25",
+    "semantic_hash": ""
+  },
+  "assets/js/checkout.js": {
+    "mtime": 1797431910.26467,
+    "seen": 1797437273.186018,
+    "ast_hash": "fbda867d264558701a84e29fdfcdc4f3",
+    "semantic_hash": ""
+  },
+  "assets/js/vendor/chart.umd.min.js": {
+    "mtime": 1797431910.2651105,
+    "seen": 1797437273.186018,
+    "ast_hash": "b0d621f3eebe9590b7af7fcb42e5644e",
+    "semantic_hash": ""
+  },
+  "bootstrap.php": {
+    "mtime": 1797431910.2651803,
+    "seen": 1797437273.186018,
+    "ast_hash": "497d539cf871aa00604d158c93789bb8",
+    "semantic_hash": ""
+  },
+  "build-css.cjs": {
+    "mtime": 1797431910.265238,
+    "seen": 1797437273.1860192,
+    "ast_hash": "5e0fa3fceb2234439f5ef005867ed627",
+    "semantic_hash": ""
+  },
+  "config/app.php": {
+    "mtime": 1797431910.2653701,
+    "seen": 1797437273.1860192,
+    "ast_hash": "75bf74cfad900f13482add3ce06d3d27",
+    "semantic_hash": ""
+  },
+  "config/career.php": {
+    "mtime": 1797431910.265431,
+    "seen": 1797437273.1860201,
+    "ast_hash": "a5e39d31f179e3a93883f0a97fc3c1da",
+    "semantic_hash": ""
+  },
+  "config/database.php": {
+    "mtime": 1797431910.2654905,
+    "seen": 1797437273.1860201,
+    "ast_hash": "31176a46f2ef57d9fb681970858bb43b",
+    "semantic_hash": ""
+  },
+  "config/social.php": {
+    "mtime": 1797431910.2655475,
+    "seen": 1797437273.1860201,
+    "ast_hash": "cee689c517032c067e39d921e6e798c1",
+    "semantic_hash": ""
+  },
+  "database/career/data/pdc-2026-catalog.json": {
+    "mtime": 1797431910.265769,
+    "seen": 1797437273.186021,
+    "ast_hash": "b25aa3b2ff7eaa958d06a770dc9aeb33",
+    "semantic_hash": ""
+  },
+  "database/career/data/pdc-2026-order-of-merit.json": {
+    "mtime": 1797431910.2658672,
+    "seen": 1797437273.186021,
+    "ast_hash": "9c862aac0b9875055e965e0097143420",
+    "semantic_hash": ""
+  },
+  "database/career/data/pdc-2026-start-rankings.json": {
+    "mtime": 1797431910.26601,
+    "seen": 1797437273.1860218,
+    "ast_hash": "af39bd907ea11690aecba26d8b73723b",
+    "semantic_hash": ""
+  },
+  "database/career/data/pdc-2026-tour-cards.json": {
+    "mtime": 1797431910.2661037,
+    "seen": 1797437273.1860218,
+    "ast_hash": "71d34cf6212fd7165dc0052ff516bed8",
+    "semantic_hash": ""
+  },
+  "index.php": {
+    "mtime": 1797431910.273256,
+    "seen": 1797437273.1860218,
+    "ast_hash": "79c1c69e91c5e0cb3f9fe974068d1dd1",
+    "semantic_hash": ""
+  },
+  "package.json": {
+    "mtime": 1797431910.3505397,
+    "seen": 1797437273.186023,
+    "ast_hash": "411eea34b0511b94332155660f7788cc",
+    "semantic_hash": ""
+  },
+  "resources/views/auth/forgot-password.php": {
+    "mtime": 1797431910.3507702,
+    "seen": 1797437273.186023,
+    "ast_hash": "8f7104a3c3a7a7970919e17d8667ccc3",
+    "semantic_hash": ""
+  },
+  "resources/views/auth/login.php": {
+    "mtime": 1797431910.350845,
+    "seen": 1797437273.186024,
+    "ast_hash": "c9ccd67c66daeed9be8ea8e7baa96b9e",
+    "semantic_hash": ""
+  },
+  "resources/views/auth/register.php": {
+    "mtime": 1797431910.3508973,
+    "seen": 1797437273.186024,
+    "ast_hash": "919d4c87035024ff0dbbd8115f2af4ac",
+    "semantic_hash": ""
+  },
+  "resources/views/auth/reset-password.php": {
+    "mtime": 1797431910.3509696,
+    "seen": 1797437273.186024,
+    "ast_hash": "69294bd9f4d15e9ea5edfcf5849c57f1",
+    "semantic_hash": ""
+  },
+  "resources/views/career/_helpers.php": {
+    "mtime": 1797431910.3515368,
+    "seen": 1797437273.186025,
+    "ast_hash": "a98f3323bace6067adacb1bf04c0238c",
+    "semantic_hash": ""
+  },
+  "resources/views/career/_nav.php": {
+    "mtime": 1797431910.3516104,
+    "seen": 1797437273.186025,
+    "ast_hash": "a50ac4f1c02983ffc782ab80c3c05509",
+    "semantic_hash": ""
+  },
+  "resources/views/career/_section_header.php": {
+    "mtime": 1797431910.3516703,
+    "seen": 1797437273.186025,
+    "ast_hash": "0261b421cacab20d44842c8c49934ea4",
+    "semantic_hash": ""
+  },
+  "resources/views/career/admin.php": {
+    "mtime": 1797431910.3517978,
+    "seen": 1797437273.186026,
+    "ast_hash": "51c39a910f46efa0c0b59684c0cf7045",
+    "semantic_hash": ""
+  },
+  "resources/views/career/career.php": {
+    "mtime": 1797431910.3518772,
+    "seen": 1797437273.186026,
+    "ast_hash": "f0a3f8e053652680e4ec1523045623e6",
+    "semantic_hash": ""
+  },
+  "resources/views/career/dashboard.php": {
+    "mtime": 1797431910.3519816,
+    "seen": 1797437273.186027,
+    "ast_hash": "24f9ebce4d78da860d7c6f26561b5db0",
+    "semantic_hash": ""
+  },
+  "resources/views/career/finance.php": {
+    "mtime": 1797431910.3520715,
+    "seen": 1797437273.186027,
+    "ast_hash": "a92567762f256a79430f8d5d4768dd66",
+    "semantic_hash": ""
+  },
+  "resources/views/career/hub.php": {
+    "mtime": 1797431910.3521357,
+    "seen": 1797437273.186027,
+    "ast_hash": "5293dd1477764e91f22874d71ef1b9dc",
+    "semantic_hash": ""
+  },
+  "resources/views/career/player.php": {
+    "mtime": 1797431910.3523273,
+    "seen": 1797437273.186028,
+    "ast_hash": "b82369dab05ad3cbed107dccdcf31611",
+    "semantic_hash": ""
+  },
+  "resources/views/career/players.php": {
+    "mtime": 1797431910.35252,
+    "seen": 1797437273.186028,
+    "ast_hash": "65a43952d1666846c83384177ab84656",
+    "semantic_hash": ""
+  },
+  "resources/views/career/rankings.php": {
+    "mtime": 1797431910.3527367,
+    "seen": 1797437273.186028,
+    "ast_hash": "bfebe72f9cd17206b5dad996b9ea1074",
+    "semantic_hash": ""
+  },
+  "resources/views/career/tournament.php": {
+    "mtime": 1797431910.3528872,
+    "seen": 1797437273.186029,
+    "ast_hash": "929a107df7361ac246cd7681cfbda305",
+    "semantic_hash": ""
+  },
+  "resources/views/career/training.php": {
+    "mtime": 1797431910.353066,
+    "seen": 1797437273.186029,
+    "ast_hash": "e7e06dddfbf0862025762982119a8a8b",
+    "semantic_hash": ""
+  },
+  "resources/views/errors/404.php": {
+    "mtime": 1797431910.3531923,
+    "seen": 1797437273.1860301,
+    "ast_hash": "40aa8e659f2f628f8d4c466582cdcd97",
+    "semantic_hash": ""
+  },
+  "resources/views/layouts/app.php": {
+    "mtime": 1797431910.3533058,
+    "seen": 1797437273.1860301,
+    "ast_hash": "b9e7d66252f31d5a6f31485cac6ac03d",
+    "semantic_hash": ""
+  },
+  "resources/views/layouts/auth.php": {
+    "mtime": 1797431910.353374,
+    "seen": 1797437273.1860301,
+    "ast_hash": "01caf1babc52b045baa7fe0c1305d643",
+    "semantic_hash": ""
+  },
+  "resources/views/layouts/live.php": {
+    "mtime": 1797431910.353436,
+    "seen": 1797437273.186031,
+    "ast_hash": "fb49eb008e49ad719875016c664cd5a4",
+    "semantic_hash": ""
+  },
+  "resources/views/layouts/public.php": {
+    "mtime": 1797431910.3534982,
+    "seen": 1797437273.186031,
+    "ast_hash": "afdd654976d4faf725ca97ad07671b6f",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/app-nav.php": {
+    "mtime": 1797431910.3537858,
+    "seen": 1797437273.186032,
+    "ast_hash": "92c16f761a91bb7a519be39baa1a9e2a",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/app-style.php": {
+    "mtime": 1797431910.3539739,
+    "seen": 1797437273.186032,
+    "ast_hash": "f02542700b1a86a45c5fc61c04d18a63",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/dart-board.php": {
+    "mtime": 1797431910.354111,
+    "seen": 1797437273.186032,
+    "ast_hash": "0815634e9b60cf5e3f0d672ca0e3a027",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/footer.php": {
+    "mtime": 1797431910.354239,
+    "seen": 1797437273.186033,
+    "ast_hash": "18098e3789a6709503cca28849c8db86",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/friend-accepted.php": {
+    "mtime": 1797431910.3543053,
+    "seen": 1797437273.186033,
+    "ast_hash": "5d97c71d0a39fda024311a1c0b4960b0",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/friend-find.php": {
+    "mtime": 1797431910.3543906,
+    "seen": 1797437273.186033,
+    "ast_hash": "11dbe14e40a039bf059c6032f1eb6fb0",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/friend-people.php": {
+    "mtime": 1797431910.354457,
+    "seen": 1797437273.186034,
+    "ast_hash": "cbdb9ae4bcae1f2d7ca5007a77e34e00",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/friend-remove.php": {
+    "mtime": 1797431910.3545132,
+    "seen": 1797437273.186034,
+    "ast_hash": "42abfdc7d6ccde370598db5a629b74e0",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/game-row.php": {
+    "mtime": 1797431910.3545651,
+    "seen": 1797437273.186034,
+    "ast_hash": "cf10d328e66c5007f0a26e08658b4d41",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/head.php": {
+    "mtime": 1797431910.3546169,
+    "seen": 1797437273.186035,
+    "ast_hash": "8a28039ac3a1f292526e9e7a44bdece6",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/header.php": {
+    "mtime": 1797431910.3546708,
+    "seen": 1797437273.186035,
+    "ast_hash": "713ee27b8c762f5053170e79d45ab4c4",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/player-games.php": {
+    "mtime": 1797431910.354741,
+    "seen": 1797437273.1860359,
+    "ast_hash": "fa6f3586294d0a8b81c30100c0b33aeb",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/ranked-card.php": {
+    "mtime": 1797431910.3548045,
+    "seen": 1797437273.1860359,
+    "ast_hash": "e45466cf06bb6136131f3eca5718118a",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/ranked-ui.php": {
+    "mtime": 1797431910.3550243,
+    "seen": 1797437273.1860359,
+    "ast_hash": "a49185a35a54763f0428ebca8c43a5c2",
+    "semantic_hash": ""
+  },
+  "resources/views/partials/ui.php": {
+    "mtime": 1797431910.3551795,
+    "seen": 1797437273.186037,
+    "ast_hash": "9217fdc31b8aeae893cf0e829f5003c7",
+    "semantic_hash": ""
+  },
+  "resources/views/public/about.php": {
+    "mtime": 1797431910.3552778,
+    "seen": 1797437273.186037,
+    "ast_hash": "3bcf5721839decdc71d57130682152ac",
+    "semantic_hash": ""
+  },
+  "resources/views/public/app-career.php": {
+    "mtime": 1797431910.355376,
+    "seen": 1797437273.186037,
+    "ast_hash": "6eb50c9360f738956d4c9c837257c257",
+    "semantic_hash": ""
+  },
+  "resources/views/public/app-friend.php": {
+    "mtime": 1797431910.3554628,
+    "seen": 1797437273.186038,
+    "ast_hash": "3014944671e9555bddd9d587afaf803a",
+    "semantic_hash": ""
+  },
+  "resources/views/public/app-friends.php": {
+    "mtime": 1797431910.355533,
+    "seen": 1797437273.186038,
+    "ast_hash": "09f6c4c9e018b4915d437e28220620a6",
+    "semantic_hash": ""
+  },
+  "resources/views/public/app-games.php": {
+    "mtime": 1797431910.3556056,
+    "seen": 1797437273.186039,
+    "ast_hash": "787c8955730f9b0c45b78ed2e6fb7d9c",
+    "semantic_hash": ""
+  },
+  "resources/views/public/app-ranked.php": {
+    "mtime": 1797431910.3557372,
+    "seen": 1797437273.186039,
+    "ast_hash": "b320eeaa7d815b757b0d8ec8c48ede6d",
+    "semantic_hash": ""
+  },
+  "resources/views/public/app-statistics.php": {
+    "mtime": 1797431910.3558295,
+    "seen": 1797437273.186039,
+    "ast_hash": "64fe6a91d29aafde4be5659514804f0c",
+    "semantic_hash": ""
+  },
+  "resources/views/public/career.php": {
+    "mtime": 1797431910.3559027,
+    "seen": 1797437273.1860402,
+    "ast_hash": "1edf102dfc5f8c4ed934b30d006851a4",
+    "semantic_hash": ""
+  },
+  "resources/views/public/contact.php": {
+    "mtime": 1797431910.3559642,
+    "seen": 1797437273.1860402,
+    "ast_hash": "8b6025915d8fb99072bfd3aeed882ab1",
+    "semantic_hash": ""
+  },
+  "resources/views/public/dashboard.php": {
+    "mtime": 1797431910.356062,
+    "seen": 1797437273.186041,
+    "ast_hash": "e5022b3d0b769b89460598d78a96950f",
+    "semantic_hash": ""
+  },
+  "resources/views/public/features.php": {
+    "mtime": 1797431910.356122,
+    "seen": 1797437273.186041,
+    "ast_hash": "6a6572723b6ca4a0a85c7e9c3aa3b065",
+    "semantic_hash": ""
+  },
+  "resources/views/public/game-modes.php": {
+    "mtime": 1797431910.3561893,
+    "seen": 1797437273.186041,
+    "ast_hash": "4c6ce8003df2a6b54a0a11cdbfaabac4",
+    "semantic_hash": ""
+  },
+  "resources/views/public/home.php": {
+    "mtime": 1797431910.3562605,
+    "seen": 1797437273.186042,
+    "ast_hash": "91e84ae30d2ec8b47d7a8dc51120b0b1",
+    "semantic_hash": ""
+  },
+  "resources/views/public/leaderboards.php": {
+    "mtime": 1797431910.3563359,
+    "seen": 1797437273.186042,
+    "ast_hash": "e6abdaa1b94f492b6e177873e67cc579",
+    "semantic_hash": ""
+  },
+  "resources/views/public/legal-guidelines.php": {
+    "mtime": 1797431910.356413,
+    "seen": 1797437273.186042,
+    "ast_hash": "d2679e10df55661fefb585104260d4ae",
+    "semantic_hash": ""
+  },
+  "resources/views/public/legal-privacy.php": {
+    "mtime": 1797431910.3564694,
+    "seen": 1797437273.1860428,
+    "ast_hash": "bae9278143b65dd085e86e1f9c67da12",
+    "semantic_hash": ""
+  },
+  "resources/views/public/legal-terms.php": {
+    "mtime": 1797431910.3565292,
+    "seen": 1797437273.1860428,
+    "ast_hash": "231a01d8eae390c193f9f9b4b66b3037",
+    "semantic_hash": ""
+  },
+  "resources/views/public/live.php": {
+    "mtime": 1797431910.3567007,
+    "seen": 1797437273.186044,
+    "ast_hash": "dcb759bdfca4381c559dbd5e3d53deda",
+    "semantic_hash": ""
+  },
+  "resources/views/public/modes/career.php": {
+    "mtime": 1797431910.3567932,
+    "seen": 1797437273.186044,
+    "ast_hash": "968587cee02cada030f19303448c4c7c",
+    "semantic_hash": ""
+  },
+  "resources/views/public/modes/cricket.php": {
+    "mtime": 1797431910.3568575,
+    "seen": 1797437273.186044,
+    "ast_hash": "f5f5d3ce01366bae4e0eb5a41df10c7b",
+    "semantic_hash": ""
+  },
+  "resources/views/public/modes/dartbot.php": {
+    "mtime": 1797431910.3569095,
+    "seen": 1797437273.186045,
+    "ast_hash": "39b59e33c3ddb38375894ec0abfe4d65",
+    "semantic_hash": ""
+  },
+  "resources/views/public/modes/local.php": {
+    "mtime": 1797431910.3569596,
+    "seen": 1797437273.186045,
+    "ast_hash": "5207243879bbd2bcdebb139c0177c22d",
+    "semantic_hash": ""
+  },
+  "resources/views/public/modes/online.php": {
+    "mtime": 1797431910.3570104,
+    "seen": 1797437273.186046,
+    "ast_hash": "d2bd01f0018a8d49e1df917759644ecb",
+    "semantic_hash": ""
+  },
+  "resources/views/public/modes/ranked.php": {
+    "mtime": 1797431910.3570724,
+    "seen": 1797437273.186046,
+    "ast_hash": "5c4ccbb00a7108f00f45698a965f539e",
+    "semantic_hash": ""
+  },
+  "resources/views/public/modes/training.php": {
+    "mtime": 1797431910.3571198,
+    "seen": 1797437273.186046,
+    "ast_hash": "8d894f17b0375d0be50cbefdb08006e8",
+    "semantic_hash": ""
+  },
+  "resources/views/public/modes/x01.php": {
+    "mtime": 1797431910.3571694,
+    "seen": 1797437273.186047,
+    "ast_hash": "5c10b43c0b710245c6f57935a91c74db",
+    "semantic_hash": ""
+  },
+  "resources/views/public/online.php": {
+    "mtime": 1797431910.3573372,
+    "seen": 1797437273.186047,
+    "ast_hash": "e4f22fca694efac1da3dae001f32e49d",
+    "semantic_hash": ""
+  },
+  "resources/views/public/profile.php": {
+    "mtime": 1797431910.3574295,
+    "seen": 1797437273.186048,
+    "ast_hash": "0f38a12e08237802a9a837b8f70e03fa",
+    "semantic_hash": ""
+  },
+  "resources/views/public/settings.php": {
+    "mtime": 1797431910.3575044,
+    "seen": 1797437273.186048,
+    "ast_hash": "2e1d36d8848c8f9b99762479c0c39aaa",
+    "semantic_hash": ""
+  },
+  "resources/views/public/statistics.php": {
+    "mtime": 1797431910.3575866,
+    "seen": 1797437273.186048,
+    "ast_hash": "5904bf733fd235106ee77eb7551a880b",
+    "semantic_hash": ""
+  },
+  "resources/views/public/tournaments.php": {
+    "mtime": 1797431910.3576455,
+    "seen": 1797437273.186049,
+    "ast_hash": "e3f33412514c67e83dd57e324ac6f920",
+    "semantic_hash": ""
+  },
+  "resources/views/public/training.php": {
+    "mtime": 1797431910.3577232,
+    "seen": 1797437273.186049,
+    "ast_hash": "159d33934a110767f01f586cc3c72a5f",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/_helpers.php": {
+    "mtime": 1797431910.3579342,
+    "seen": 1797437273.186049,
+    "ast_hash": "866c589f967db3b22bd82708ffd20f49",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/_job.php": {
+    "mtime": 1797431910.3580294,
+    "seen": 1797437273.18605,
+    "ast_hash": "e58a0af54b6e74e715f77c9582b5d43d",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/appeals.php": {
+    "mtime": 1797431910.3580885,
+    "seen": 1797437273.18605,
+    "ast_hash": "3a37a86399fa6bfcad25caec46aa3705",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/audit.php": {
+    "mtime": 1797431910.358143,
+    "seen": 1797437273.1860511,
+    "ast_hash": "24eb868ef12dc144643b8f7a2e23d307",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/health.php": {
+    "mtime": 1797431910.3582146,
+    "seen": 1797437273.1860511,
+    "ast_hash": "e6137981f8dff0dbfead3c3e5a8f1899",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/keywords.php": {
+    "mtime": 1797431910.3582814,
+    "seen": 1797437273.1860511,
+    "ast_hash": "0b91011b7be5981b9a1942cf18d7a6fe",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/overview.php": {
+    "mtime": 1797431910.358466,
+    "seen": 1797437273.186052,
+    "ast_hash": "c6082dfea5747c77ebdf53a01c7e6bd9",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/page.php": {
+    "mtime": 1797431910.3585362,
+    "seen": 1797437273.186052,
+    "ast_hash": "5c090b0a561b1a5d577af94c92a3e29f",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/queue.php": {
+    "mtime": 1797431910.3585973,
+    "seen": 1797437273.186053,
+    "ast_hash": "d0d9a740a336c6abff79ea9af7cecc62",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/reports.php": {
+    "mtime": 1797431910.3586726,
+    "seen": 1797437273.186053,
+    "ast_hash": "aaacea0a03e559020d50ad5294125226",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/settings.php": {
+    "mtime": 1797431910.358823,
+    "seen": 1797437273.186053,
+    "ast_hash": "7e4c87c0bdb0fbec5cc43a005162c3fd",
+    "semantic_hash": ""
+  },
+  "resources/views/safety/users.php": {
+    "mtime": 1797431910.358915,
+    "seen": 1797437273.186054,
+    "ast_hash": "27243ecfc1b59a6828e84eb4a44831e5",
+    "semantic_hash": ""
+  },
+  "routes/web.php": {
+    "mtime": 1797435868.5867581,
+    "seen": 1797437273.186054,
+    "ast_hash": "697039a90187f8412e063d20ff86f199",
+    "semantic_hash": ""
+  },
+  "scripts/announce-local.sh": {
+    "mtime": 1797431910.3595147,
+    "seen": 1797437273.186055,
+    "ast_hash": "24c00f20923406c4bc5d95f21d72a093",
+    "semantic_hash": ""
+  },
+  "scripts/career-fetch-photos.php": {
+    "mtime": 1797431910.35962,
+    "seen": 1797437273.186055,
+    "ast_hash": "8e824fb28e5820bd1efc61810ab473ad",
+    "semantic_hash": ""
+  },
+  "scripts/career-import.php": {
+    "mtime": 1797431910.3596976,
+    "seen": 1797437273.186055,
+    "ast_hash": "899fcc3697601e32d29d9c0e8883706a",
+    "semantic_hash": ""
+  },
+  "scripts/career-migrate.php": {
+    "mtime": 1797431910.3597684,
+    "seen": 1797437273.186056,
+    "ast_hash": "af21660c9cd57d389e95cb6960fd3acc",
+    "semantic_hash": ""
+  },
+  "scripts/career-setup-db.php": {
+    "mtime": 1797431910.3598223,
+    "seen": 1797437273.186056,
+    "ast_hash": "5c664e422d2b6a1a96797f257af2f8e5",
+    "semantic_hash": ""
+  },
+  "scripts/safety-worker.php": {
+    "mtime": 1797431910.3599753,
+    "seen": 1797437273.1860569,
+    "ast_hash": "593eda7dc247454d0ef371745f15edce",
+    "semantic_hash": ""
+  },
+  "scripts/send-push.php": {
+    "mtime": 1797431910.3600297,
+    "seen": 1797437273.1860569,
+    "ast_hash": "56b8d1a536c7c8a071d4f34350ce925e",
+    "semantic_hash": ""
+  },
+  "scripts/social-battles-sweep.php": {
+    "mtime": 1797435878.5387158,
+    "seen": 1797437273.1860569,
+    "ast_hash": "b79399c7a4f4c18a9fbdaf66f50c88db",
+    "semantic_hash": ""
+  },
+  "scripts/social-migrate.php": {
+    "mtime": 1797431910.360083,
+    "seen": 1797437273.186058,
+    "ast_hash": "4ff6d73b93c93961a5cddc4151c380b9",
+    "semantic_hash": ""
+  },
+  "scripts/social-setup-db.php": {
+    "mtime": 1797431910.3601449,
+    "seen": 1797437273.186058,
+    "ast_hash": "297243ee0db249a86c55ea20ed4da17c",
+    "semantic_hash": ""
+  },
+  "scripts/social-stories-cleanup.php": {
+    "mtime": 1797431910.3602018,
+    "seen": 1797437273.186058,
+    "ast_hash": "ac76092bbde3a4a681d29e30cff436d0",
+    "semantic_hash": ""
+  },
+  "src/input.css": {
+    "mtime": 1797431910.3604681,
+    "seen": 1797437273.186059,
+    "ast_hash": "0d0f0dbef49eb314a67e0f11ea718651",
+    "semantic_hash": ""
+  },
+  "tests/career/CareerFoundationTest.php": {
+    "mtime": 1797431910.360907,
+    "seen": 1797437273.186059,
+    "ast_hash": "5241c993cb91eeb83b80d458bad0a3ec",
+    "semantic_hash": ""
+  },
+  "tests/career/CareerNewsArticleTest.php": {
+    "mtime": 1797431910.3609884,
+    "seen": 1797437273.18606,
+    "ast_hash": "7901b31d7d824a7bbd8bec24968a5c41",
+    "semantic_hash": ""
+  },
+  "tests/career/CareerWorldTest.php": {
+    "mtime": 1797431910.3611069,
+    "seen": 1797437273.18606,
+    "ast_hash": "eb9335f7613d276309812a4468857627",
+    "semantic_hash": ""
+  },
+  "tests/career/e2e-api.php": {
+    "mtime": 1797431910.361187,
+    "seen": 1797437273.1860611,
+    "ast_hash": "023ad60bf9e2918c10a57cc8b25d148f",
+    "semantic_hash": ""
+  },
+  "tests/career/fixtures/catalog-excerpt.json": {
+    "mtime": 1797431910.3612726,
+    "seen": 1797437273.1860611,
+    "ast_hash": "201b2df48b275427e97460a20e223d7e",
+    "semantic_hash": ""
+  },
+  "tests/career/fixtures/pdc-fixture.json": {
+    "mtime": 1797431910.3613315,
+    "seen": 1797437273.1860611,
+    "ast_hash": "d6af6406407b78483fa625f73a286937",
+    "semantic_hash": ""
+  },
+  "tests/career/run.php": {
+    "mtime": 1797431910.3613899,
+    "seen": 1797437273.186062,
+    "ast_hash": "b23dc491e45362fcf859bfb539d326a9",
+    "semantic_hash": ""
+  },
+  "tests/moments/run.php": {
+    "mtime": 1797431910.3614922,
+    "seen": 1797437273.186062,
+    "ast_hash": "eedd5a38fd93045f30798c812f33874a",
+    "semantic_hash": ""
+  },
+  "tests/online/run.php": {
+    "mtime": 1797431910.3615766,
+    "seen": 1797437273.186062,
+    "ast_hash": "0c28d65ec4f5b6f884087b5e5a382d0d",
+    "semantic_hash": ""
+  },
+  "tests/ranked/run.php": {
+    "mtime": 1797431910.3616939,
+    "seen": 1797437273.186063,
+    "ast_hash": "5c5a29988a8b4ba39066c1f1f1be3422",
+    "semantic_hash": ""
+  },
+  "tests/safety/FakeModeration.php": {
+    "mtime": 1797431910.3617854,
+    "seen": 1797437273.186063,
+    "ast_hash": "622465718eae8d319f58a1420e1480b4",
+    "semantic_hash": ""
+  },
+  "tests/safety/run.php": {
+    "mtime": 1797431910.361898,
+    "seen": 1797437273.1860638,
+    "ast_hash": "2f17dd8bfd978f4c48977456b121eafb",
+    "semantic_hash": ""
+  },
+  "tests/social/battles.php": {
+    "mtime": 1797436010.9952357,
+    "seen": 1797437273.1860638,
+    "ast_hash": "bd33cd5df89da46680227fc3bf5c0589",
+    "semantic_hash": ""
+  },
+  "tests/social/engagement.php": {
+    "mtime": 1797435989.7872815,
+    "seen": 1797437273.1860638,
+    "ast_hash": "19fdbc7e21172887b88fc9077425bb72",
+    "semantic_hash": ""
+  },
+  "tests/social/messages.php": {
+    "mtime": 1797431910.3625255,
+    "seen": 1797437273.186065,
+    "ast_hash": "9697a549f75ea3e96a2c636dc45e40f6",
+    "semantic_hash": ""
+  },
+  "tests/social/run.php": {
+    "mtime": 1797431910.3630903,
+    "seen": 1797437273.186065,
+    "ast_hash": "fb91cf5694af4c6290d3113e13b8c884",
+    "semantic_hash": ""
+  },
+  "CAREER_ARCHITECTURE.md": {
+    "mtime": 1797431910.22545,
+    "seen": 1797437273.186065,
+    "ast_hash": "4932138424f3b7e422266b819013e3f7",
+    "semantic_hash": ""
+  },
+  "CAREER_ROADMAP.md": {
+    "mtime": 1797431910.2260458,
+    "seen": 1797437273.186066,
+    "ast_hash": "693bb3cf1a020df6ec0eae8a7b6698b1",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1797431910.2262893,
+    "seen": 1797437273.186066,
+    "ast_hash": "8741539e3684c64b7716c42b94f6df3b",
+    "semantic_hash": ""
+  },
+  "docs/SAFETY_SHIELD.md": {
+    "mtime": 1797431910.2729437,
+    "seen": 1797437273.1860669,
+    "ast_hash": "a71217d0b60b2c9eb0c62ea8b698216f",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-12-01-career-difficulty.md": {
+    "mtime": 1797431910.2730973,
+    "seen": 1797437273.1860669,
+    "ast_hash": "1df5deb1d1177a57351378218b283749",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-12-01-career-difficulty-design.md": {
+    "mtime": 1797431910.2731962,
+    "seen": 1797437273.1860669,
+    "ast_hash": "5569346dedc3af1f9820783afd1a9923",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/1.jpg": {
+    "mtime": 1797431910.251734,
+    "seen": 1797437273.186068,
+    "ast_hash": "d2b4135fef12f1b89244ae6a3f082147",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/10.jpg": {
+    "mtime": 1797431910.2530317,
+    "seen": 1797437273.186069,
+    "ast_hash": "7b25fb7e135cfc14472dac1558d157fc",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/11.jpg": {
+    "mtime": 1797431910.2532105,
+    "seen": 1797437273.186069,
+    "ast_hash": "3e361f2ba411884c9dd049f8c196987d",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/12.jpg": {
+    "mtime": 1797431910.2534893,
+    "seen": 1797437273.18607,
+    "ast_hash": "5e4c71669c5d179b73a2f19751e2a478",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/13.jpg": {
+    "mtime": 1797431910.2536643,
+    "seen": 1797437273.18607,
+    "ast_hash": "428ec6b69f9fe10a7d09d7611a75a809",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/14.jpg": {
+    "mtime": 1797431910.253957,
+    "seen": 1797437273.1860712,
+    "ast_hash": "e552cf36f74341ec136d08a98a8cc653",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/15.jpg": {
+    "mtime": 1797431910.2541642,
+    "seen": 1797437273.1860712,
+    "ast_hash": "2f78b9f57a9880269758b3078169b714",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/16.jpg": {
+    "mtime": 1797431910.2544773,
+    "seen": 1797437273.1860712,
+    "ast_hash": "fcff655e47677ee86dd5586c8f5d5e4a",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/17.jpg": {
+    "mtime": 1797431910.2547016,
+    "seen": 1797437273.186072,
+    "ast_hash": "7f68d81bd501d6f4ca4d50e9dd90c753",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/18.jpg": {
+    "mtime": 1797431910.25521,
+    "seen": 1797437273.186072,
+    "ast_hash": "0a63da33a960a8f910e75766a85a3f12",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/19.jpg": {
+    "mtime": 1797431910.2556865,
+    "seen": 1797437273.186072,
+    "ast_hash": "6fc64608d09e4421e7ed409393e50016",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/2.jpg": {
+    "mtime": 1797431910.256,
+    "seen": 1797437273.186073,
+    "ast_hash": "574e483170db5898604da09d1540ecd5",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/20.jpg": {
+    "mtime": 1797431910.25633,
+    "seen": 1797437273.186073,
+    "ast_hash": "431eba66d8cd2868268056bdd6b539f6",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/3.jpg": {
+    "mtime": 1797431910.2565067,
+    "seen": 1797437273.186074,
+    "ast_hash": "8caa2464d61133ceac36469cb15b822c",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/4.jpg": {
+    "mtime": 1797431910.2568007,
+    "seen": 1797437273.186074,
+    "ast_hash": "a741faa646cdfe9c481641bf36c5a71f",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/5.jpg": {
+    "mtime": 1797431910.2569246,
+    "seen": 1797437273.186074,
+    "ast_hash": "edeba3cd4ecec520a8a6785b7e8dc409",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/6.jpg": {
+    "mtime": 1797431910.257193,
+    "seen": 1797437273.186075,
+    "ast_hash": "d9a6e859e6f96ce1e197c9ab30ee6733",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/7.jpg": {
+    "mtime": 1797431910.257355,
+    "seen": 1797437273.186075,
+    "ast_hash": "bf20e5df96bd8eab24fb95aea6afbba3",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/8.jpg": {
+    "mtime": 1797431910.2576084,
+    "seen": 1797437273.186075,
+    "ast_hash": "8ec5dc4cddcc276286a5f776e3ff979d",
+    "semantic_hash": ""
+  },
+  "assets/images/bots/9.jpg": {
+    "mtime": 1797431910.2577505,
+    "seen": 1797437273.186076,
+    "ast_hash": "b9aa8ab94c0469a3352eb5bfcc30f574",
+    "semantic_hash": ""
+  },
+  "assets/images/hand-phone.png": {
+    "mtime": 1797431910.2599275,
+    "seen": 1797437273.186076,
+    "ast_hash": "0ebc7b41abcca0778f85d80639394774",
+    "semantic_hash": ""
+  },
+  "assets/images/logo.png": {
+    "mtime": 1797431910.2639725,
+    "seen": 1797437273.1860769,
+    "ast_hash": "362c05dbfeb4deea02ac51aba644b2d2",
+    "semantic_hash": ""
+  },
+  "tests/social/fixtures/voice.m4a": {
+    "mtime": 1797431910.3621552,
+    "seen": 1797437273.1860769,
+    "ast_hash": "215854d183040213eda412006367db5f",
+    "semantic_hash": ""
+  },
+  "package-lock.json": {
+    "mtime": 1797431910.3504808,
+    "seen": 1797437273.1860769,
+    "ast_hash": "3b425596c95ab581c6106625b423c7ce",
+    "semantic_hash": ""
+  }
+}
