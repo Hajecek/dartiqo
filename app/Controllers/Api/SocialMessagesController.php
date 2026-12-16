@@ -38,7 +38,7 @@ final class SocialMessagesController extends ApiController
         $this->run(fn () => ['ok' => true] + $this->service()->with((int) $user['id'], (string) ($params['publicId'] ?? '')));
     }
 
-    /** GET /social/messages/{uuid}?after=&before=&changed_since= */
+    /** GET /social/messages/{uuid}?after=&before=&changed_since=&peek=1 (peek: náhled předem, nevstupuje do chatu) */
     public function show(Request $request, array $params = []): void
     {
         $user = $this->requireUser($request);
@@ -47,7 +47,8 @@ final class SocialMessagesController extends ApiController
             (string) ($params['uuid'] ?? ''),
             $this->int($request->input('after')),
             $this->int($request->input('before')),
-            is_string($changed = $request->input('changed_since')) && $changed !== '' ? $changed : null
+            is_string($changed = $request->input('changed_since')) && $changed !== '' ? $changed : null,
+            $request->input('peek') === '1'
         ));
     }
 

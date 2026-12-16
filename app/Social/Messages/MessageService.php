@@ -271,7 +271,7 @@ final class MessageService
      *
      * @return array{conversation: array<string, mixed>, messages: list<array<string, mixed>>, hasMore: bool, changed: list<array<string, mixed>>, changedSince: string}
      */
-    public function messages(int $viewer, string $conversationUuid, ?int $after, ?int $before, ?string $changedSince = null): array
+    public function messages(int $viewer, string $conversationUuid, ?int $after, ?int $before, ?string $changedSince = null, bool $peek = false): array
     {
         // Značka se bere před čtením: co se změní během něj, přijde v dalším kole.
         $token = self::changedToken();
@@ -290,8 +290,10 @@ final class MessageService
         $token = self::nextChangedToken($changed, self::CHANGED_PAGE, $token, $found['more']);
         $conversation = $this->conversationPayload($viewer, $row);
         $name = self::displayName($conversation['other']);
-        // Kdo se ptá na zprávy, má chat otevřený.
-        $this->repo->touchPresence((int) $row['id'], $viewer, self::nowMs());
+        // Kdo se ptá na zprávy, má chat otevřený. Náhled předem (`peek`, seznam konverzací) ne.
+        if (!$peek) {
+            $this->repo->touchPresence((int) $row['id'], $viewer, self::nowMs());
+        }
 
         return [
             'conversation' => $conversation,

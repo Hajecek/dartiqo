@@ -810,6 +810,8 @@ $prAge($prb, 'chat_seen_at', MessageService::PRESENCE_SECONDS + 2);
 check('presence: stale visit expires', $prS->messages($pra, $prUuid, null, null)['presence'] === ['inChat' => false, 'typing' => false]);
 $prS->messages($prb, $prUuid, null, null);
 $prS->presence($prb, $prUuid, false, true);
+$prS->messages($prb, $prUuid, null, null, null, true);
+check('presence: peek does not enter the chat', $prS->messages($pra, $prUuid, null, null)['presence']['inChat'] === false);
 check('presence: leave clears at once', $prS->messages($pra, $prUuid, null, null)['presence'] === ['inChat' => false, 'typing' => false]);
 $prS->presence($prb, $prUuid, true, false);
 $laSettings->saveSettings($prb, ['activity' => false]);
