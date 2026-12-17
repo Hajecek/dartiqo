@@ -1,7 +1,7 @@
 # Graph Report - fantasy-phase1  (2026-12-17)
 
 ## Corpus Check
-- 550 files · ~465,721 words
+- 550 files · ~465,762 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: (none) 11, .example 1, .plist 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7365157c`
+- Built from commit: `1af650d7`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -198,14 +198,14 @@
 ## Surprising Connections (you probably didn't know these)
 - `ADR-F10: Server rozhoduje, klient zobrazuje` --references--> `Clock`  [INFERRED]
   docs/fantasy/ARCHITECTURE.md → app/Fantasy/Support/Clock.php
-- `ADR‑3: Migrace jen pro kariérní DB` --references--> `CareerMigrator`  [INFERRED]
-  CAREER_ARCHITECTURE.md → app/Career/Support/CareerMigrator.php
 - `Workflow` --references--> `DecisionEngine`  [INFERRED]
   docs/SAFETY_SHIELD.md → app/Safety/Decision/DecisionEngine.php
 - `ADR‑7: Normalizace oproti návrhu v zadání` --references--> `CalendarEngine`  [INFERRED]
   CAREER_ARCHITECTURE.md → app/Career/Engine/CalendarEngine.php
 - `ADR‑6: Referenční data PDC vs. herní svět` --references--> `SeasonEngine`  [INFERRED]
   CAREER_ARCHITECTURE.md → app/Career/Engine/SeasonEngine.php
+- `5. API` --references--> `CareerEngine`  [INFERRED]
+  CAREER_ARCHITECTURE.md → app/Career/CareerEngine.php
 
 ## Import Cycles
 - None detected.
@@ -683,16 +683,16 @@ Nodes (6): Career Difficulty Scaling Implementation Plan, Global Constraints, Re
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Database` connect `Database` to `UserRepository`, `social/run.php`, `OnlineMatchRepository`, `.fetchAll`, `TournamentEngine`, `.insert`, `.instance`, `2. Rozhodnutí (ADR)`, `.social`, `BlockService`, `SocialMediaStorage`, `PdcDataImporter`, `FriendRepository`, `MatchEngine`, `safety/run.php`, `CareerQueries.php`, `DuelService`, `engagement.php`, `MatchRepository`, `BattleService`, `SocialPeople`, `SocialRepository`, `TrustCenter`, `SocialChallenges`, `RankedLeagues`, `SafetySettings`, `SeasonEngine`, `.json`, `SafetyShield`, `PlayerProfileFactory`, `PushService`, `engine`, `.fetchAll`, `PlayerStats`, `Application`, `App\Repositories\OnlineMatchRepository`, `App\Safety\SafetyShield`, `NewsArticleWriter`, `App\Core\Database`, `FriendDossier`, `PlayerXp`, `Closure`, `SocialMediaStorage`, `FriendDossier.php`, `.transaction`, `App\Social\SocialPeople`, `groups.php`, `Quarantine`, `TournamentEngine.php`, `PdcDataImporter.php`, `4. Moduly (`app/Career`)`, `.fetch`, `MomentRepository`, `TrustCenter.php`?**
-  _High betweenness centrality (0.207) - this node is a cross-community bridge._
+  _High betweenness centrality (0.174) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `Database` (e.g. with `1. Výchozí stav projektu (analýza)` and `1. Analýza existujícího projektu`) actually correct?**
   _`Database` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **Should `chart.umd.min.js` be split into smaller, more focused modules?**
   _Cohesion score 0.021507447354904983 - nodes in this community are weakly interconnected._
 - **Why does `Request` connect `.all` to `UserRepository`, `RankedLeagues`, `Application`, `.requireUser`, `.json`, `.fetchAll`, `.input`, `.instance`, `Router`, `.all`, `SafetyAdminController`, `SocialController.php`, `PdcDataImporter`, `FriendRepository`, `tournaments/run.php`, `MatchRepository`, `MomentRepository`, `TrustCenter`?**
-  _High betweenness centrality (0.041) - this node is a cross-community bridge._
+  _High betweenness centrality (0.045) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `MessageService` (e.g. with `{closure#24}()` and `record_challenge_match()`) actually correct?**
   _`MessageService` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **Should `social/run.php` be split into smaller, more focused modules?**
   _Cohesion score 0.02077001013171226 - nodes in this community are weakly interconnected._
-- **Why does `Application` connect `Application` to `social/run.php`, `Router`, `2. Rozhodnutí (ADR)`, `career-fetch-photos.php`, `MatchEngine`, `safety/run.php`, `.json`, `SafetyShield`, `PushService`, `RadarAdmin`, `Auth`, `App\Safety\SafetyShield`, `TournamentHub`, `same`, `groups.php`, `Database`, `.all`, `4. Moduly (`app/Career`)`, `MomentRepository`?**
-  _High betweenness centrality (0.029) - this node is a cross-community bridge._
+- **Why does `SocialPeople` connect `SocialPeople` to `social/run.php`, `.requireUser`, `.edit`, `SocialMediaStorage`, `BlockService`, `SocialController.php`, `DuelService`, `SocialRepository`, `BattleService`, `SocialPush`, `.input`, `tournaments/run.php`, `SocialService`, `Closure`, `SocialMediaStorage`, `App\Social\SocialPeople`, `Database`, `App\Controllers\Api\SocialWatchController`, `MessageRepository`?**
+  _High betweenness centrality (0.044) - this node is a cross-community bridge._

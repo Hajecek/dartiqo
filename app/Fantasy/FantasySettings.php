@@ -27,7 +27,8 @@ final class FantasySettings
         'openai_search_context' => ['type' => 'enum', 'default' => 'low', 'options' => ['low', 'medium', 'high'], 'label' => 'Web search context size', 'group' => 'OpenAI'],
         'openai_max_output_tokens' => ['type' => 'int', 'default' => 16000, 'min' => 1000, 'max' => 64000, 'label' => 'Max. výstupních tokenů na volání', 'group' => 'OpenAI'],
         'openai_timeout_seconds' => ['type' => 'int', 'default' => 180, 'min' => 10, 'max' => 600, 'label' => 'Timeout volání (s)', 'group' => 'OpenAI'],
-        'allowed_domains' => ['type' => 'list', 'default' => 'pdc.tv,pdpa.co.uk,dartconnect.com,tv.dartconnect.com,dartsorakel.com,dartsdatabase.co.uk,en.wikipedia.org', 'label' => 'Povolené domény pro web search (čárkou)', 'group' => 'OpenAI'],
+        // www.pdc.tv, ne pdc.tv: filtr web searche bere i subdomény a index pak vrací neexistující hosty (tv.pdc.tv, omg.pdc.tv…).
+        'allowed_domains' => ['type' => 'list', 'default' => 'www.pdc.tv,pdpa.co.uk,dartconnect.com,tv.dartconnect.com,dartsorakel.com,dartsdatabase.co.uk,en.wikipedia.org', 'label' => 'Povolené domény pro web search (čárkou)', 'group' => 'OpenAI'],
         // Přesné hosty, žádné subdomény: web search vrací i hosty jako omg.pdc.tv nebo store.pdc.tv, které nejsou oficiální stránkou PDC.
         'official_hosts' => ['type' => 'list', 'default' => 'www.pdc.tv,pdc.tv,www.pdpa.co.uk,pdpa.co.uk,tv.dartconnect.com', 'label' => 'Oficiální hosty, přesná shoda bez subdomén (jen ty umožní VERIFIED)', 'group' => 'OpenAI'],
 

@@ -414,7 +414,7 @@ final class DataValidator
     {
         $host = (string) preg_replace('/^www\./', '', $host);
         foreach ($domains as $d) {
-            $d = strtolower(trim($d));
+            $d = (string) preg_replace('/^www\./', '', strtolower(trim($d)));
             if ($host === $d || str_ends_with($host, '.' . $d)) {
                 return true;
             }
