@@ -2772,9 +2772,9 @@
     "semantic_hash": ""
   },
   "app/Fantasy/Data/DataProvider.php": {
-    "mtime": 1797497806.1931045,
-    "seen": 1797498454.7768629,
-    "ast_hash": "a6ca73b981115ea1d66b96fe1b5e324b",
+    "mtime": 1797501009.8246558,
+    "seen": 1797501168.538228,
+    "ast_hash": "315cc6e69dbfc912c6c37a5db9875807",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/DataValidator.php": {
@@ -2784,27 +2784,27 @@
     "semantic_hash": ""
   },
   "app/Fantasy/Data/FantasyDataCollector.php": {
-    "mtime": 1797497935.4125507,
-    "seen": 1797498454.776864,
-    "ast_hash": "937ef2a407b2ebf74345d7acf0586677",
+    "mtime": 1797501009.863743,
+    "seen": 1797501168.53825,
+    "ast_hash": "4462641ddda674234703fe39e96a43a2",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/FixtureProvider.php": {
-    "mtime": 1797497806.1999047,
-    "seen": 1797498454.776865,
-    "ast_hash": "73b7cc62359ef4d2711c31c7e7348033",
+    "mtime": 1797501009.8391802,
+    "seen": 1797501168.538251,
+    "ast_hash": "813db4e0e5a6c517c15b270b71c9e821",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/OpenAiResponsesClient.php": {
-    "mtime": 1797497782.9426906,
-    "seen": 1797498454.776865,
-    "ast_hash": "124571d578f573dccf9de333d2ec9c9a",
+    "mtime": 1797501064.4718935,
+    "seen": 1797501168.538252,
+    "ast_hash": "fb434fbaedd96d0131fd713fcddf72f3",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/OpenAiWebSearchProvider.php": {
-    "mtime": 1797497806.196078,
-    "seen": 1797498454.776866,
-    "ast_hash": "091dcf48e7018c8ed84e84c629d516c9",
+    "mtime": 1797501009.8460279,
+    "seen": 1797501168.538252,
+    "ast_hash": "4d7b0fad0f4e6d4e733e9a3127f45147",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/ProviderUnavailable.php": {
@@ -2922,9 +2922,9 @@
     "semantic_hash": ""
   },
   "scripts/fantasy-data-poc.php": {
-    "mtime": 1797498047.2049809,
-    "seen": 1797498454.777022,
-    "ast_hash": "ff64aa14955d2b77520c14a7fa849cd0",
+    "mtime": 1797501009.8660684,
+    "seen": 1797501168.547741,
+    "ast_hash": "c7d95a7b4ac00e054ae366bda7531efd",
     "semantic_hash": ""
   },
   "scripts/fantasy-import.php": {
@@ -2952,15 +2952,15 @@
     "semantic_hash": ""
   },
   "tests/fantasy/run.php": {
-    "mtime": 1797498261.777846,
-    "seen": 1797498454.7770329,
-    "ast_hash": "7683f00a0a1bd542bc9866bd45d94976",
+    "mtime": 1797501074.459444,
+    "seen": 1797501168.548186,
+    "ast_hash": "8eaf3697000e8519acbd4a1c329458c5",
     "semantic_hash": ""
   },
   "docs/fantasy/ARCHITECTURE.md": {
-    "mtime": 1797498446.7023528,
-    "seen": 1797498454.777041,
-    "ast_hash": "d4542fa1d1999a9ee196268b55945456",
+    "mtime": 1797501158.455128,
+    "seen": 1797501168.548494,
+    "ast_hash": "cb24c093a177461c872c62e0a24b991f",
     "semantic_hash": ""
   },
   "package-lock.json": {
