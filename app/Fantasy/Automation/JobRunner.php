@@ -34,6 +34,8 @@ final class JobRunner
         private readonly JobQueue $queue,
         private readonly FantasySettings $settings,
         private readonly DataOrchestrator $orchestrator,
+        /** @var array<string, callable(array<string, mixed>): array<string, mixed>> úlohy herní části (kola, body, ceny) */
+        private readonly array $handlers = [],
     ) {
         $this->worker = substr(gethostname() ?: 'worker', 0, 40) . ':' . getmypid();
     }
@@ -153,6 +155,9 @@ final class JobRunner
     private function handle(string $type, array $p, int $jobId): ?array
     {
         $t = isset($p['tournament_id']) ? (int) $p['tournament_id'] : 0;
+        if (isset($this->handlers[$type])) {
+            return ($this->handlers[$type])($p);
+        }
 
         return match ($type) {
             'sync_season_calendar' => $this->orchestrator->seasonCalendar((int) $p['season'], $jobId),

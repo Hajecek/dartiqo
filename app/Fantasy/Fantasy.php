@@ -30,6 +30,14 @@ use App\Fantasy\Pro\PlayerMarket;
 use App\Fantasy\Pro\ProDataImporter;
 use App\Fantasy\Season\CategoryEngine;
 use App\Fantasy\Season\SeasonService;
+use App\Fantasy\Gameweek\GameweekCatalog;
+use App\Fantasy\Gameweek\GameweekEngine;
+use App\Fantasy\Scoring\LeaderboardService;
+use App\Fantasy\Scoring\PriceEngine;
+use App\Fantasy\Scoring\RewardEngine;
+use App\Fantasy\Scoring\ScoringEngine;
+use App\Fantasy\Team\RotationEngine;
+use App\Fantasy\Team\TeamService;
 use App\Fantasy\Support\Audit;
 use App\Fantasy\Support\IdempotencyStore;
 use App\Fantasy\Support\RateLimit;
@@ -53,6 +61,9 @@ final class Fantasy
     public readonly SecretStore $secrets;
     public readonly JobQueue $queue;
     public readonly DataCache $cache;
+    public readonly RotationEngine $rotation;
+    public readonly TeamService $teams;
+    public readonly LeaderboardService $leaderboards;
 
     public function __construct(public readonly Database $db)
     {
@@ -71,6 +82,9 @@ final class Fantasy
         $this->secrets = new SecretStore($db);
         $this->queue = new JobQueue($db);
         $this->cache = new DataCache($db);
+        $this->rotation = new RotationEngine($db);
+        $this->teams = new TeamService($db, $this->ledger, $this->rotation, $this->audit);
+        $this->leaderboards = new LeaderboardService($db);
     }
 
     public function importer(): ProDataImporter
@@ -130,7 +144,46 @@ final class Fantasy
 
     public function runner(?ScopedProvider $search = null): JobRunner
     {
-        return new JobRunner($this->db, $this->queue, $this->settings, $this->orchestrator($search));
+        $gw = fn (): GameweekEngine => $this->gameweeks();
+        $season = fn (array $p): int => (int) ($p['season_id'] ?? $this->db->fetch('SELECT season_id FROM fantasy_gameweeks WHERE id = ?', [(int) ($p['gameweek_id'] ?? 0)])['season_id'] ?? 0);
+
+        return new JobRunner($this->db, $this->queue, $this->settings, $this->orchestrator($search), [
+            'advance_gameweeks' => static fn (array $p): array => $gw()->tick(),
+            'calculate_fantasy_points' => function (array $p) use ($gw): array {
+                // Z turnaje (oprava výsledku / konec turnaje) na všechna jeho kola
+                $ids = isset($p['gameweek_id']) ? [(int) $p['gameweek_id']] : array_map('intval', array_column($this->db->fetchAll('SELECT gameweek_id FROM fantasy_gameweek_tournaments WHERE tournament_id = ?', [(int) ($p['tournament_id'] ?? 0)]), 'gameweek_id'));
+
+                return ['gameweeks' => array_map(static fn (int $id): array => ['id' => $id] + $gw()->score($id), $ids)];
+            },
+            'settle_gameweek' => static fn (array $p): array => $gw()->settle((int) $p['gameweek_id']),
+            'update_leaderboards' => fn (array $p): array => $this->leaderboards->rebuild($season($p)),
+            'update_player_prices' => fn (array $p): array => $this->prices()->update((int) $p['gameweek_id']),
+        ]);
+    }
+
+    public function catalog(): GameweekCatalog
+    {
+        return new GameweekCatalog($this->db, $this->rotation);
+    }
+
+    public function scoring(): ScoringEngine
+    {
+        return new ScoringEngine($this->db, $this->rotation);
+    }
+
+    public function rewards(): RewardEngine
+    {
+        return new RewardEngine($this->db, $this->ledger, $this->queue);
+    }
+
+    public function prices(): PriceEngine
+    {
+        return new PriceEngine($this->db, $this->settings, $this->queue);
+    }
+
+    public function gameweeks(): GameweekEngine
+    {
+        return new GameweekEngine($this->db, $this->settings, $this->audit, $this->queue, $this->readiness(), $this->teams, $this->scoring(), $this->rewards(), $this->prices(), $this->leaderboards);
     }
 
     public function readiness(): GameweekReadiness

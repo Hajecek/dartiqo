@@ -1,0 +1,383 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Fantasy\Gameweek;
+
+use App\Core\Database;
+use App\Fantasy\Automation\JobQueue;
+use App\Fantasy\Data\GameweekReadiness;
+use App\Fantasy\FantasySettings;
+use App\Fantasy\Scoring\LeaderboardService;
+use App\Fantasy\Scoring\PriceEngine;
+use App\Fantasy\Scoring\RewardEngine;
+use App\Fantasy\Scoring\ScoringEngine;
+use App\Fantasy\Support\Audit;
+use App\Fantasy\Support\Clock;
+use App\Fantasy\Support\FantasyException;
+use App\Fantasy\Support\Text;
+use App\Fantasy\Team\TeamService;
+
+/**
+ * Gameweek Engine – stavový automat herního kola:
+ *   DRAFT → UPCOMING → OPEN → LOCKED → IN_PROGRESS → VERIFYING → COMPLETED (+ POSTPONED, CANCELLED, SUSPENDED).
+ *
+ * - UPCOMING (publish): termíny z ověřeného kalendáře, uzávěrka = první zápas − 30 min (bez známého času
+ *   zápasu konzervativně půlnoc místního času dne startu − 30 min), měsíc žebříčku, násobič Majoru.
+ * - OPEN: jen když GameweekReadiness pustí (ověřený termín, ověřená listina, platný tým v rozpočtu);
+ *   zafixují se pravidla (hash) a cenový snapshot – během kola se publikované ceny nemění.
+ * - LOCKED: po uzávěrce (server) se uzamknou sestavy všech klubů, rezervují nasazení a karty.
+ * - IN_PROGRESS → VERIFYING → COMPLETED podle turnajů; COMPLETED až z ověřených dat
+ *   (finální body, rotace, odměny, ceny, žebříčky – každý krok idempotentní).
+ */
+final class GameweekEngine
+{
+    public const TRANSITIONS = [
+        'DRAFT' => ['UPCOMING', 'CANCELLED'],
+        'UPCOMING' => ['OPEN', 'POSTPONED', 'CANCELLED', 'DRAFT'],
+        'OPEN' => ['LOCKED', 'POSTPONED', 'CANCELLED', 'SUSPENDED'],
+        'LOCKED' => ['IN_PROGRESS', 'SUSPENDED', 'CANCELLED'],
+        'IN_PROGRESS' => ['VERIFYING', 'SUSPENDED'],
+        'VERIFYING' => ['COMPLETED', 'SUSPENDED'],
+        'SUSPENDED' => ['OPEN', 'LOCKED', 'IN_PROGRESS', 'VERIFYING', 'CANCELLED'],
+        'POSTPONED' => ['UPCOMING', 'CANCELLED'],
+        'COMPLETED' => [],
+        'CANCELLED' => [],
+    ];
+
+    public function __construct(
+        private readonly Database $db,
+        private readonly FantasySettings $settings,
+        private readonly Audit $audit,
+        private readonly JobQueue $queue,
+        private readonly GameweekReadiness $readiness,
+        private readonly TeamService $teams,
+        private readonly ScoringEngine $scoring,
+        private readonly RewardEngine $rewards,
+        private readonly PriceEngine $prices,
+        private readonly LeaderboardService $leaderboards,
+    ) {
+    }
+
+    /** @return array<string, mixed> */
+    public function find(int $id): array
+    {
+        return $this->db->fetch('SELECT * FROM fantasy_gameweeks WHERE id = ?', [$id]) ?? throw FantasyException::notFound('Herní kolo neexistuje.');
+    }
+
+    private function move(array $gw, string $to, string $actor, ?int $userId, ?string $reason, array $extra = []): array
+    {
+        $from = (string) $gw['status'];
+        if (!in_array($to, self::TRANSITIONS[$from] ?? [], true)) {
+            throw FantasyException::conflict('INVALID_TRANSITION', 'Kolo nejde převést ze stavu ' . $from . ' do ' . $to . '.');
+        }
+        $n = $this->db->query('UPDATE fantasy_gameweeks SET status = ?, status_reason = ?' . implode('', array_map(static fn (string $k): string => ', ' . $k . ' = ?', array_keys($extra))) . ' WHERE id = ? AND status = ?',
+            [$to, $reason === null ? null : mb_substr($reason, 0, 255), ...array_values($extra), (int) $gw['id'], $from])->rowCount();
+        if ($n === 0) {
+            throw FantasyException::conflict('GAMEWEEK_CHANGED', 'Stav kola se mezitím změnil.');
+        }
+        $this->audit->record($actor, $userId, 'gameweek.' . strtolower($to), 'gameweek', (int) $gw['id'], ['status' => $from], ['status' => $to] + $extra, $reason);
+
+        return $this->find((int) $gw['id']);
+    }
+
+    // ───────────────────────── Přechody ─────────────────────────
+
+    /** DRAFT → UPCOMING: časy z ověřeného kalendáře. */
+    public function publish(int $gwId, string $actor = 'SYSTEM', ?int $userId = null): array
+    {
+        $gw = $this->find($gwId);
+        $ts = $this->db->fetchAll('SELECT t.* FROM fantasy_gameweek_tournaments gt JOIN pro_tournaments t ON t.id = gt.tournament_id WHERE gt.gameweek_id = ? ORDER BY t.start_date', [$gwId]);
+        if ($ts === []) {
+            throw FantasyException::conflict('NO_TOURNAMENTS', 'Kolo nemá turnaje.');
+        }
+        foreach ($ts as $t) {
+            if ($t['start_date'] === null || $t['end_date'] === null || $t['verification_status'] !== 'VERIFIED') {
+                throw FantasyException::conflict('DATES_NOT_VERIFIED', $t['name'] . ': termín není ověřený – termíny se nedomýšlejí.');
+            }
+        }
+
+        return $this->move($gw, 'UPCOMING', $actor, $userId, null, $this->timing($ts));
+    }
+
+    /** @param list<array<string, mixed>> $ts @return array<string, mixed> */
+    private function timing(array $ts): array
+    {
+        $starts = [];
+        $ends = [];
+        foreach ($ts as $t) {
+            $tz = new \DateTimeZone((string) ($t['timezone'] ?: $this->settings->string('schedule_timezone')));
+            $starts[] = $t['first_match_at'] !== null
+                ? new \DateTimeImmutable((string) $t['first_match_at'], new \DateTimeZone('UTC'))
+                : (new \DateTimeImmutable($t['start_date'] . ' 00:00:00', $tz))->setTimezone(new \DateTimeZone('UTC'));
+            $ends[] = (new \DateTimeImmutable($t['end_date'] . ' 23:59:59', $tz))->setTimezone(new \DateTimeZone('UTC'));
+        }
+        $start = min($starts);
+        $major = (bool) array_filter($ts, static fn (array $t): bool => $t['category'] === 'MAJOR');
+        $profile = $this->db->fetch("SELECT rules_json FROM fantasy_scoring_rules WHERE profile = 'BASIC' AND status = 'ACTIVE' ORDER BY version DESC LIMIT 1");
+        $majorMult = (float) (json_decode((string) ($profile['rules_json'] ?? '{}'), true)['major_multiplier'] ?? 1.5);
+
+        return [
+            'starts_at' => $start->format('Y-m-d H:i:s'), 'ends_at' => max($ends)->format('Y-m-d H:i:s'),
+            'deadline_at' => $start->modify('-' . $this->settings->int('deadline_minutes_before') . ' minutes')->format('Y-m-d H:i:s'),
+            'month_key' => $start->format('Y-m'), 'tournament_multiplier' => $major ? $majorMult : 1.0,
+        ];
+    }
+
+    /**
+     * UPCOMING → OPEN: snapshot hráčů (kategorie + cena), zafixovaná pravidla. $force (admin) jen s důvodem.
+     *
+     * @return array<string, mixed>
+     */
+    public function open(int $gwId, string $actor = 'SYSTEM', ?int $userId = null, ?string $forceReason = null): array
+    {
+        return $this->db->transaction(function () use ($gwId, $actor, $userId, $forceReason): array {
+            $gw = $this->db->fetch('SELECT * FROM fantasy_gameweeks WHERE id = ? FOR UPDATE', [$gwId]) ?? throw FantasyException::notFound('Herní kolo neexistuje.');
+            if (!in_array('OPEN', self::TRANSITIONS[(string) $gw['status']] ?? [], true)) {
+                throw FantasyException::conflict('INVALID_TRANSITION', 'Kolo ve stavu ' . $gw['status'] . ' nejde otevřít.');
+            }
+            $check = $this->readiness->check($gwId);
+            if (!$check['ready'] && ($forceReason === null || mb_strlen(trim($forceReason)) < 5)) {
+                throw FantasyException::conflict('GAMEWEEK_NOT_READY', 'Kolo ještě nejde otevřít: ' . implode(' ', $check['reasons']), ['reasons' => $check['reasons']]);
+            }
+            if ($gw['deadline_at'] === null || (string) $gw['deadline_at'] <= Clock::nowSql()) {
+                throw FantasyException::conflict('DEADLINE_PASSED', 'Uzávěrka kola už proběhla.');
+            }
+            $season = $this->db->fetch('SELECT * FROM fantasy_seasons WHERE id = ?', [(int) $gw['season_id']]);
+            $seasonRules = (array) json_decode((string) $season['rules_json'], true);
+            $rule = $this->db->fetch("SELECT id, version FROM fantasy_scoring_rules WHERE profile = ? AND status = 'ACTIVE' ORDER BY version DESC LIMIT 1", [(string) $gw['scoring_profile']])
+                ?? throw FantasyException::conflict('NO_SCORING_RULES', 'Chybí aktivní bodovací profil ' . $gw['scoring_profile'] . '.');
+            $slots = array_column($this->db->fetchAll('SELECT code FROM fantasy_player_categories ORDER BY sort_order'), 'code');
+            $rules = [
+                'squad_size' => (int) ($seasonRules['squad_size'] ?? 5), 'slots' => $slots, 'template' => (string) $gw['lineup_template'],
+                'free_transfers_per_gameweek' => (int) ($seasonRules['free_transfers_per_gameweek'] ?? 2), 'paid_transfer_penalty' => (float) ($seasonRules['paid_transfer_penalty'] ?? 4),
+                'rotation' => ['max_uses' => (int) ($seasonRules['rotation']['max_uses'] ?? 3), 'window' => (int) ($seasonRules['rotation']['window'] ?? 10)],
+                'scoring_profile' => (string) $gw['scoring_profile'], 'scoring_rule_id' => (int) $rule['id'], 'scoring_rule_version' => (int) $rule['version'],
+                'tournament_multiplier' => (float) $gw['tournament_multiplier'], 'deadline_at' => (string) $gw['deadline_at'],
+            ];
+            $json = Text::json($rules);
+            $this->db->query('INSERT INTO fantasy_gameweek_rules (gameweek_id, scoring_rule_id, rules_json, rules_hash, locked_at) VALUES (?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE scoring_rule_id = VALUES(scoring_rule_id), rules_json = VALUES(rules_json), rules_hash = VALUES(rules_hash), locked_at = VALUES(locked_at)',
+                [$gwId, (int) $rule['id'], $json, hash('sha256', $json), Clock::nowSql()]);
+            $this->db->query('DELETE FROM fantasy_gameweek_players WHERE gameweek_id = ?', [$gwId]);
+            $this->db->query(
+                'INSERT INTO fantasy_gameweek_players (gameweek_id, player_id, category_code, price) SELECT ?, player_id, category_code, price FROM fantasy_player_prices WHERE season_id = ?',
+                [$gwId, (int) $gw['season_id']]
+            );
+            $this->refreshAvailability($gwId);
+            $now = Clock::nowSql();
+
+            return $this->move($gw, 'OPEN', $actor, $userId, $forceReason === null ? null : 'Vynucené otevření: ' . $forceReason, ['opened_at' => $now, 'price_snapshot_at' => $now]);
+        });
+    }
+
+    /**
+     * Účast hráčů kola ze startovních listin (souhrn přes všechny turnaje kola). Ceny se nemění.
+     * Účast se nikdy nedomýšlí: hráč bez záznamu je NOT_PARTICIPATING jen u finální listiny, jinak UNCONFIRMED.
+     */
+    public function refreshAvailability(int $gwId): int
+    {
+        $tids = array_map('intval', array_column($this->db->fetchAll('SELECT tournament_id FROM fantasy_gameweek_tournaments WHERE gameweek_id = ?', [$gwId]), 'tournament_id'));
+        if ($tids === []) {
+            return 0;
+        }
+        $in = implode(',', $tids);
+        $entries = [];
+        foreach ($this->db->fetchAll('SELECT player_id, tournament_id, status, verification_status FROM pro_tournament_entries WHERE tournament_id IN (' . $in . ')') as $e) {
+            $entries[(int) $e['player_id']][(int) $e['tournament_id']] = $e;
+        }
+        $final = [];
+        foreach ($tids as $t) {
+            $final[$t] = $this->db->fetch("SELECT 1 FROM pro_tournament_entries WHERE tournament_id = ? AND status = 'CONFIRMED' AND verification_status = 'VERIFIED' LIMIT 1", [$t]) !== null;
+        }
+        $n = 0;
+        foreach ($this->db->fetchAll('SELECT id, player_id FROM fantasy_gameweek_players WHERE gameweek_id = ?', [$gwId]) as $gp) {
+            $p = (int) $gp['player_id'];
+            $statuses = [];
+            $entered = 0;
+            foreach ($tids as $t) {
+                $e = $entries[$p][$t] ?? null;
+                $s = $e === null ? ($final[$t] ? 'NOT_PARTICIPATING' : 'UNCONFIRMED') : (string) $e['status'];
+                $statuses[] = $s;
+                $entered += $s === 'CONFIRMED' ? 1 : 0;
+            }
+            $status = match (true) {
+                $entered > 0 => 'CONFIRMED',
+                in_array('UNCONFIRMED', $statuses, true) => 'UNCONFIRMED',
+                in_array('WITHDRAWN', $statuses, true) => 'WITHDRAWN',
+                in_array('NOT_QUALIFIED', $statuses, true) => 'NOT_QUALIFIED',
+                default => 'NOT_PARTICIPATING',
+            };
+            $n += $this->db->query('UPDATE fantasy_gameweek_players SET entry_status = ?, events_entered = ?, events_total = ? WHERE id = ?', [$status, $entered, count($tids), (int) $gp['id']])->rowCount();
+        }
+
+        return $n;
+    }
+
+    /** OPEN → LOCKED po uzávěrce: uzamčení všech sestav (každý klub ve vlastní transakci). */
+    public function lock(int $gwId, string $actor = 'SYSTEM', ?int $userId = null): array
+    {
+        $gw = $this->find($gwId);
+        if ($gw['status'] !== 'OPEN') {
+            throw FantasyException::conflict('INVALID_TRANSITION', 'Zamknout jde jen otevřené kolo.');
+        }
+        if ((string) $gw['deadline_at'] > Clock::nowSql() && $actor === 'SYSTEM') {
+            throw FantasyException::conflict('DEADLINE_NOT_REACHED', 'Uzávěrka ještě neproběhla.');
+        }
+        $this->refreshAvailability($gwId);
+        $gw = $this->move($gw, 'LOCKED', $actor, $userId, null, ['locked_at' => Clock::nowSql()]);
+        $ruleRow = $this->db->fetch('SELECT rules_json, rules_hash FROM fantasy_gameweek_rules WHERE gameweek_id = ?', [$gwId]);
+        $rules = (array) json_decode((string) $ruleRow['rules_json'], true);
+        $locked = $skipped = 0;
+        foreach ($this->db->fetchAll("SELECT * FROM fantasy_club_seasons WHERE season_id = ? AND status = 'ACTIVE'", [(int) $gw['season_id']]) as $cs) {
+            $r = $this->db->transaction(function () use ($cs, $gw, $rules, $ruleRow): array {
+                $this->db->fetch('SELECT id FROM fantasy_club_seasons WHERE id = ? FOR UPDATE', [(int) $cs['id']]);
+
+                return $this->teams->lockLineup($cs, $gw, $rules, (string) $ruleRow['rules_hash']);
+            });
+            $r['locked'] ? $locked++ : $skipped++;
+        }
+        $this->db->query("UPDATE fantasy_mandatory_transfer_rights SET status = 'EXPIRED' WHERE gameweek_id = ? AND status = 'OPEN'", [$gwId]);
+        $this->db->query("UPDATE fantasy_chip_usage SET status = 'CANCELLED' WHERE gameweek_id = ? AND status = 'PENDING'", [$gwId]);
+
+        return ['locked' => $locked, 'skipped' => $skipped];
+    }
+
+    /**
+     * Vyhodnocení: body hráčů a sestav. Finální jen z ověřených dat ve stavu VERIFYING/COMPLETED.
+     *
+     * @return array<string, mixed>
+     */
+    public function score(int $gwId): array
+    {
+        $gw = $this->find($gwId);
+        if (!in_array($gw['status'], ['LOCKED', 'IN_PROGRESS', 'VERIFYING', 'COMPLETED'], true)) {
+            return ['skipped' => 'Kolo ve stavu ' . $gw['status'] . ' se nebodu.'];
+        }
+        $players = $this->scoring->scorePlayers($gwId);
+        $final = $players['verified'] && $this->allTournamentsComplete($gwId) && in_array($gw['status'], ['VERIFYING', 'COMPLETED'], true);
+        $lineups = $this->scoring->scoreLineups($gwId, $final);
+        $this->db->query('UPDATE fantasy_gameweeks SET data_verification = ?, scored_at = ? WHERE id = ?', [$players['verified'] ? 'VERIFIED' : ($players['matches'] > 0 ? 'PROVISIONAL' : 'PENDING'), Clock::nowSql(), $gwId]);
+        $this->leaderboards->rebuild((int) $gw['season_id']);
+        if ($gw['status'] === 'COMPLETED' && $final) {
+            // Oprava výsledku po uzavření: přepočet odměn (protizápisem), ceny se zpětně nemění
+            $this->rewards->grant($gwId);
+        }
+
+        return ['players' => $players, 'lineups' => $lineups, 'final' => $final];
+    }
+
+    private function allTournamentsComplete(int $gwId): bool
+    {
+        return $this->db->fetch("SELECT 1 FROM fantasy_gameweek_tournaments gt JOIN pro_tournaments t ON t.id = gt.tournament_id WHERE gt.gameweek_id = ? AND t.status NOT IN ('COMPLETED', 'CANCELLED') LIMIT 1", [$gwId]) === null;
+    }
+
+    /** VERIFYING → COMPLETED: finální body, rotace, odměny, ceny, žebříčky (každý krok idempotentní). */
+    public function settle(int $gwId, string $actor = 'SYSTEM', ?int $userId = null): array
+    {
+        $gw = $this->find($gwId);
+        if ($gw['status'] !== 'VERIFYING') {
+            throw FantasyException::conflict('INVALID_TRANSITION', 'Uzavřít jde jen kolo ve stavu VERIFYING.');
+        }
+        $score = $this->score($gwId);
+        if (!$score['final']) {
+            throw FantasyException::conflict('DATA_NOT_VERIFIED', 'Kolo nejde uzavřít: výsledky ještě nejsou kompletně ověřené.');
+        }
+        $gw = $this->move($gw, 'COMPLETED', $actor, $userId, null, ['completed_at' => Clock::nowSql()]);
+        $rewards = $this->rewards->grant($gwId);
+        $this->db->query('UPDATE fantasy_gameweeks SET rewards_at = ? WHERE id = ?', [Clock::nowSql(), $gwId]);
+        $prices = $this->prices->update($gwId);
+        $this->db->query('UPDATE fantasy_gameweeks SET prices_at = ? WHERE id = ?', [Clock::nowSql(), $gwId]);
+        $this->db->query("UPDATE fantasy_chip_usage SET status = 'CONSUMED' WHERE gameweek_id = ? AND status = 'LOCKED'", [$gwId]);
+        $board = $this->leaderboards->rebuild((int) $gw['season_id']);
+
+        return ['rewards' => $rewards, 'prices' => $prices, 'leaderboards' => $board];
+    }
+
+    /** Admin: odložení / zrušení / pozastavení. Zrušené kolo: sestavy VOID, nasazení uvolněná, karty vrácené. */
+    public function adminStatus(int $gwId, string $to, int $userId, string $reason): array
+    {
+        if (mb_strlen(trim($reason)) < 5) {
+            throw FantasyException::invalid('REASON_REQUIRED', 'Uveď důvod (aspoň 5 znaků).');
+        }
+        $gw = $this->find($gwId);
+        $gw = $this->db->transaction(function () use ($gw, $to, $userId, $reason): array {
+            $gw = $this->move($gw, $to, 'ADMIN', $userId, $reason);
+            if ($to === 'CANCELLED') {
+                $id = (int) $gw['id'];
+                $this->db->query("UPDATE fantasy_gameweek_lineups SET status = 'VOID' WHERE gameweek_id = ?", [$id]);
+                $this->db->query("UPDATE fantasy_player_usage SET status = 'RELEASED' WHERE gameweek_id = ? AND status IN ('RESERVED', 'CONSUMED')", [$id]);
+                foreach ($this->db->fetchAll("SELECT club_season_id, chip_code FROM fantasy_chip_usage WHERE gameweek_id = ? AND status IN ('LOCKED', 'CONSUMED')", [$id]) as $c) {
+                    $this->db->query('UPDATE fantasy_club_chips SET used = GREATEST(used - 1, 0) WHERE club_season_id = ? AND chip_code = ?', [(int) $c['club_season_id'], (string) $c['chip_code']]);
+                }
+                $this->db->query("UPDATE fantasy_chip_usage SET status = 'CANCELLED' WHERE gameweek_id = ?", [$id]);
+            }
+
+            return $gw;
+        });
+        if ($to === 'CANCELLED') {
+            $this->leaderboards->rebuild((int) $gw['season_id']);
+        }
+
+        return $gw;
+    }
+
+    // ───────────────────────── Automatika (CRON) ─────────────────────────
+
+    /**
+     * Posun všech kol podle času a dat. Bezpečné spouštět každých 5 minut; chyby jednoho kola neblokují ostatní.
+     *
+     * @return array<string, mixed>
+     */
+    public function tick(): array
+    {
+        $now = Clock::nowSql();
+        $done = [];
+        $errors = [];
+        foreach ($this->db->fetchAll("SELECT g.* FROM fantasy_gameweeks g JOIN fantasy_seasons s ON s.id = g.season_id WHERE s.status IN ('UPCOMING', 'ACTIVE') AND g.status IN ('UPCOMING', 'OPEN', 'LOCKED', 'IN_PROGRESS', 'VERIFYING') ORDER BY g.season_id, g.sequence") as $gw) {
+            $id = (int) $gw['id'];
+            try {
+                switch ($gw['status']) {
+                    case 'UPCOMING':
+                        // Otevírá se postupně: předchozí kolo hlavní soutěže už musí být uzamčené
+                        $blocking = $this->db->fetch("SELECT 1 FROM fantasy_gameweeks WHERE season_id = ? AND competition = 'MAIN' AND sequence < ? AND status IN ('DRAFT', 'UPCOMING', 'OPEN') LIMIT 1", [(int) $gw['season_id'], (int) $gw['sequence']]);
+                        if ($blocking === null && (string) $gw['deadline_at'] > $now && $this->readiness->check($id)['ready']) {
+                            $this->open($id);
+                            $done[] = $id . ':OPEN';
+                        }
+                        break;
+                    case 'OPEN':
+                        if ((string) $gw['deadline_at'] <= $now) {
+                            $r = $this->lock($id);
+                            $done[] = $id . ':LOCKED(' . $r['locked'] . ')';
+                        } else {
+                            $this->refreshAvailability($id);
+                        }
+                        break;
+                    case 'LOCKED':
+                        if ((string) $gw['starts_at'] <= $now) {
+                            $this->move($gw, 'IN_PROGRESS', 'SYSTEM', null, null);
+                            $done[] = $id . ':IN_PROGRESS';
+                        }
+                        break;
+                    case 'IN_PROGRESS':
+                        $this->queue->enqueue('calculate_fantasy_points', 'gw:' . $id, ['gameweek_id' => $id], 2, 'cfp|' . $id . '|' . intdiv(Clock::now()->getTimestamp(), 1800));
+                        if ((string) $gw['ends_at'] <= $now) {
+                            $this->move($gw, 'VERIFYING', 'SYSTEM', null, null);
+                            $done[] = $id . ':VERIFYING';
+                        }
+                        break;
+                    case 'VERIFYING':
+                        if ($this->allTournamentsComplete($id)) {
+                            $this->queue->enqueue('settle_gameweek', 'gw:' . $id, ['gameweek_id' => $id], 1, 'settle|' . $id . '|' . intdiv(Clock::now()->getTimestamp(), 3600));
+                        }
+                        break;
+                }
+            } catch (FantasyException $e) {
+                $errors[] = $id . ': ' . $e->getMessage();
+            }
+        }
+
+        return ['transitions' => $done, 'errors' => $errors];
+    }
+}

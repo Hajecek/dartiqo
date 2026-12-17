@@ -141,6 +141,25 @@ $router->get('/api/v1/fantasy/club/wallet', [FantasyController::class, 'wallet']
 $router->get('/api/v1/fantasy/market/players', [FantasyController::class, 'marketPlayers']);
 $router->get('/api/v1/fantasy/market/players/{id}', [FantasyController::class, 'marketPlayer']);
 $router->get('/api/v1/fantasy/market/players/{id}/prices', [FantasyController::class, 'marketPlayerPrices']);
+// Fáze 3–4: herní kola, sestava, přestupy, karty, žebříčky
+$router->get('/api/v1/fantasy/gameweeks', [FantasyController::class, 'gameweeks']);
+$router->get('/api/v1/fantasy/gameweeks/{id}', [FantasyController::class, 'gameweek']);
+$router->get('/api/v1/fantasy/gameweeks/{id}/players', [FantasyController::class, 'gameweekPlayers']);
+$router->get('/api/v1/fantasy/gameweeks/{id}/results', [FantasyController::class, 'gameweekResults']);
+$router->get('/api/v1/fantasy/team', [FantasyController::class, 'team']);
+$router->post('/api/v1/fantasy/team/preview', [FantasyController::class, 'teamPreview']);
+$router->post('/api/v1/fantasy/team/confirm', [FantasyController::class, 'teamConfirm']);
+$router->post('/api/v1/fantasy/team/captain', [FantasyController::class, 'teamCaptain']);
+$router->post('/api/v1/fantasy/team/roles', [FantasyController::class, 'teamRoles']);
+$router->post('/api/v1/fantasy/team/autopick', [FantasyController::class, 'teamAutopick']);
+$router->post('/api/v1/fantasy/transfers/preview', [FantasyController::class, 'teamPreview']);
+$router->post('/api/v1/fantasy/transfers/confirm', [FantasyController::class, 'teamConfirm']);
+$router->get('/api/v1/fantasy/transfers/history', [FantasyController::class, 'transferHistory']);
+$router->get('/api/v1/fantasy/chips', [FantasyController::class, 'chips']);
+$router->post('/api/v1/fantasy/chips/activate', [FantasyController::class, 'chipActivate']);
+$router->post('/api/v1/fantasy/chips/deactivate', [FantasyController::class, 'chipDeactivate']);
+$router->get('/api/v1/fantasy/leaderboards', [FantasyController::class, 'leaderboards']);
+$router->get('/api/v1/fantasy/club/history', [FantasyController::class, 'clubHistory']);
 $router->post('/api/v1/auth/login', [ApiAuthController::class, 'login']);
 $router->post('/api/v1/auth/logout', [ApiAuthController::class, 'logout']);
 $router->post('/api/v1/devices/push', [DeviceController::class, 'push']);

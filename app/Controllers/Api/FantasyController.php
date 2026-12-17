@@ -42,7 +42,7 @@ final class FantasyController extends ApiController
             }
 
             return ['ok' => true, 'onboarding' => false, 'club' => $f->clubs->payload($club, $cs, $season),
-                'season' => $season === null ? null : SeasonService::payload($season), 'next_gameweek' => null];
+                'season' => $season === null ? null : SeasonService::payload($season), 'next_gameweek' => $season === null ? null : $f->catalog()->next((int) $season['id'])];
         });
     }
 
@@ -180,6 +180,218 @@ final class FantasyController extends ApiController
 
             return ['ok' => true, 'prices' => $this->fantasy()->market->priceHistory((int) $season['id'], (int) ($params['id'] ?? 0))];
         });
+    }
+
+    // ───────────────────────── Herní kola ─────────────────────────
+
+    /** GET /fantasy/gameweeks */
+    public function gameweeks(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true, 'gameweeks' => $this->fantasy()->catalog()->list($this->seasonId())]);
+    }
+
+    /** GET /fantasy/gameweeks/{id} */
+    public function gameweek(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true, 'gameweek' => $this->fantasy()->catalog()->find($this->seasonId(), (int) ($params['id'] ?? 0))]);
+    }
+
+    /** GET /fantasy/gameweeks/{id}/players?category&status&q&sort&page&per_page — zafixované ceny kola, účast, rotace */
+    public function gameweekPlayers(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->fantasy()->catalog()->players($this->seasonId(), (int) ($params['id'] ?? 0), $request->all(), $this->optionalClubSeason($user)));
+    }
+
+    /** GET /fantasy/gameweeks/{id}/results — body hráčů a vlastní sestava s rozpadem bodů */
+    public function gameweekResults(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->fantasy()->catalog()->results($this->seasonId(), (int) ($params['id'] ?? 0), $this->optionalClubSeason($user)));
+    }
+
+    // ───────────────────────── Tým a přestupy ─────────────────────────
+
+    /** GET /fantasy/team — sestava, finance, přestupy, rotace a karta pro otevřené kolo */
+    public function team(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true, 'team' => $this->fantasy()->teams->view($cs)];
+        });
+    }
+
+    /**
+     * POST /fantasy/team/preview a /fantasy/transfers/preview {transfers: [{out?, in?}], captain?, vice_captain?, roles?: {player_id: ROLE}}
+     * Jen výpočet (ceny, penalizace, hotovost, chyby); nic neukládá.
+     */
+    public function teamPreview(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $input = $this->teamInput($request);
+        $this->respond(function () use ($user, $input): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true, 'preview' => $this->fantasy()->teams->preview($cs, $input)];
+        });
+    }
+
+    /**
+     * POST /fantasy/team/confirm a /fantasy/transfers/confirm (Idempotency-Key, volitelně expected_version).
+     * Server znovu ověří uzávěrku, ceny, rozpočet, rotaci a verzi sestavy.
+     */
+    public function teamConfirm(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $input = $this->teamInput($request);
+        $this->respond(function () use ($user, $input, $request): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true, 'team' => $this->fantasy()->teams->confirm($cs, $input, $this->idempotencyKey($request), (int) $user['id'])];
+        });
+    }
+
+    /** POST /fantasy/team/captain {captain, vice_captain?} */
+    public function teamCaptain(Request $request, array $params = []): void
+    {
+        $this->teamConfirm($request, $params);
+    }
+
+    /** POST /fantasy/team/roles {roles: {player_id: ROLE|null}} */
+    public function teamRoles(Request $request, array $params = []): void
+    {
+        $this->teamConfirm($request, $params);
+    }
+
+    /** POST /fantasy/team/autopick — jen návrh sestavy (nic nekupuje) */
+    public function teamAutopick(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true, 'suggestion' => $this->fantasy()->teams->autopick($cs)];
+        });
+    }
+
+    /** GET /fantasy/transfers/history */
+    public function transferHistory(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true, 'transfers' => $this->fantasy()->teams->transferHistory((int) $cs['id'])];
+        });
+    }
+
+    // ───────────────────────── Karty ─────────────────────────
+
+    /** GET /fantasy/chips */
+    public function chips(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true] + $this->fantasy()->teams->chips($cs);
+        });
+    }
+
+    /** POST /fantasy/chips/activate {chip, target_player_id?, temporary?: {CATEGORY: player_id}} */
+    public function chipActivate(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $input = array_intersect_key($request->all(), array_flip(['chip', 'target_player_id', 'temporary']));
+        $this->respond(function () use ($user, $input): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true] + $this->fantasy()->teams->activateChip($cs, $input, (int) $user['id']);
+        });
+    }
+
+    /** POST /fantasy/chips/deactivate — jen před uzávěrkou */
+    public function chipDeactivate(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $this->respond(function () use ($user): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true] + $this->fantasy()->teams->deactivateChip($cs, (int) $user['id']);
+        });
+    }
+
+    // ───────────────────────── Žebříčky a historie ─────────────────────────
+
+    /** GET /fantasy/leaderboards?scope=SEASON|GAMEWEEK|MONTH|COUNTRY|LEAGUE&key&page&per_page */
+    public function leaderboards(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $q = $request->all();
+        $this->respond(function () use ($user, $q): array {
+            $scope = strtoupper((string) ($q['scope'] ?? 'SEASON'));
+            if (!in_array($scope, ['SEASON', 'GAMEWEEK', 'MONTH', 'COUNTRY', 'LEAGUE'], true)) {
+                throw FantasyException::invalid('INVALID_SCOPE', 'Neznámý žebříček.');
+            }
+            $cs = $this->optionalClubSeason($user);
+
+            return ['ok' => true, 'scope' => $scope] + $this->fantasy()->leaderboards->page($this->seasonId(), $scope, (string) ($q['key'] ?? ''),
+                max(1, (int) ($q['page'] ?? 1)), max(1, min(100, (int) ($q['per_page'] ?? 50))), $cs === null ? null : (int) $cs['id']);
+        });
+    }
+
+    /** GET /fantasy/club/history — body, pořadí a odměny po kolech */
+    public function clubHistory(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true, 'history' => $this->fantasy()->catalog()->clubHistory((int) $cs['id'])];
+        });
+    }
+
+    /** @return array<string, mixed> */
+    private function teamInput(Request $request): array
+    {
+        $in = array_intersect_key($request->all(), array_flip(['transfers', 'captain', 'vice_captain', 'roles', 'expected_version']));
+        if (isset($in['transfers']) && !is_array($in['transfers'])) {
+            throw new \InvalidArgumentException('transfers musí být pole.');
+        }
+
+        return $in;
+    }
+
+    private function idempotencyKey(Request $request): string
+    {
+        $key = $request->header('Idempotency-Key');
+        if ($key === '' || strlen($key) > 80) {
+            throw FantasyException::invalid('IDEMPOTENCY_KEY_REQUIRED', 'Chybí hlavička Idempotency-Key.');
+        }
+
+        return $key;
+    }
+
+    private function seasonId(): int
+    {
+        return (int) ($this->fantasy()->seasons->current() ?? throw FantasyException::notFound('Žádná sezóna není otevřená.'))['id'];
+    }
+
+    /** @param array<string, mixed> $user @return array<string, mixed>|null */
+    private function optionalClubSeason(array $user): ?array
+    {
+        try {
+            return $this->clubSeason($user)[1];
+        } catch (FantasyException) {
+            return null;
+        }
     }
 
     /** @return array<string, mixed> */

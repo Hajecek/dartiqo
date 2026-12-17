@@ -1101,9 +1101,12 @@ test('CRON: plánovač podle kalendáře, deduplikace, runner (úspěch, rozpoč
     $j4 = f()->queue->enqueue('sync_active_matches', 'dead', ['tournament_id' => (int) $t['id']])['id'];
     same('DEAD', f()->runner($fx)->runNow($j4));
     ok($db->fetch("SELECT 1 FROM fantasy_admin_alerts WHERE code = 'JOB_DEAD'") !== null);
-    // Úlohy dalších fází se nepředstírají
+    // Bodování (fáze 4) běží; turnaj bez kola nic nespočítá
     $j5 = f()->queue->enqueue('calculate_fantasy_points', 'x', ['tournament_id' => (int) $t['id']])['id'];
-    same('SKIPPED', f()->runner($fx)->runNow($j5));
+    same('SUCCEEDED', f()->runner($fx)->runNow($j5));
+    // Neznámý typ úlohy se nepředstírá
+    $j6 = f()->queue->enqueue('unknown_future_job', 'x', [])['id'];
+    same('SKIPPED', f()->runner($fx)->runNow($j6));
     // Pozastavená automatizace
     f()->settings->set('automation_paused', '1', null);
     same(true, f()->scheduler()->tick()['paused']);
@@ -1221,6 +1224,8 @@ test('administrace dat: licence hlídá automatizaci, ruční ověření s pozn�
     ok(!array_key_exists('game_open', $a->settings()['schema']));
     same(1, (int) fantasy_db()->fetch("SELECT COUNT(*) c FROM fantasy_audit_logs WHERE action = 'match.verify' AND actor_user_id = 9")['c']);
 });
+
+require __DIR__ . '/game.php';
 
 // ───────────────────────── Běh ─────────────────────────
 
