@@ -7,17 +7,33 @@ namespace App\Controllers\Web;
 use App\Core\Request;
 use App\Core\View;
 use App\Fantasy\Admin\DataAdmin;
+use App\Fantasy\Admin\GameAdmin;
 use App\Fantasy\Fantasy;
 use App\Fantasy\Support\FantasyException;
 
 /**
- * Administrace › Fantasy › Datové zdroje (/app/admin/fantasy). Jen admin (ostatním 404), CSRF u každého POST,
+ * Admin Fantasy Control Center (/app/admin/fantasy): herní část (GameAdmin) a datové zdroje (DataAdmin). Jen admin (ostatním 404), CSRF u každého POST,
  * každý zásah v auditu fantasy modulu. Tajné klíče se do stránky nikdy nevypisují.
  */
 final class FantasyAdminController
 {
+    /** Herní část: sezóny, kola, hráči, bodování, výsledky, kluby, ligy, pravidla, audit. */
+    public const GAME_TABS = [
+        'game' => 'Dashboard',
+        'seasons' => 'Sezóny',
+        'gameweeks' => 'Herní kola',
+        'players' => 'Hráči a ceny',
+        'scoring' => 'Bodování',
+        'results' => 'Výsledky',
+        'clubs' => 'Kluby a přestupy',
+        'leagues' => 'Ligy',
+        'rules' => 'Karty, role, rotace',
+        'audit' => 'Audit',
+    ];
+
+    /** Datová část: zdroje, CRON, kontrola, importy, API. */
     public const TABS = [
-        'overview' => 'Přehled',
+        'overview' => 'Přehled dat',
         'sources' => 'Datové zdroje',
         'schedule' => 'Plán a fronta',
         'review' => 'Ke kontrole',
@@ -30,13 +46,13 @@ final class FantasyAdminController
 
     public function index(Request $request, array $params = []): void
     {
-        $this->render('overview');
+        $this->render('game');
     }
 
     public function tab(Request $request, array $params = []): void
     {
         $tab = (string) ($params['tab'] ?? '');
-        if (!isset(self::TABS[$tab])) {
+        if (!isset(self::TABS[$tab]) && !isset(self::GAME_TABS[$tab])) {
             app()->abort(404);
         }
         $this->render($tab);
@@ -61,7 +77,12 @@ final class FantasyAdminController
         $p = $_POST;
         $int = static fn (string $k): int => (int) ($p[$k] ?? 0);
         $str = static fn (string $k): string => is_string($p[$k] ?? null) ? trim((string) $p[$k]) : '';
-        $this->attempt(function () use ($op, $a, $adminId, $p, $int, $str): string {
+        $game = new GameAdmin($this->f());
+        $this->attempt(function () use ($op, $a, $game, $adminId, $p, $int, $str): string {
+            $r = $this->gameAction($game, $op, $adminId, $p, $int, $str);
+            if ($r !== null) {
+                return $r;
+            }
             switch ($op) {
                 case 'pause':
                     $a->pause($adminId, true);
@@ -145,12 +166,122 @@ final class FantasyAdminController
         });
     }
 
+    /**
+     * Herní zásahy. Každý jde přes GameAdmin (audit, důvod u nouzových zásahů, uzamčená pravidla se nemění).
+     *
+     * @param array<string, mixed> $p
+     */
+    private function gameAction(GameAdmin $g, string $op, int $adminId, array $p, \Closure $int, \Closure $str): ?string
+    {
+        switch ($op) {
+            case 'season_create':
+                $s = $g->createSeason($adminId, $str('code'), $str('name'), $int('pro_season'), $str('starts_on'), $str('ends_on'));
+
+                return 'Sezóna ' . $s['code'] . ' založena jako DRAFT s pravidly podle aktuálního nastavení.';
+            case 'season_status':
+                $g->seasonStatus($adminId, $int('season'), $str('status'), $str('reason'));
+
+                return 'Stav sezóny změněn na ' . $str('status') . '.';
+            case 'gw_create':
+                $ids = array_map('intval', is_array($p['tournaments'] ?? null) ? $p['tournaments'] : []);
+
+                return 'Kolo #' . $g->createGameweek($adminId, $int('season'), $str('name'), $ids, $str('profile')) . ' založeno (DRAFT).';
+            case 'gw_update':
+                $g->updateGameweek($adminId, $int('gameweek'), $str('name'), $str('profile'));
+
+                return 'Kolo uloženo.';
+            case 'gw_remove_tournament':
+                $g->removeTournament($adminId, $int('gameweek'), $int('tournament'));
+
+                return 'Turnaj z kola odebrán.';
+            case 'gw_action':
+                return $g->gameweekAction($adminId, $int('gameweek'), $str('do'), $str('reason'));
+            case 'gw_rescore':
+                $r = $g->rescore($adminId, $int('gameweek'), $str('reason'));
+
+                return 'Body přepočteny (' . (($r['final'] ?? false) ? 'FINÁLNÍ' : 'průběžné') . '). Žebříčky se přestaví ve frontě.';
+            case 'entry_approve':
+                return 'Startovní listina schválena: ověřeno ' . $g->approveEntryList($adminId, $int('tournament'), $str('note')) . ' záznamů.';
+            case 'price_set':
+                $v = $g->setPrice($adminId, $int('player'), (float) str_replace(',', '.', $str('price')), $str('reason'));
+
+                return 'Cena nastavena na £' . number_format($v / 1_000_000, 2) . 'M. Platí od dalšího otevřeného kola.';
+            case 'recategorize':
+                $r = $g->recategorize($adminId, $str('as_of'), $str('reason'));
+
+                return 'Kategorie přepočteny: ' . $r['categorized'] . ' hráčů, změněno ' . $r['changed'] . '.';
+            case 'rule_create':
+                return 'Koncept bodování uložen (#' . $g->createRuleVersion($adminId, $str('profile'), (string) ($p['rules_json'] ?? ''), $str('notes')) . '). Platná pravidla se nezměnila.';
+            case 'rule_activate':
+                $g->activateRule($adminId, $int('rule'), $str('reason'));
+
+                return 'Verze aktivována. Platí pro kola otevřená od teď; otevřená a uzamčená kola si drží svůj snímek pravidel.';
+            case 'rule_delete':
+                $g->deleteRuleDraft($adminId, $int('rule'));
+
+                return 'Koncept smazán.';
+            case 'match_correct':
+                $g->correctMatch($adminId, $int('match'), $p, $str('note'));
+
+                return 'Výsledek opraven (nová revize, ověřeno ručně). Přepočet bodů zařazen do fronty.';
+            case 'league_archive':
+                $g->archiveLeague($adminId, $int('league'), $str('reason'));
+
+                return 'Liga archivována.';
+            case 'chip_toggle':
+                $g->toggleChip($adminId, $str('code'), $str('active') === '1', $str('reason'));
+
+                return 'Karta ' . $str('code') . ($str('active') === '1' ? ' zapnuta.' : ' vypnuta pro nové aktivace.');
+            case 'leaderboards':
+                $g->rebuildLeaderboards($adminId);
+
+                return 'Žebříčky přestavěny.';
+            default:
+                return null;
+        }
+    }
+
     private function render(string $tab): void
     {
         $this->requireAdmin();
         $a = new DataAdmin($this->f());
+        $game = new GameAdmin($this->f());
         $g = static fn (string $k): string => is_string($_GET[$k] ?? null) ? trim((string) $_GET[$k]) : '';
-        $data = ['tab' => $tab] + match ($tab) {
+        $id = (int) $g('id');
+        try {
+            $data = $this->tabData($tab, $a, $game, $g, $id);
+        } catch (FantasyException $e) {
+            app()->abort($e->status === 404 ? 404 : 422, $e->getMessage());
+        }
+        View::render('fantasy.admin.page', [
+            'title' => (self::GAME_TABS[$tab] ?? self::TABS[$tab]) . ' | Fantasy Control Center | Dartiqo',
+            'bodyClass' => 'app-body',
+            'tabs' => self::TABS,
+            'gameTabs' => self::GAME_TABS,
+            'faView' => $tab,
+            'paused' => $this->f()->settings->bool('automation_paused'),
+            'flash' => $_SESSION['fa_admin_flash'] ?? null,
+        ] + $data, 'layouts.app');
+        unset($_SESSION['fa_admin_flash']);
+    }
+
+    /**
+     * @param \Closure(string): string $g
+     * @return array<string, mixed>
+     */
+    private function tabData(string $tab, DataAdmin $a, GameAdmin $game, \Closure $g, int $id): array
+    {
+        return ['tab' => $tab] + match ($tab) {
+            'game' => ['d' => $game->dashboard()],
+            'seasons' => ['seasons' => $game->seasons()],
+            'gameweeks' => $id > 0 ? ['detail' => $game->gameweek($id)] : $game->gameweeks((int) $g('season') ?: null),
+            'players' => $id > 0 ? ['detail' => $game->player($id)] : $game->players($g('q'), $g('cat'), (int) $g('page') ?: 1),
+            'scoring' => $game->scoringRules(),
+            'results' => $game->matches((int) $g('t'), $g('filter')),
+            'clubs' => $id > 0 ? ['detail' => $game->club($id)] : $game->clubs($g('q')),
+            'leagues' => ['leagues' => $game->leagues($g('q')), 'query' => $g('q')],
+            'rules' => $game->gameRules(),
+            'audit' => $game->audit(['actor' => $g('actor'), 'action' => $g('action'), 'entity' => $g('entity'), 'entity_id' => $g('entity_id'), 'page' => $g('page')]),
             'overview' => ['d' => $a->overview()],
             'sources' => $a->sources(),
             'schedule' => $a->schedule(['status' => $g('status')]) + ['statusFilter' => $g('status')],
@@ -159,16 +290,7 @@ final class FantasyAdminController
             'logs' => $a->logs(),
             'settings' => $a->settings(),
             default => [],
-        };
-        View::render('fantasy.admin.page', [
-            'title' => self::TABS[$tab] . ' | Fantasy data | Dartiqo',
-            'bodyClass' => 'app-body',
-            'tabs' => self::TABS,
-            'faView' => $tab,
-            'paused' => $this->f()->settings->bool('automation_paused'),
-            'flash' => $_SESSION['fa_admin_flash'] ?? null,
-        ] + $data, 'layouts.app');
-        unset($_SESSION['fa_admin_flash']);
+        } + ['detail' => null];
     }
 
     private function f(): Fantasy
