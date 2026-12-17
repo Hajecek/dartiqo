@@ -118,6 +118,51 @@ final class FantasyController extends ApiController
         });
     }
 
+    /**
+     * POST /fantasy/club/logo (multipart `photo`) — vlastní logo klubu. Ostatní ho uvidí po kontrole obsahu.
+     */
+    public function clubLogo(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $file = $_FILES['photo'] ?? null;
+        if (is_array($file) && in_array($file['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+            $this->json((new FantasyException('INVALID_LOGO', 'Obrázek je moc velký.'))->body(), 422);
+        }
+        $tmp = is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_uploaded_file((string) $file['tmp_name']) ? (string) $file['tmp_name'] : null;
+        $this->respond(function () use ($user, $tmp): array {
+            if ($tmp === null) {
+                throw FantasyException::invalid('INVALID_LOGO', 'Chybí obrázek.');
+            }
+
+            return ['ok' => true] + $this->fantasy()->logos()->upload((int) $user['id'], $tmp);
+        });
+    }
+
+    /** POST /fantasy/club/logo/remove — zpět na emblém. */
+    public function clubLogoRemove(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $this->respond(function () use ($user): array {
+            $this->fantasy()->logos()->remove((int) $user['id']);
+
+            return ['ok' => true];
+        });
+    }
+
+    /** GET /fantasy/clubs/{id}/logo — schválené logo; soukromí „Nikdo“ ho ukáže jen majiteli. */
+    public function clubLogoFile(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $file = $this->fantasy()->logos()->fileFor((int) ($params['id'] ?? 0), (int) $user['id']);
+        if ($file === null) {
+            $this->json((FantasyException::notFound('Klub nemá logo.'))->body(), 404);
+        }
+        header('Cache-Control: private, max-age=86400');
+        \App\Services\FileResponse::send($request, $file, 'image/jpeg');
+    }
+
     /** POST /fantasy/club/delete {confirm: "DELETE"} — kapitál, karty ani historie se novým založením neobnoví. */
     public function deleteClub(Request $request, array $params = []): void
     {

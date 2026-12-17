@@ -325,7 +325,7 @@ final class LeagueService
         }
         $seasonId = (int) $league['season_id'];
         $members = $this->db->fetchAll(
-            "SELECT m.club_id, m.role, m.joined_at, c.name, c.emblem_code, c.primary_color, c.secondary_color, c.country_code, c.manager_level, cs.id cs_id
+            "SELECT m.club_id, m.role, m.joined_at, c.name, c.emblem_code, c.primary_color, c.secondary_color, c.country_code, c.manager_level, c.logo_path, c.profile_visibility, cs.id cs_id
              FROM fantasy_league_members m JOIN fantasy_clubs c ON c.id = m.club_id
              LEFT JOIN fantasy_club_seasons cs ON cs.club_id = m.club_id AND cs.season_id = ?
              WHERE m.league_id = ? AND m.status = 'ACTIVE' ORDER BY m.joined_at", [$seasonId, $leagueId]
@@ -344,7 +344,8 @@ final class LeagueService
             if (!isset($seen[(int) $m['club_id']])) {
                 $board[] = ['rank' => null, 'previous_rank' => null, 'movement' => null, 'best_rank' => null, 'points' => 0.0, 'last_gameweek_points' => null, 'gameweeks_played' => 0,
                     'club' => ['id' => (int) $m['club_id'], 'name' => (string) $m['name'], 'emblem' => (string) $m['emblem_code'], 'primary_color' => (string) $m['primary_color'],
-                        'secondary_color' => (string) $m['secondary_color'], 'country' => $m['country_code'], 'manager_level' => (int) $m['manager_level']],
+                        'secondary_color' => (string) $m['secondary_color'], 'country' => $m['country_code'], 'manager_level' => (int) $m['manager_level'],
+                        'logo' => \App\Fantasy\Club\ClubLogos::url(['id' => $m['club_id'], 'logo_path' => $m['logo_path'], 'profile_visibility' => $m['profile_visibility']])],
                     'role' => (string) $m['role'], 'is_me' => (int) $m['club_id'] === $clubId];
             }
         }
@@ -386,7 +387,8 @@ final class LeagueService
             throw new FantasyException('BEFORE_DEADLINE', 'Cizí sestavy jsou vidět až po uzávěrce kola.', 403);
         }
 
-        return ['club' => ['id' => $targetClubId, 'name' => (string) $target['name'], 'emblem' => (string) $target['emblem_code'], 'primary_color' => (string) $target['primary_color']],
+        return ['club' => ['id' => $targetClubId, 'name' => (string) $target['name'], 'emblem' => (string) $target['emblem_code'], 'primary_color' => (string) $target['primary_color'],
+            'logo' => \App\Fantasy\Club\ClubLogos::url($target, $targetClubId === (int) $viewerClub['id'])],
             'gameweek' => ['id' => $gameweekId, 'name' => (string) $gw['name'], 'status' => (string) $gw['status']]] + ShareCards::lineupOf($this->db, $targetClubId, $gameweekId);
     }
 

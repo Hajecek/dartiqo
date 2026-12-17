@@ -1286,6 +1286,7 @@ test('administrace dat: licence hlídá automatizaci, ruční ověření s pozn�
 require __DIR__ . '/game.php';
 require __DIR__ . '/community.php';
 require __DIR__ . '/admin.php';
+require __DIR__ . '/logo.php';
 
 // ───────────────────────── Běh ─────────────────────────
 

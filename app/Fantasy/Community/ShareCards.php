@@ -169,6 +169,6 @@ final class ShareCards
     public static function club(array $c): array
     {
         return ['id' => (int) $c['id'], 'name' => (string) $c['name'], 'emblem' => (string) $c['emblem_code'], 'primary_color' => (string) $c['primary_color'],
-            'secondary_color' => (string) $c['secondary_color'], 'manager_level' => (int) $c['manager_level']];
+            'secondary_color' => (string) $c['secondary_color'], 'manager_level' => (int) $c['manager_level'], 'logo' => \App\Fantasy\Club\ClubLogos::url($c)];
     }
 }

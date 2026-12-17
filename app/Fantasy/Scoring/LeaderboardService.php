@@ -116,7 +116,7 @@ final class LeaderboardService
         $perPage = max(1, min(100, $perPage));
         $page = max(1, $page);
         $total = (int) ($this->db->fetch('SELECT COUNT(*) c FROM fantasy_leaderboards WHERE season_id = ? AND scope = ? AND scope_key = ?', [$seasonId, $scope, $key])['c'] ?? 0);
-        $sql = 'SELECT lb.*, c.id club_id, c.name club_name, c.emblem_code, c.primary_color, c.secondary_color, c.country_code, c.manager_level
+        $sql = 'SELECT lb.*, c.id club_id, c.name club_name, c.emblem_code, c.primary_color, c.secondary_color, c.country_code, c.manager_level, c.logo_path, c.profile_visibility
                 FROM fantasy_leaderboards lb JOIN fantasy_club_seasons cs ON cs.id = lb.club_season_id JOIN fantasy_clubs c ON c.id = cs.club_id
                 WHERE lb.season_id = ? AND lb.scope = ? AND lb.scope_key = ?';
         $map = static fn (array $r): array => [
@@ -125,7 +125,8 @@ final class LeaderboardService
             'best_rank' => $r['best_rank'] === null ? null : (int) $r['best_rank'], 'points' => (float) $r['points'], 'last_gameweek_points' => $r['last_gameweek_points'] === null ? null : (float) $r['last_gameweek_points'],
             'gameweeks_played' => (int) $r['gameweeks_played'],
             'club' => ['id' => (int) $r['club_id'], 'name' => (string) $r['club_name'], 'emblem' => (string) $r['emblem_code'], 'primary_color' => (string) $r['primary_color'],
-                'secondary_color' => (string) $r['secondary_color'], 'country' => $r['country_code'], 'manager_level' => (int) $r['manager_level']],
+                'secondary_color' => (string) $r['secondary_color'], 'country' => $r['country_code'], 'manager_level' => (int) $r['manager_level'],
+                'logo' => \App\Fantasy\Club\ClubLogos::url(['id' => $r['club_id'], 'logo_path' => $r['logo_path'], 'profile_visibility' => $r['profile_visibility']])],
         ];
         $entries = array_map($map, $this->db->fetchAll($sql . ' ORDER BY lb.leaderboard_rank, lb.id LIMIT ? OFFSET ?', [$seasonId, $scope, $key, $perPage, ($page - 1) * $perPage]));
         $me = $myClubSeasonId === null ? null : $this->db->fetch($sql . ' AND lb.club_season_id = ?', [$seasonId, $scope, $key, $myClubSeasonId]);

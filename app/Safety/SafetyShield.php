@@ -70,7 +70,7 @@ final class SafetyShield
         $names = new ProfileNameAdapter($main);
         $bio = new BioAdapter($social);
         $avatar = new AvatarAdapter($main);
-        foreach ([new PostAdapter($social, $main), new CommentAdapter($social), new MessageAdapter($social), new StoryAdapter($social), $bio, $names, $avatar, new ProfileAdapter($main, $names, $bio, $avatar)] as $adapter) {
+        foreach ([new PostAdapter($social, $main), new CommentAdapter($social), new MessageAdapter($social), new StoryAdapter($social), $bio, $names, $avatar, new ProfileAdapter($main, $names, $bio, $avatar), new \App\Fantasy\Club\ClubLogoAdapter()] as $adapter) {
             $this->register($adapter);
         }
     }

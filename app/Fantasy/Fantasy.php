@@ -73,6 +73,7 @@ final class Fantasy
     public readonly LeaderboardService $leaderboards;
 
     private ?NotificationService $notificationService = null;
+    private ?\App\Fantasy\Club\LogoModeration $logoModeration = null;
 
     /** @param Community|null $community most do komunity Dartiqo (hlavní DB); v testech podvržený */
     public function __construct(public readonly Database $db, private ?Community $community = null)
@@ -195,6 +196,18 @@ final class Fantasy
     public function shares(): ShareCards
     {
         return new ShareCards($this->db);
+    }
+
+    /** Vlastní logo klubu; kontrola obsahu přes Safety Shield (v testech podvržená). */
+    public function logos(?\App\Fantasy\Club\LogoModeration $moderation = null): \App\Fantasy\Club\ClubLogos
+    {
+        return new \App\Fantasy\Club\ClubLogos($this->db, $moderation ?? $this->logoModeration ?? new \App\Fantasy\Club\ShieldLogoModeration());
+    }
+
+    /** Testy: náhradní kontrola obsahu loga. */
+    public function setLogoModeration(?\App\Fantasy\Club\LogoModeration $moderation): void
+    {
+        $this->logoModeration = $moderation;
     }
 
     public function profiles(): ClubProfiles
