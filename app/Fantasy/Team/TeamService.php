@@ -755,12 +755,20 @@ final class TeamService
         $budget = (int) $view['finance']['total_available_value']['amount'];
         $relief = $this->reliefCategories($clubSeason, $gw, $rules);
         $byCat = [];
+        // Forma = průměr bodů z posledních 5 kol hráče (okenní funkce; MariaDB nepovolí korelaci v odvozené tabulce)
+        $form = [];
         foreach ($this->db->fetchAll(
-            "SELECT gp.player_id, gp.category_code, gp.price, p.display_name,
-                    (SELECT COALESCE(AVG(x.normalized_points), 0) FROM (SELECT pg.normalized_points FROM fantasy_player_gameweek_points pg WHERE pg.player_id = gp.player_id ORDER BY pg.gameweek_id DESC LIMIT 5) x) form
+            'SELECT player_id, AVG(normalized_points) form FROM (SELECT player_id, normalized_points, ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY gameweek_id DESC) rn
+             FROM fantasy_player_gameweek_points) x WHERE rn <= 5 GROUP BY player_id'
+        ) as $r) {
+            $form[(int) $r['player_id']] = (float) $r['form'];
+        }
+        foreach ($this->db->fetchAll(
+            "SELECT gp.player_id, gp.category_code, gp.price, p.display_name
              FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id
              WHERE gp.gameweek_id = ? AND gp.entry_status = 'CONFIRMED'", [(int) $gw['id']]
         ) as $r) {
+            $r['form'] = $form[(int) $r['player_id']] ?? 0.0;
             $rot = $this->rotation->status((int) $clubSeason['season_id'], (int) $clubSeason['club_id'], (int) $r['player_id'], (int) $gw['sequence'], $rules['rotation']);
             if ($rot['blocked'] && !in_array($r['category_code'], $relief, true)) {
                 continue;

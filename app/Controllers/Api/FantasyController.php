@@ -299,7 +299,7 @@ final class FantasyController extends ApiController
         $this->respond(function () use ($user): array {
             [, $cs] = $this->clubSeason($user);
 
-            return ['ok' => true] + $this->fantasy()->teams->chips($cs);
+            return ['ok' => true, 'chips' => $this->fantasy()->teams->chips($cs)];
         });
     }
 
@@ -312,7 +312,7 @@ final class FantasyController extends ApiController
         $this->respond(function () use ($user, $input): array {
             [, $cs] = $this->clubSeason($user);
 
-            return ['ok' => true] + $this->fantasy()->teams->activateChip($cs, $input, (int) $user['id']);
+            return ['ok' => true, 'chips' => $this->fantasy()->teams->activateChip($cs, $input, (int) $user['id'])];
         });
     }
 
@@ -324,7 +324,7 @@ final class FantasyController extends ApiController
         $this->respond(function () use ($user): array {
             [, $cs] = $this->clubSeason($user);
 
-            return ['ok' => true] + $this->fantasy()->teams->deactivateChip($cs, (int) $user['id']);
+            return ['ok' => true, 'chips' => $this->fantasy()->teams->deactivateChip($cs, (int) $user['id'])];
         });
     }
 
