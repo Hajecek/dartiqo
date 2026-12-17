@@ -2778,15 +2778,15 @@
     "semantic_hash": ""
   },
   "app/Fantasy/Data/DataValidator.php": {
-    "mtime": 1797501597.2932765,
-    "seen": 1797501652.979439,
-    "ast_hash": "105e36ba723532305761483422c6bea6",
+    "mtime": 1797501759.6009643,
+    "seen": 1797501834.946655,
+    "ast_hash": "3aa894e5db86a7f8adcba2ad7f885adb",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/FantasyDataCollector.php": {
-    "mtime": 1797501597.2943082,
-    "seen": 1797501652.979441,
-    "ast_hash": "d9ce1e9f4231ef4fc303f0c976123cab",
+    "mtime": 1797501759.6019223,
+    "seen": 1797501834.9466932,
+    "ast_hash": "6cdc02053f1f4537f54814d7645ffc8a",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/FixtureProvider.php": {
@@ -2838,9 +2838,9 @@
     "semantic_hash": ""
   },
   "app/Fantasy/FantasySettings.php": {
-    "mtime": 1797501456.6543326,
-    "seen": 1797501519.699518,
-    "ast_hash": "11c63a91b0dc4b72adc5efc9239162b0",
+    "mtime": 1797501759.600388,
+    "seen": 1797501834.947449,
+    "ast_hash": "42adde31a6d6d1bafbd5cfc98a794a13",
     "semantic_hash": ""
   },
   "app/Fantasy/Pro/PlayerMarket.php": {
@@ -2952,15 +2952,15 @@
     "semantic_hash": ""
   },
   "tests/fantasy/run.php": {
-    "mtime": 1797501613.138181,
-    "seen": 1797501652.9870179,
-    "ast_hash": "7f502c89ff833fb6bae7cd143c735a92",
+    "mtime": 1797501795.5863478,
+    "seen": 1797501834.9570198,
+    "ast_hash": "3965f63ddd310cbaeb41fee6a8ecea00",
     "semantic_hash": ""
   },
   "docs/fantasy/ARCHITECTURE.md": {
-    "mtime": 1797501649.6503997,
-    "seen": 1797501652.9873111,
-    "ast_hash": "a9ae4a4b1f660c91735e8ff06bcf309a",
+    "mtime": 1797501831.642399,
+    "seen": 1797501834.957338,
+    "ast_hash": "6750ec36eeaec4c5952b173ec956f802",
     "semantic_hash": ""
   },
   "scripts/fantasy-reverify.php": {
