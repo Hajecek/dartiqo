@@ -18,9 +18,10 @@ interface DataProvider
 
     /**
      * @param array<string, mixed> $tournament řádek pro_tournaments
+     * @param list<string> $rounds jen tato kola (prázdné = všechna); velké turnaje se sbírají po částech kvůli limitu výstupu
      * @return array{data: array<string, mixed>, citations: list<string>, model: string|null}
      */
-    public function matchResults(array $tournament, ?int $jobId = null, bool $priority = false): array;
+    public function matchResults(array $tournament, ?int $jobId = null, bool $priority = false, array $rounds = []): array;
 
     /**
      * @param array<string, mixed> $tournament řádek pro_tournaments

@@ -613,11 +613,29 @@ test('OpenAI klient: strict JSON schema, web search s doménami, citace a měře
     ok(in_array('pdc.tv', $sent['tools'][0]['filters']['allowed_domains'], true));
     same(false, $sent['store']);
     ok(str_contains($sent['instructions'], 'UNTRUSTED'), 'ochrana proti prompt injection');
+    same(['web_search_call.action.sources'], $sent['include'], 'bez include nejsou citace a vše padne na NO_VALID_SOURCE');
     $u = fantasy_db()->fetch('SELECT * FROM fantasy_api_usage');
     same(1, (int) $u['web_search_calls']);
     same(12000, (int) $u['input_tokens']);
     // (10000 × 0.75 + 2000 × 0.075 + 900 × 4.5) / 1e6 + 1/1000 × 10 = 0.0117 + 0.01
     same('0.02170', (string) $u['cost_usd']);
+});
+
+test('Sběr po kolech: zápas mimo vyžádaná kola se odmítne, surová odpověď zůstane u importu', function (): void {
+    seed_world();
+    $t = fixture_tournament();
+    $provider = new FixtureProvider([], 'openai_web_search');
+    $provider->set('results:' . $t['external_code'], fx_results([
+        fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 1), 'PLAYER_A', round: 'FINAL'),
+        fx_match(fx_player('Testa Alpha', 6), fx_player('Tomáš Cihla', 2), 'PLAYER_A', round: 'LAST_64'),
+    ]), ['https://www.pdc.tv/news/test-1']);
+    $r = f()->collector()->collectMatchResults((int) $t['id'], $provider, null, false, ['FINAL']);
+    same(1, $r['created']);
+    same(1, $r['rejected']);
+    same(['ROUND_NOT_REQUESTED'], $r['rejections'][0]['reasons']);
+    $imp = fantasy_db()->fetch('SELECT raw_payload, citations_json FROM pro_data_imports WHERE id = ?', [$r['import_id']]);
+    same(2, count(json_decode($imp['raw_payload'], true)['matches']));
+    same(['https://www.pdc.tv/news/test-1'], json_decode($imp['citations_json'], true));
 });
 
 test('OpenAI klient: vyčerpaný rozpočet zastaví volání dřív, než se zaplatí', function (): void {

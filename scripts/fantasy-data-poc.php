@@ -18,7 +18,7 @@ use App\Fantasy\Fantasy;
  */
 require dirname(__DIR__) . '/bootstrap.php';
 
-$opts = getopt('', ['tournament:', 'execute', 'entries']);
+$opts = getopt('', ['tournament:', 'execute', 'entries', 'rounds:']);
 $code = (string) ($opts['tournament'] ?? '');
 if ($code === '') {
     fwrite(STDERR, "Použití: php scripts/fantasy-data-poc.php --tournament=<external_code> [--entries] [--execute]\n");
@@ -43,8 +43,14 @@ try {
     $provider = $f->openAiProvider();
     $collector = $f->collector();
     $started = microtime(true);
-    $r = isset($opts['entries']) ? $collector->collectEntryList((int) $t['id'], $provider) : $collector->collectMatchResults((int) $t['id'], $provider);
+    $r = isset($opts['entries']) ? $collector->collectEntryList((int) $t['id'], $provider) : $collector->collectMatchResults((int) $t['id'], $provider, null, false, isset($opts['rounds']) ? array_values(array_filter(array_map('trim', explode(',', strtoupper((string) $opts['rounds']))))) : []);
     fwrite(STDOUT, json_encode($r, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
+    $imp = $f->db->fetch('SELECT model, citations_json, raw_payload FROM pro_data_imports WHERE id = ?', [$r['import_id']]);
+    $raw = json_decode((string) ($imp['raw_payload'] ?? 'null'), true) ?? [];
+    $cites = json_decode((string) ($imp['citations_json'] ?? '[]'), true) ?? [];
+    fwrite(STDOUT, sprintf("Model: %s | položek v odpovědi: %d | stav turnaje podle modelu: %s\nPoznámka modelu: %s\nCitované zdroje (%d):\n  %s\n",
+        $imp['model'] ?? '?', count($raw['matches'] ?? $raw['players'] ?? []), $raw['tournament']['status'] ?? ($raw['list_status'] ?? '?'),
+        $raw['notes'] ?? '-', count($cites), implode("\n  ", $cites) ?: '-'));
     $after = $f->usage->month();
     fwrite(STDOUT, sprintf("Doba: %.1f s | cena volání: %.4f USD\n", microtime(true) - $started, $after['cost'] - $month['cost']));
 } catch (BudgetExceeded $e) {
