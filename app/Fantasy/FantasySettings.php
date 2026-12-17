@@ -28,7 +28,8 @@ final class FantasySettings
         'openai_max_output_tokens' => ['type' => 'int', 'default' => 16000, 'min' => 1000, 'max' => 64000, 'label' => 'Max. výstupních tokenů na volání', 'group' => 'OpenAI'],
         'openai_timeout_seconds' => ['type' => 'int', 'default' => 180, 'min' => 10, 'max' => 600, 'label' => 'Timeout volání (s)', 'group' => 'OpenAI'],
         'allowed_domains' => ['type' => 'list', 'default' => 'pdc.tv,pdpa.co.uk,dartconnect.com,tv.dartconnect.com,dartsorakel.com,dartsdatabase.co.uk,en.wikipedia.org', 'label' => 'Povolené domény pro web search (čárkou)', 'group' => 'OpenAI'],
-        'official_domains' => ['type' => 'list', 'default' => 'pdc.tv,pdpa.co.uk,dartconnect.com,tv.dartconnect.com', 'label' => 'Oficiální domény (citace z nich má vyšší váhu)', 'group' => 'OpenAI'],
+        // Přesné hosty, žádné subdomény: web search vrací i hosty jako omg.pdc.tv nebo store.pdc.tv, které nejsou oficiální stránkou PDC.
+        'official_hosts' => ['type' => 'list', 'default' => 'www.pdc.tv,pdc.tv,www.pdpa.co.uk,pdpa.co.uk,tv.dartconnect.com', 'label' => 'Oficiální hosty, přesná shoda bez subdomén (jen ty umožní VERIFIED)', 'group' => 'OpenAI'],
 
         // Rozpočet API
         'monthly_budget_usd' => ['type' => 'float', 'default' => 25.0, 'min' => 0, 'max' => 10000, 'label' => 'Měsíční rozpočet OpenAI (USD)', 'group' => 'Rozpočet API'],
