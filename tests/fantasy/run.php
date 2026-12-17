@@ -543,6 +543,15 @@ test('sběr: opakovaná synchronizace nic nezdvojí; shoda dvou sběrů s ofici�
     same('CONFLICT', $m['verification_status']);
     same(3, (int) $m['legs_b'] + (int) $m['legs_a'] - 6, 'původní skóre zůstalo');
     same('RESULT_CONFLICT', $db->fetch("SELECT reason_code FROM fantasy_data_review_queue ORDER BY id DESC LIMIT 1")['reason_code']);
+    // Subdoména oficiální domény (omg.pdc.tv) je povolený zdroj, ale ne oficiální: dva shodné sběry z ní nedají VERIFIED
+    $t2 = fixture_tournament('2099:test_open_9', 'Test Open 9');
+    $sub = fx_match(fx_player('Testa Alpha', 6), fx_player('Dirk Delta', 1), 'PLAYER_A', ['https://omg.pdc.tv/news/test-9']);
+    $provider->set('results:' . $t2['external_code'], fx_results([$sub], 'Test Open 9'), ['https://omg.pdc.tv/news/test-9']);
+    same(1, $c->collectMatchResults((int) $t2['id'], $provider)['created']);
+    $r = $c->collectMatchResults((int) $t2['id'], $provider);
+    same(1, $r['confirmed']);
+    same(0, $r['verified']);
+    same('PROVISIONAL', $db->fetch('SELECT verification_status v FROM pro_matches WHERE tournament_id = ?', [$t2['id']])['v'], 'neoficiální subdoména nestačí');
 });
 
 test('sběr: testovací fixtures se nikdy nestanou ověřenými výsledky', function (): void {

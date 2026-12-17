@@ -369,7 +369,7 @@ final class DataValidator
     private function sources(array $urls, array $citations): array
     {
         $allowed = $this->settings->list('allowed_domains');
-        $officialDomains = $this->settings->list('official_domains');
+        $officialHosts = array_map(static fn (string $h): string => strtolower(trim($h)), $this->settings->list('official_hosts'));
         $cited = [];
         foreach ($citations as $c) {
             $cited[$this->canonUrl($c)] = true;
@@ -385,7 +385,7 @@ final class DataValidator
                 continue;
             }
             $ok[] = $u;
-            $official = $official || $this->domainIn($host, $officialDomains);
+            $official = $official || in_array($host, $officialHosts, true);
         }
 
         return [array_values(array_unique($ok)), $official];
