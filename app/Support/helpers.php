@@ -34,6 +34,12 @@ function tournaments_db(): Database
     return app()->tournamentsDb();
 }
 
+/** Připojení k databázi DARTIQO FANTASY (dartiqo_fantasy). Nikdy nesahá na hlavní DB. */
+function fantasy_db(): Database
+{
+    return app()->fantasyDb();
+}
+
 /**
  * Započítá dohraný zápas hráče do jeho výzev v Social. Stejné zapojení pro nahrání lokálního
  * i dohrání online zápasu. Chybu jen zaloguje, takže uložení zápasu nikdy neshodí.
