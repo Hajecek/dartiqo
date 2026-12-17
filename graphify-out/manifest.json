@@ -2958,9 +2958,9 @@
     "semantic_hash": ""
   },
   "docs/fantasy/ARCHITECTURE.md": {
-    "mtime": 1797506074.4431314,
-    "seen": 1797506085.8798988,
-    "ast_hash": "5ba2f2340dedf09d59808672759ab414",
+    "mtime": 1797542033.8000512,
+    "seen": 1797542045.996386,
+    "ast_hash": "c428777cdfe5102c0771c040acb5b46a",
     "semantic_hash": ""
   },
   "scripts/fantasy-reverify.php": {
