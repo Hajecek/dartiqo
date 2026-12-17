@@ -1242,9 +1242,9 @@
     "semantic_hash": ""
   },
   "assets/css/style.css": {
-    "mtime": 1797496921.3960478,
-    "seen": 1797498454.7769668,
-    "ast_hash": "cd14be00d67d56ecf62a449bdd1536ad",
+    "mtime": 1797510271.0536807,
+    "seen": 1797510327.573138,
+    "ast_hash": "cc4910bda740380678c65da5369cf487",
     "semantic_hash": ""
   },
   "assets/js/app.js": {
@@ -2952,9 +2952,9 @@
     "semantic_hash": ""
   },
   "tests/fantasy/run.php": {
-    "mtime": 1797508681.6988528,
-    "seen": 1797509383.958347,
-    "ast_hash": "af5e962c60038773bcd1574dd0991a8d",
+    "mtime": 1797510078.4972062,
+    "seen": 1797510327.576294,
+    "ast_hash": "574e78ade30d8e22fc7cfb7d40114bb4",
     "semantic_hash": ""
   },
   "docs/fantasy/ARCHITECTURE.md": {
@@ -2970,9 +2970,9 @@
     "semantic_hash": ""
   },
   "app/Controllers/Web/FantasyAdminController.php": {
-    "mtime": 1797503792.3505182,
-    "seen": 1797504441.417154,
-    "ast_hash": "06535c89ef92504f17c282d8f949ebfc",
+    "mtime": 1797510293.906728,
+    "seen": 1797510327.567461,
+    "ast_hash": "75de9baa3a95bf8e41952424d12bd341",
     "semantic_hash": ""
   },
   "app/Fantasy/Admin/DataAdmin.php": {
@@ -3072,9 +3072,9 @@
     "semantic_hash": ""
   },
   "resources/views/fantasy/admin/_helpers.php": {
-    "mtime": 1797503861.9540434,
-    "seen": 1797504441.424371,
-    "ast_hash": "debaf679d6dde979dfd80515665054db",
+    "mtime": 1797509835.7108622,
+    "seen": 1797510327.573869,
+    "ast_hash": "5ce58962670d017f47bdb3a7fae8588b",
     "semantic_hash": ""
   },
   "resources/views/fantasy/admin/data.php": {
@@ -3096,9 +3096,9 @@
     "semantic_hash": ""
   },
   "resources/views/fantasy/admin/page.php": {
-    "mtime": 1797503833.9982197,
-    "seen": 1797504441.424383,
-    "ast_hash": "8d7b9ecc7b168c4ed5b2b73663ca09a7",
+    "mtime": 1797510190.4820883,
+    "seen": 1797510327.573942,
+    "ast_hash": "17ec0d3501a85512b427d6cc84d6f55f",
     "semantic_hash": ""
   },
   "resources/views/fantasy/admin/review.php": {
@@ -3249,6 +3249,84 @@
     "mtime": 1797508779.871985,
     "seen": 1797509383.958302,
     "ast_hash": "6562acaa9a2c86d7d8f141201b1edb6d",
+    "semantic_hash": ""
+  },
+  "app/Fantasy/Admin/GameAdmin.php": {
+    "mtime": 1797510208.21618,
+    "seen": 1797510327.567771,
+    "ast_hash": "f26a8a4f6d9f136beba7cc1022c85f4e",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/_transfers.php": {
+    "mtime": 1797509993.6684737,
+    "seen": 1797510327.5738702,
+    "ast_hash": "7ff2e551b24f0c07e4a193d43ac0c2f7",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/audit.php": {
+    "mtime": 1797510270.4754455,
+    "seen": 1797510327.5738711,
+    "ast_hash": "b8dfdfa47cbb0413a77f3511cc4425c7",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/clubs.php": {
+    "mtime": 1797510270.4680147,
+    "seen": 1797510327.573872,
+    "ast_hash": "3534315466271563b19f2ea19f47ca2d",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/game.php": {
+    "mtime": 1797510270.4526174,
+    "seen": 1797510327.573896,
+    "ast_hash": "bcabd2b3334cac9c6a2c0f5cd28a9800",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/gameweeks.php": {
+    "mtime": 1797510270.4578156,
+    "seen": 1797510327.573897,
+    "ast_hash": "2bc3625150003049b2daad9ff47dfaf8",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/leagues.php": {
+    "mtime": 1797510270.4704657,
+    "seen": 1797510327.573897,
+    "ast_hash": "88dfcea8fda44b61639e865a6ea978e4",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/players.php": {
+    "mtime": 1797510270.4602656,
+    "seen": 1797510327.573942,
+    "ast_hash": "037610453210818d08c1e1e1a51da298",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/results.php": {
+    "mtime": 1797510270.4652815,
+    "seen": 1797510327.5739431,
+    "ast_hash": "74c80226ff1e0da176592aad68cac5be",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/rules.php": {
+    "mtime": 1797510270.4729035,
+    "seen": 1797510327.573965,
+    "ast_hash": "b6527b61bdb478d631751e76adbc668e",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/scoring.php": {
+    "mtime": 1797510270.4628036,
+    "seen": 1797510327.573987,
+    "ast_hash": "20cbb50cb6f638f11ca24432df9a7de7",
+    "semantic_hash": ""
+  },
+  "resources/views/fantasy/admin/seasons.php": {
+    "mtime": 1797510270.4551759,
+    "seen": 1797510327.5739882,
+    "ast_hash": "48dc132e6e5a226311da0147052a11ab",
+    "semantic_hash": ""
+  },
+  "tests/fantasy/admin.php": {
+    "mtime": 1797510078.4906259,
+    "seen": 1797510327.576234,
+    "ast_hash": "e4aecf43b0c86dabf1942732f7956b13",
     "semantic_hash": ""
   },
   "package-lock.json": {
