@@ -3,7 +3,7 @@
 *Build your team. Master the game.*
 
 Celoroční fantasy manažerská hra nad skutečnými výsledky profesionálních šipkařů. Je to modul uvnitř Dartiqo (`app/Fantasy`), ne samostatná aplikace.
-Dokument popisuje stav po **fázi 0 (Data Feasibility)** a **fázi 1 (Foundation)** a rozhodnutí, na kterých stojí další fáze.
+Dokument popisuje stav po **fázích 0–4** (data, základ, datový engine, herní jádro, ekonomika a bodování) a rozhodnutí, na kterých stojí další fáze. Herní pravidla jsou v kap. 12.
 
 ---
 
@@ -179,8 +179,14 @@ Plné definice jsou v `database/fantasy/migrations/0001–0012`. Obsahují 76 ta
 | `Data\GameweekReadiness`, `MatchContract`, `DataCache` | 2 | Smí se kolo otevřít, jednotný kontrakt zápasu, cache a deduplikace dotazů |
 | `Automation\JobScheduler`, `JobRunner`, `JobQueue` | 2 | CRON: plán, fronta, zámky, retry, DEAD, rozpočet |
 | `Support\SecretStore`, `Admin\DataAdmin` | 2 | Šifrované API klíče, administrace datových zdrojů |
-| `GameweekEngine`, `TeamBuilder`, `TransferService`, `RotationEngine`, `LineupLocker` | 3 | Další fáze (tabulky připravené) |
-| `ScoringEngine`, `PriceEngine`, `RewardEngine`, `LeaderboardService` | 4 | Další fáze |
+| `Gameweek\GameweekEngine` | 3 | Stavový automat kola: publikace, otevření (snapshot cen a pravidel), uzávěrka, průběh, ověřování, uzavření, zrušení |
+| `Gameweek\GameweekCatalog` | 3 | Čtení pro API: kola, trh kola, výsledky, historie klubu |
+| `Team\TeamService` | 3 | Team Builder, přestupy (INITIAL/FREE/PAID/MANDATORY), kapitán, role, karty, uzamčení sestavy, návrh sestavy |
+| `Team\RotationEngine` | 3 | Limit nasazení hráče (3 v 10 kolech na klub): stav, rezervace, vypořádání |
+| `Scoring\ScoringEngine` | 4 | Body hráčů ze zápasů (BASIC/ADVANCED, normalizace délky) a sestav (role, kategorie, kapitán, karty, Major), pořadí kola |
+| `Scoring\RewardEngine` | 4 | Rozpočtové odměny podle percentilu, strop sezóny, opravy protizápisem |
+| `Scoring\PriceEngine` | 4 | Pohyb cen po kole z 5 faktorů, krok £0,25M, meze kategorie, rovnováha trhu |
+| `Scoring\LeaderboardService` | 4 | Žebříčky sezóny, kola, měsíce, země a lig |
 
 ---
 
@@ -219,10 +225,29 @@ Peněžní hodnoty se vždy vracejí jako `{"amount": 24750000, "display": "£24
 
 `finance` v klubu: `starting_capital`, `rewards_total`, `cash`, `squad_purchase_value`, `squad_market_value`, `squad_selling_value`, `realized_profit`, `total_available_value`.
 
-### Navržené pro další fáze (kontrakt ze zadání, kap. 28)
+### Hotovo ve fázích 3–4
 
-`GET /gameweeks`, `GET /gameweeks/{id}`, `GET /gameweeks/{id}/players`, `GET /gameweeks/{id}/results`, `GET /club/history`, `GET /club/achievements`, `GET /team`, `POST /team/preview`, `POST /team/confirm`*, `POST /team/captain`, `POST /team/roles`, `POST /team/autopick` (jen návrh), `POST /transfers/preview`, `POST /transfers/confirm`*, `GET /transfers/history`, `GET /leaderboards`, `GET|POST /leagues`, `POST /leagues/join`, `POST /leagues/invite`, `GET /chips`, `POST /chips/activate`*, `POST /chips/deactivate`*, `GET /scout`, `GET /notifications`.
-\* vyžaduje `Idempotency-Key`.
+| Metoda | Cesta | Popis |
+|---|---|---|
+| GET | `/gameweeks`, `/gameweeks/{id}` | Kola sezóny (bez DRAFT) s turnaji, uzávěrkou a profilem bodování |
+| GET | `/gameweeks/{id}/players?category&status&q&sort&page&per_page` | Trh kola: zafixovaná cena a kategorie, účast po turnajích, rotace pro můj klub, výběrovost |
+| GET | `/gameweeks/{id}/results` | Nejlepší hráči kola a moje sestava s rozpadem bodů, pořadím a odměnou |
+| GET | `/team` | Sestava, prodejní ceny, finance, přestupy (zdarma/placené/penalizace), povinné výměny, rotace, karta, `version` |
+| POST | `/team/preview`, `/transfers/preview` | `{transfers: [{out?, in?}], captain?, vice_captain?, roles?: {player_id: ROLE}}` – jen výpočet, nic neukládá |
+| POST | `/team/confirm`*, `/transfers/confirm`*, `/team/captain`*, `/team/roles`* | Totéž s uložením; volitelně `expected_version` (409 `SQUAD_CHANGED`) |
+| POST | `/team/autopick` | Jen návrh sestavy, nic nekupuje |
+| GET | `/transfers/history` | Historie přestupů |
+| GET | `/chips` | Karty: přiděleno / použito / aktivní v kole |
+| POST | `/chips/activate`, `/chips/deactivate` | `{chip, target_player_id?, temporary?: {KATEGORIE: player_id}}`; zrušení jen před uzávěrkou |
+| GET | `/leaderboards?scope=SEASON\|GAMEWEEK\|MONTH\|COUNTRY\|LEAGUE&key&page&per_page` | Stránkovaný žebříček + `me` |
+| GET | `/club/history` | Body, pořadí, karta a odměna po kolech |
+
+`/dashboard` nově vrací `next_gameweek`. \* vyžaduje `Idempotency-Key`.
+Nové chybové kódy: 409 `DEADLINE_PASSED`, `GAMEWEEK_NOT_OPEN`, `SQUAD_CHANGED`, `CHIP_ALREADY_ACTIVE`; 422 `SLOT_TAKEN`, `CATEGORY_MISMATCH`, `SWAP_REQUIRED`, `PLAYER_NOT_AVAILABLE`, `ROTATION_LOCKED`, `CAPTAIN_REQUIRED`, `ROLE_NOT_AVAILABLE`, `INSUFFICIENT_FUNDS`, `CHIP_NOT_AVAILABLE`.
+
+### Navržené pro další fáze
+
+`GET /club/achievements`, `GET|POST /leagues`, `POST /leagues/join`, `POST /leagues/invite`, `GET /scout`, `GET /notifications` (fáze 6 a 9).
 
 ---
 
@@ -312,13 +337,13 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 | 0 Data Feasibility | **hotovo, PoC proběhl (sběr po kolech)** | Kontrakty, OpenAI klient, validátor, collector, rozpočet |
 | 1 Foundation | **hotovo** | DB, migrace, import, sezóny, kategorie, ceny, klub, ledger, API |
 | 2 Data Engine | **hotovo** (kap. 11) | Registr zdrojů, orchestrátor, kalendář, žebříčky, listiny, losování, výsledky, statistiky, ověření, CRON, administrace datových zdrojů |
-| 3 Fantasy Core | | Gameweek Engine (stavový automat), Team Builder, přestupy, povinné výměny, rotace, uzamykání |
-| 4 Economy & Scoring | | Scoring Engine (BASIC/ADVANCED, normalizace, pořadí bonusů), Price Engine, odměny, žebříčky |
+| 3 Fantasy Core | **hotovo** (kap. 12) | Gameweek Engine (stavový automat), Team Builder, přestupy, povinné výměny, rotace, uzamykání |
+| 4 Economy & Scoring | **hotovo** (kap. 12) | Scoring Engine (BASIC/ADVANCED, normalizace, pořadí bonusů), Price Engine, odměny, žebříčky |
 | 5 Fantasy UI | | iOS `Features/Fantasy`: onboarding, dashboard, My Team, trh, Gameweek Center |
 | 6 Community | | Ligy, sdílení, profil, notifikace |
 | 7 Admin Center | část hotová | `/app/admin/fantasy` – datové zdroje hotové; zbývá správa kol, sezón, bodování, cen |
 | 8 Historical Testing | | Simulace sezóny 2026 a balancování (R1!) |
-| 9 Advanced | | Karty, Scout, mise, trofeje, Hall of Fame, H2H, Premier League Fantasy |
+| 9 Advanced | karty hotové | Karty (6 druhů, fáze 3–4), Scout, mise, trofeje, Hall of Fame, H2H, Premier League Fantasy |
 
 ---
 
@@ -328,7 +353,7 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 php scripts/fantasy-setup-db.php          # jednorázově (admin DB), heslo z FANTASY_DB_PASSWORD
 php scripts/fantasy-migrate.php
 php scripts/fantasy-import.php --create-season=2027
-php tests/fantasy/run.php                 # 46 testů, vlastní DB *_test, bez sítě
+php tests/fantasy/run.php                 # 58 testů, vlastní DB *_test, bez sítě
 php scripts/fantasy-cron.php tick         # CRON každých 5 min: plánovač + dávka fronty
 php scripts/fantasy-cron.php job 123      # jedna úloha
 php scripts/fantasy-cron.php enqueue sync_season_calendar season=2027
@@ -407,7 +432,10 @@ Jednotlivé „providery“ ze zadání jsou profily jednoho poskytovatele omeze
 | sync_active_matches | 15 min | běžící turnaje (prioritní – běží i nad 80 % rozpočtu) |
 | verify_pending_results | 30 min | turnaje s neověřenými zápasy (sekundární potvrzení) |
 | sync_match_statistics, verify_completed_tournament | událost | dokončený zápas / konec turnaje |
-| calculate_fantasy_points, update_leaderboards, settle_gameweek, update_player_prices | událost | **fáze 3–4**, runner je přeskočí (SKIPPED) |
+| advance_gameweeks | 5 min | posun kol: otevření (když je kolo připravené a předchozí zamčené), uzávěrka, průběh, ověřování |
+| calculate_fantasy_points | událost / 30 min v běžícím kole | průběžné (PROVISIONAL) body; po opravě výsledku přepočet |
+| settle_gameweek | událost | uzavření kola z ověřených dat: finální body, rotace, odměny, ceny, žebříčky |
+| update_leaderboards, update_player_prices | událost | ruční přepočet (idempotentní) |
 
 ### Administrace `/app/admin/fantasy`
 
@@ -416,3 +444,45 @@ Přehled (spotřeba, fronta, upozornění, stav zdrojů), Datové zdroje (whitel
 ### Výsledek testu datové proveditelnosti
 
 Viz `docs/fantasy/DATA_FEASIBILITY.md`.
+
+---
+
+## 12. Herní jádro, ekonomika a bodování (fáze 3–4)
+
+### Herní kolo
+
+`DRAFT → UPCOMING → OPEN → LOCKED → IN_PROGRESS → VERIFYING → COMPLETED`, mimořádně `POSTPONED`, `CANCELLED`, `SUSPENDED` (jen admin s důvodem).
+
+- **Publikace:** jen z ověřeného termínu turnaje. Uzávěrka = první zápas − `deadline_minutes_before` (30 min); bez známého času zápasu půlnoc místního času prvního dne − 30 min. Major → násobič 1,5.
+- **Otevření:** jen když `GameweekReadiness` pustí (ověřená listina, ověřený termín, platný tým v rozpočtu). Současně se zafixují pravidla kola (`fantasy_gameweek_rules`, hash) a cenový snapshot (`fantasy_gameweek_players`); během kola se ceny nemění. Otevřené je vždy jen jedno kolo hlavní soutěže.
+- **Uzávěrka (server):** sestavy všech klubů se uzamknou (`fantasy_gameweek_lineups`), nasazení se rezervují, aktivní karta se zamkne, nevyužitá povinná práva vyprší. Neúplná sestava kolo vynechá.
+- **Uzavření:** jen když jsou všechny turnaje dokončené a všechny zápasy ověřené. Pořadí kroků: finální body → rotace (nastoupil = CONSUMED, jinak RELEASED) → odměny → ceny → žebříčky. Každý krok je idempotentní.
+- **Zrušení:** sestavy VOID, nasazení uvolněná, karty vrácené, žebříček přepočítaný.
+
+### Sestava a přestupy
+
+- 5 hráčů, jeden z každé kategorie (slot = kategorie). Kapitán povinný, vicekapitán volitelný. Role podle profilu kola (BASIC: Match Winner; ADVANCED: Maximum Hunter, Finisher, Power Scorer), každá nejvýš jednou.
+- Do první uzamčené sestavy klubu jsou změny volné (INITIAL). Potom jen výměny ve stejné kategorii: 2 zdarma na kolo, každá další −4 body (PAID). Povinná výměna (MANDATORY, zdarma) vzniká, když se hráč odhlásí / nehraje / nekvalifikoval, změnil kategorii nebo je blokovaný rotací; platí jednou a jen za toho hráče.
+- Nákup za cenu snapshotu kola, prodej za `Money::sellingPrice` (polovina zisku, celá ztráta). Vše přes ledger; hotovost nikdy záporná. Souběh: zámek klubu + `version` sestavy; opakování: `Idempotency-Key`.
+
+### Rotace
+
+Hráč smí za klub nastoupit nejvýš **3× v 10 po sobě jdoucích kolech** (počítá se klubu, ne vlastnictví – prodej a zpětný nákup limit nesmaže). Blokovaného hráče nejde koupit; když je ve vlastnictví, v kole sedí (0 bodů, sestava zůstává platná). Výjimky: karta Free Pass, nebo nezbytné uvolnění, když v kategorii není žádný jiný potvrzený hráč bez blokace (zapíše se jako EXEMPT).
+
+### Bodování
+
+1. Hráč: body událostí ze zápasů (BASIC: výhra, prohra, leg, vítěz turnaje; ADVANCED navíc 180, checkouty, pásma průměru – jen nejvyšší, nine-darter). Výhra bez hry (walkover, bye) = jen výhra, bez legů a statistik. Statistika, kterou zdroje nepokryly u všech zápasů kola, se v kole nepočítá nikomu.
+2. Normalizace délky zápasu: legy × (11 / délka), v mezích 0,5–1,5; sety jako 3 legy.
+3. Sestava: základ → role (+50 % příslušných událostí) → násobič kategorie (1,00 / 1,15 / 1,30 / 1,50 / 1,75) → kapitán ×2 (Triple Captain ×3; když kapitán nenastoupí, přechází na vicekapitána) → karta → násobič Majoru → součet → penalizace.
+4. Body se zapisují jako `PROVISIONAL` už v průběhu; `FINAL` (a s nimi odměny) jen z ověřených dat. Oprava výsledku = nová revize zápasu, staré události se označí `superseded`, kolo se přepočítá a odměna se opraví protizápisem.
+
+### Karty
+
+Triple Captain, Money Boost (dočasná sestava s rozpočtem +£10M, bez vlastnictví a bez pohybu hotovosti), Free Pass, Maximum Storm (jen ADVANCED), Giant Killer (Underdog ×2), All In (+25 % kladného součtu). Nejvýš jedna na kolo, zrušit jde jen před uzávěrkou.
+
+### Odměny, ceny, žebříčky
+
+- **Odměny** (jen hlavní soutěž, aspoň `min_managers_for_rewards` manažerů): TOP 1 % £1,5M, 5 % £1M, 10 % £0,75M, 25 % £0,5M, 50 % £0,25M; nesčítají se; strop £15M za sezónu.
+- **Ceny** po uzavřeném kole: forma 40 %, fantasy body na £M 25 %, poptávka 20 % (do `min_managers_for_demand` neutrální), žebříček 10 %, aktivita 5 %. Index → změna podle tabulky (0 / ±£0,25–1M), krok £0,25M, meze kategorie. Chybějící data = neutrální faktor. Historie s důvodem; jednou za kolo a verzi. `equilibrium()` hlásí, když nejdražší tým vejde do rozpočtu (R1).
+- **Žebříčky:** sezóna, kolo, měsíc, země, ligy. Pořadí: body ↓, body bez karet ↓, placené přestupy ↑, jinak sdílené místo.
+
