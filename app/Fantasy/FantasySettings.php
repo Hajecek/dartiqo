@@ -76,6 +76,14 @@ final class FantasySettings
 
         // API
         'rate_limit_mutations_per_minute' => ['type' => 'int', 'default' => 30, 'min' => 1, 'max' => 1000, 'label' => 'Limit zápisových požadavků / min / uživatel', 'group' => 'API'],
+        // Komunita
+        'league_max_members' => ['type' => 'int', 'default' => 50, 'min' => 2, 'max' => 500, 'label' => 'Max. členů soukromé ligy', 'group' => 'Komunita'],
+        'league_max_owned' => ['type' => 'int', 'default' => 5, 'min' => 1, 'max' => 50, 'label' => 'Kolik lig smí jeden manažer založit (za sezónu)', 'group' => 'Komunita'],
+        'league_max_joined' => ['type' => 'int', 'default' => 30, 'min' => 1, 'max' => 200, 'label' => 'V kolika ligách smí být manažer najednou', 'group' => 'Komunita'],
+        'league_join_attempts_per_10min' => ['type' => 'int', 'default' => 15, 'min' => 1, 'max' => 500, 'label' => 'Pokusy o vstup kódem / 10 min (ochrana proti hádání)', 'group' => 'Komunita'],
+        'league_invite_days' => ['type' => 'int', 'default' => 14, 'min' => 1, 'max' => 120, 'label' => 'Platnost pozvánky (dny)', 'group' => 'Komunita'],
+        'notification_daily_push_cap' => ['type' => 'int', 'default' => 6, 'min' => 0, 'max' => 50, 'label' => 'Max. fantasy push notifikací na uživatele za den (zbytek jen v aplikaci)', 'group' => 'Komunita'],
+        'notification_push_max_age_hours' => ['type' => 'int', 'default' => 6, 'min' => 1, 'max' => 72, 'label' => 'Starší notifikace už push neposílá (h)', 'group' => 'Komunita'],
     ];
 
     /** @var array<string, string>|null */

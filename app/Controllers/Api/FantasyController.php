@@ -358,6 +358,232 @@ final class FantasyController extends ApiController
         });
     }
 
+    // ───────────────────────── Komunita: ligy, přátelé, profily, notifikace, sdílení ─────────────────────────
+
+    /** GET /fantasy/leagues — moje ligy a čekající pozvánky */
+    public function leagues(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            $f = $this->fantasy();
+            $club = $f->clubs->findByUser((int) $user['id']);
+            $cs = $this->optionalClubSeason($user);
+
+            return ['ok' => true] + $f->leagues()->mine((int) $user['id'], $club, $cs === null ? null : (int) $cs['id'], $this->seasonId());
+        });
+    }
+
+    /** GET /fantasy/leagues/public?q=&page= */
+    public function leaguesPublic(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $q = $request->all();
+        $this->respond(fn (): array => ['ok' => true, 'leagues' => $this->fantasy()->leagues()->publicList($this->seasonId(), (string) ($q['q'] ?? ''), (int) ($q['page'] ?? 1))]);
+    }
+
+    /** POST /fantasy/leagues {name, description?, logo?, visibility?, start_gameweek_sequence?} */
+    public function leagueCreate(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $in = $request->all();
+        $this->respond(function () use ($user, $in): array {
+            [$club] = $this->clubSeason($user);
+            $this->status = 201;
+
+            return ['ok' => true, 'league' => $this->fantasy()->leagues()->create($club, $this->seasonId(), $in)];
+        });
+    }
+
+    /** GET /fantasy/leagues/{id} */
+    public function league(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true, 'league' => $this->fantasy()->leagues()->detail((int) ($params['id'] ?? 0), $this->fantasy()->clubs->findByUser((int) $user['id']), (int) $user['id'])]);
+    }
+
+    /** POST /fantasy/leagues/{id}/update */
+    public function leagueUpdate(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $in = $request->all();
+        $this->respond(function () use ($user, $in, $params): array {
+            [$club] = $this->clubSeason($user);
+
+            return ['ok' => true, 'league' => $this->fantasy()->leagues()->update((int) ($params['id'] ?? 0), $club, array_intersect_key($in, array_flip(['name', 'description', 'logo', 'visibility'])))];
+        });
+    }
+
+    /** POST /fantasy/leagues/join {code} | {league_id} (veřejná) | {token} (odkaz) */
+    public function leagueJoin(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $in = $request->all();
+        $this->respond(function () use ($user, $in): array {
+            [$club] = $this->clubSeason($user);
+            $l = $this->fantasy()->leagues();
+            $league = match (true) {
+                isset($in['token']) => $l->joinByToken($club, (string) $in['token']),
+                isset($in['league_id']) => $l->joinPublic($club, (int) $in['league_id']),
+                default => $l->joinByCode($club, $this->seasonId(), (string) ($in['code'] ?? '')),
+            };
+
+            return ['ok' => true, 'league' => $league];
+        });
+    }
+
+    /** POST /fantasy/leagues/{id}/invite {user: publicId} | {link: true} */
+    public function leagueInvite(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $in = $request->all();
+        $this->respond(function () use ($user, $in, $params): array {
+            [$club] = $this->clubSeason($user);
+            $id = (int) ($params['id'] ?? 0);
+            if (filter_var($in['link'] ?? false, FILTER_VALIDATE_BOOL)) {
+                $link = $this->fantasy()->leagues()->inviteLink($id, $club);
+
+                return ['ok' => true, 'token' => $link['token'], 'expires_at' => $link['expires_at'], 'url' => rtrim((string) (getenv('APP_URL') ?: ''), '/') . '/fantasy/join/' . $link['token']];
+            }
+
+            $invitee = $this->fantasy()->community()->userIdByPublicId((string) ($in['user'] ?? '')) ?? throw FantasyException::invalid('NOT_A_FRIEND', 'Pozvat můžeš jen své přátele v Dartiqo.');
+
+            return ['ok' => true] + $this->fantasy()->leagues()->inviteUser($id, $club, $invitee);
+        });
+    }
+
+    /** POST /fantasy/leagues/invites/{id}/respond {accept: bool} */
+    public function leagueInviteRespond(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $accept = filter_var($request->all()['accept'] ?? false, FILTER_VALIDATE_BOOL);
+        $this->respond(fn (): array => $this->fantasy()->leagues()->respond((int) ($params['id'] ?? 0), (int) $user['id'], $this->fantasy()->clubs->findByUser((int) $user['id']), $accept));
+    }
+
+    /** POST /fantasy/leagues/{id}/leave */
+    public function leagueLeave(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $this->respond(function () use ($user, $params): array {
+            [$club] = $this->clubSeason($user);
+            $this->fantasy()->leagues()->leave((int) ($params['id'] ?? 0), $club);
+
+            return ['ok' => true];
+        });
+    }
+
+    /** POST /fantasy/leagues/{id}/members/{clubId}/remove */
+    public function leagueRemoveMember(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $this->respond(function () use ($user, $params): array {
+            [$club] = $this->clubSeason($user);
+            $this->fantasy()->leagues()->removeMember((int) ($params['id'] ?? 0), $club, (int) ($params['clubId'] ?? 0));
+
+            return ['ok' => true];
+        });
+    }
+
+    /** GET /fantasy/leagues/{id}/members/{clubId}/lineup?gameweek= — jen po uzávěrce kola */
+    public function leagueMemberLineup(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $gw = (int) ($request->all()['gameweek'] ?? 0);
+        $this->respond(function () use ($user, $params, $gw): array {
+            [$club] = $this->clubSeason($user);
+
+            return ['ok' => true] + $this->fantasy()->leagues()->memberLineup((int) ($params['id'] ?? 0), $club, (int) ($params['clubId'] ?? 0), $gw);
+        });
+    }
+
+    /** GET /fantasy/friends — porovnání s přáteli z Dartiqo */
+    public function friends(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->fantasy()->profiles()->friends((int) $user['id'], $this->currentSeasonId()));
+    }
+
+    /** GET /fantasy/clubs/{id} — veřejný profil klubu podle soukromí */
+    public function clubProfile(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true, 'club' => $this->fantasy()->profiles()->byClub((int) $user['id'], (int) ($params['id'] ?? 0), $this->currentSeasonId())]);
+    }
+
+    /** GET /fantasy/users/{publicId}/club — fantasy klub na profilu uživatele Dartiqo (null = nemá / skrytý) */
+    public function userClub(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user, $params): array {
+            $owner = $this->fantasy()->community()->userIdByPublicId((string) ($params['id'] ?? ''));
+
+            return ['ok' => true, 'club' => $owner === null ? null : $this->fantasy()->profiles()->byUser((int) $user['id'], $owner, $this->currentSeasonId())];
+        });
+    }
+
+    /** POST /fantasy/club/privacy {visibility: EVERYONE|FRIENDS|NOBODY} */
+    public function clubPrivacy(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $v = (string) ($request->all()['visibility'] ?? '');
+        $this->respond(fn (): array => ['ok' => true, 'visibility' => $this->fantasy()->profiles()->setVisibility((int) $user['id'], $v)]);
+    }
+
+    /** GET /fantasy/notifications?page= */
+    public function notifications(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $page = (int) ($request->all()['page'] ?? 1);
+        $this->respond(fn (): array => ['ok' => true] + $this->fantasy()->notifications()->list((int) $user['id'], $page));
+    }
+
+    /** POST /fantasy/notifications/read {ids?: int[]} — bez ids = vše */
+    public function notificationsRead(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $ids = $request->all()['ids'] ?? null;
+        $this->respond(function () use ($user, $ids): array {
+            $n = $this->fantasy()->notifications();
+            $n->markRead((int) $user['id'], is_array($ids) ? $ids : null);
+
+            return ['ok' => true, 'unread' => $n->unread((int) $user['id'])];
+        });
+    }
+
+    /** GET /fantasy/notifications/preferences */
+    public function notificationPreferences(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true, 'preferences' => $this->fantasy()->notifications()->preferences((int) $user['id'])]);
+    }
+
+    /** POST /fantasy/notifications/preferences {preferences: {TYPE: bool}} */
+    public function notificationPreferencesUpdate(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $prefs = $request->all()['preferences'] ?? [];
+        $this->respond(fn (): array => ['ok' => true, 'preferences' => $this->fantasy()->notifications()->setPreferences((int) $user['id'], is_array($prefs) ? $prefs : [])]);
+    }
+
+    /**
+     * POST /fantasy/share/preview {kind, gameweek_id?, league_id?, trophy_id?, include_code?}
+     * Náhled karty před sdílením. Samotné sdílení = příspěvek Dartiqo Social s kind „fantasy“ (vždy z rozhodnutí uživatele).
+     */
+    public function sharePreview(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $in = $request->all();
+        $this->respond(fn (): array => ['ok' => true, 'card' => $this->fantasy()->shares()->snapshot((int) $user['id'], $in)]);
+    }
+
     /** @return array<string, mixed> */
     private function teamInput(Request $request): array
     {
@@ -377,6 +603,13 @@ final class FantasyController extends ApiController
         }
 
         return $key;
+    }
+
+    private function currentSeasonId(): ?int
+    {
+        $s = $this->fantasy()->seasons->current();
+
+        return $s === null ? null : (int) $s['id'];
     }
 
     private function seasonId(): int

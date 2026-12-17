@@ -95,11 +95,69 @@ function fresh_db(Database $db, string $root, string $testDb): void
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     (new CareerMigrator($db, $testDb, (string) app()->config('database')['database'], $root . '/database/fantasy/migrations', 'fantasy_schema_migrations'))->migrate();
     Clock::freeze('2099-03-01 12:00:00');
+    fake_community(true);
 }
 
 function f(): Fantasy
 {
-    return new Fantasy(fantasy_db());
+    return new Fantasy(fantasy_db(), fake_community());
+}
+
+/** Podvržená komunita Dartiqo (přátelé, blokace, adresář, push) – hlavní DB se v testech nepoužívá. */
+final class FakeCommunity implements App\Fantasy\Community\Community
+{
+    /** @var array<int, list<int>> */
+    public array $friends = [];
+    /** @var list<array{0: int, 1: int}> */
+    public array $blocked = [];
+    /** @var list<array{user: int, title: string, body: string, data: array<string, string>}> */
+    public array $pushes = [];
+
+    public function befriend(int $a, int $b): void
+    {
+        $this->friends[$a][] = $b;
+        $this->friends[$b][] = $a;
+    }
+
+    public function friendIds(int $userId): array
+    {
+        return array_values(array_unique($this->friends[$userId] ?? []));
+    }
+
+    public function blockedEitherWay(int $a, int $b): bool
+    {
+        return in_array([$a, $b], $this->blocked, true) || in_array([$b, $a], $this->blocked, true);
+    }
+
+    public function users(array $ids): array
+    {
+        $out = [];
+        foreach ($ids as $id) {
+            $out[(int) $id] = ['publicId' => 'u' . $id, 'username' => 'user' . $id, 'first' => 'User', 'last' => (string) $id, 'photo' => null];
+        }
+
+        return $out;
+    }
+
+    public function userIdByPublicId(string $publicId): ?int
+    {
+        return preg_match('/^u(\d+)$/', $publicId, $m) ? (int) $m[1] : null;
+    }
+
+    public function push(int $userId, string $title, string $body, array $data): void
+    {
+        $this->pushes[] = ['user' => $userId, 'title' => $title, 'body' => $body, 'data' => $data];
+    }
+}
+
+function fake_community(bool $reset = false): FakeCommunity
+{
+    static $c = null;
+    if ($reset || $c === null) {
+        $c = new FakeCommunity();
+    }
+
+    return $c;
 }
 
 /** Smyšlení hráči + sezóna 2099 (DRAFT) s kategoriemi a cenami. @return array<string, mixed> */
@@ -1226,6 +1284,7 @@ test('administrace dat: licence hlídá automatizaci, ruční ověření s pozn�
 });
 
 require __DIR__ . '/game.php';
+require __DIR__ . '/community.php';
 
 // ───────────────────────── Běh ─────────────────────────
 

@@ -19,7 +19,7 @@ final class SocialPostTypes
     {
         if (self::$types === null) {
             self::$types = [];
-            foreach ([new TextType(), new PhotoType(), new MomentType(), new MatchType(), new PollType(), new ThisOrThatType(), new QuizType(), new PostType(), new AchievementType(), new ChallengeType(), new FindOpponentType(), new DuelType(), new TournamentType()] as $type) {
+            foreach ([new TextType(), new PhotoType(), new MomentType(), new MatchType(), new PollType(), new ThisOrThatType(), new QuizType(), new PostType(), new AchievementType(), new ChallengeType(), new FindOpponentType(), new DuelType(), new TournamentType(), new FantasyType()] as $type) {
                 self::$types[$type->kind()] = $type;
             }
         }
