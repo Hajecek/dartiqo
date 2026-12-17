@@ -247,7 +247,7 @@ Zjištění:
 3. **Statistiky floor turnajů:** zdroje uvádějí legy a průměr na tři šipky, ale ne 180, checkouty ani nejvyšší checkout. Pro Players Championship tedy jen profil BASIC (potvrzuje R2).
 4. **Cena:** zhruba 0.06–0.12 USD za volání se 7 web searchi. Celý PC po kolech (cca 5 volání) ≈ 0.4–0.6 USD, plus druhý nezávislý sběr kvůli VERIFIED ≈ 1 USD za turnaj. Při 25 USD/měsíc to je zhruba 20–25 turnajů měsíčně bez živého pollingu (R4).
 5. **Neznámí hráči:** hráči mimo katalog Tour Card (např. Jack Aldridge) končí v ruční kontrole. Katalog je potřeba rozšířit o Q-School a Challenge Tour hráče.
-6. **Podezřelé subdomény:** model cituje hosty jako `tv.pdc.tv`, `omg.pdc.tv`, `store.pdc.tv`, `developer.pdc.tv`. Opraveno (R9): oficiální zdroj se teď uznává jen podle přesného hostu z nastavení `official_hosts` (`www.pdc.tv`, `pdc.tv`, `www.pdpa.co.uk`, `pdpa.co.uk`, `tv.dartconnect.com`). Subdomény zůstávají povoleným zdrojem, ale k VERIFIED nestačí.
+6. **Neexistující subdomény:** model cituje hosty jako `tv.pdc.tv`, `omg.pdc.tv`, `store.pdc.tv`, `developer.pdc.tv`, které nemají DNS záznam (existuje jen `www.pdc.tv`). Vznikají ve vyhledávacím indexu, protože filtr `pdc.tv` pouští i subdomény. Opraveno (R9): vyhledávání je omezené na `www.pdc.tv` a oficiální zdroj se uznává jen podle přesného hostu z `official_hosts`.
 
 ```
 php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34                                   # suchý běh, zdarma
@@ -284,7 +284,7 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 | R6 | Skutečná jména a podoby hráčů | Licence a souhlas | Stejné jako v kariéře: před veřejným spuštěním souhlas nebo licence PDC. |
 | R7 | Duplicita OpenAI klienta (Radar × Fantasy) | Údržba | Později vytáhnout společné rozhraní. Teď oddělené kvůli samostatným rozpočtům a nastavení. |
 | R8 | Triggery v produkci s binlogem | Založení triggeru může vyžadovat `SUPER` / `log_bin_trust_function_creators` | Ověřit na produkční MariaDB před nasazením migrací. |
-| R9 | Model cituje podivné subdomény (`omg.pdc.tv`, `store.pdc.tv` apod.) | Neoficiální stránka by se započítala jako oficiální a vedla k VERIFIED | **Vyřešeno:** oficiální zdroj = přesný host z `official_hosts`; subdomény jsou jen povolený zdroj |
+| R9 | Web search s filtrem `pdc.tv` vrací neexistující subdomény (`omg.pdc.tv`, `store.pdc.tv` apod.) | Citace by vedly na neexistující hosty, případně by je validátor uznal za oficiální | **Vyřešeno:** `allowed_domains` obsahuje `www.pdc.tv` místo `pdc.tv`, oficiální zdroj = přesný host z `official_hosts` |
 
 ---
 

@@ -619,7 +619,7 @@ test('OpenAI klient: strict JSON schema, web search s doménami, citace a měře
     same('json_schema', $sent['text']['format']['type']);
     same(true, $sent['text']['format']['strict']);
     same('web_search', $sent['tools'][0]['type']);
-    ok(in_array('pdc.tv', $sent['tools'][0]['filters']['allowed_domains'], true));
+    ok(in_array('www.pdc.tv', $sent['tools'][0]['filters']['allowed_domains'], true), 'vyhledávání jen na skutečném hostu PDC');
     same(false, $sent['store']);
     ok(str_contains($sent['instructions'], 'UNTRUSTED'), 'ochrana proti prompt injection');
     same(['web_search_call.action.sources'], $sent['include'], 'bez include nejsou citace a vše padne na NO_VALID_SOURCE');

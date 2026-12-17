@@ -20,7 +20,7 @@ final class OpenAiWebSearchProvider implements DataProvider
     {
         $prompt = sprintf(
             "Find the official results of every FINISHED match of the professional darts tournament \"%s\" (PDC, season %d), played %s to %s.\n"
-            . "Prefer pdc.tv, pdpa.co.uk and DartConnect (tv.dartconnect.com) pages. For each match return the round, both players' full names, "
+            . "Prefer www.pdc.tv, pdpa.co.uk and DartConnect (tv.dartconnect.com) pages. For each match return the round, both players' full names, "
             . "legs (and sets if it is a set-play match), the winner and only those statistics the source explicitly states "
             . "(three-dart average, number of 180s, checkouts 100-169 count, 170 checkouts count, highest checkout, nine-darters). "
             . "Unknown statistics must be null. Do not include matches from any other tournament or year. schema_version must be \"%s\".",
