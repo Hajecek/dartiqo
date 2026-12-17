@@ -375,6 +375,23 @@ final class DataValidator
         return $host !== '' && in_array($host, $hosts, true);
     }
 
+    /** Do které nezávislé domény z corroborating_domains URL patří (subdoména = stejná doména), jinak null. */
+    public function corroboratingDomain(string $url): ?string
+    {
+        $host = (string) preg_replace('/^www\./', '', strtolower((string) parse_url(trim($url), PHP_URL_HOST)));
+        if ($host === '') {
+            return null;
+        }
+        foreach ($this->settings->list('corroborating_domains') as $d) {
+            $d = (string) preg_replace('/^www\./', '', strtolower(trim($d)));
+            if ($d !== '' && ($host === $d || str_ends_with($host, '.' . $d))) {
+                return $d;
+            }
+        }
+
+        return null;
+    }
+
     private function sources(array $urls, array $citations): array
     {
         $allowed = $this->settings->list('allowed_domains');

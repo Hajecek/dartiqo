@@ -647,6 +647,42 @@ test('Sběr po kolech: zápas mimo vyžádaná kola se odmítne, surová odpově
     same(['https://www.pdc.tv/news/test-1'], json_decode($imp['citations_json'], true));
 });
 
+test('Ověření shodou dvou nezávislých webů: dartsdatabase + dartsorakel stačí, jeden web přes subdomény ne', function (): void {
+    seed_world();
+    $db = fantasy_db();
+    $provider = new FixtureProvider([], 'openai_web_search');
+    $c = f()->collector();
+    $status = static fn (array $t): string => $db->fetch('SELECT verification_status v FROM pro_matches WHERE tournament_id = ?', [$t['id']])['v'];
+    $run = static function (array $t, string $name, array $urls) use ($provider, $c): array {
+        $provider->set('results:' . $t['external_code'], fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 2), 'PLAYER_A', $urls)], $name), $urls);
+
+        return $c->collectMatchResults((int) $t['id'], $provider);
+    };
+    // Dva sběry, dva různé nezávislé weby (každý v jiném sběru) → VERIFIED
+    $t = fixture_tournament('2099:corr_1', 'Corr Open 1');
+    $run($t, 'Corr Open 1', ['https://www.dartsdatabase.co.uk/display-event.php?eid=1']);
+    same('PROVISIONAL', $status($t), 'jeden sběr nestačí');
+    same(1, $run($t, 'Corr Open 1', ['https://dartsorakel.com/player/profile/matches/testa-alpha'])['verified']);
+    same('VERIFIED', $status($t));
+    $rev = json_decode((string) $db->fetch("SELECT after_json FROM pro_data_revisions WHERE change_kind = 'VERIFY' ORDER BY id DESC LIMIT 1")['after_json'], true);
+    same(['dartsdatabase.co.uk', 'dartsorakel.com'], $rev['domains'], 'revize zaznamená, na čem ověření stojí');
+    same(false, $rev['official']);
+    // Jeden web přes www a mail subdoménu → pořád jen jeden zdroj
+    $t = fixture_tournament('2099:corr_2', 'Corr Open 2');
+    $run($t, 'Corr Open 2', ['https://www.dartsdatabase.co.uk/x']);
+    $run($t, 'Corr Open 2', ['https://mail.dartsdatabase.co.uk/x']);
+    same('PROVISIONAL', $status($t), 'subdomény nepřidávají nezávislost');
+    // Oba weby, ale jediný sběr → nestačí
+    $t = fixture_tournament('2099:corr_3', 'Corr Open 3');
+    $run($t, 'Corr Open 3', ['https://dartsdatabase.co.uk/x', 'https://dartsorakel.com/y']);
+    same('PROVISIONAL', $status($t), 'potřeba i dva nezávislé sběry');
+    // Wikipedie není nezávislý zdroj (přebírá data) → s dartsdatabase nestačí
+    $t = fixture_tournament('2099:corr_4', 'Corr Open 4');
+    $run($t, 'Corr Open 4', ['https://dartsdatabase.co.uk/x']);
+    $run($t, 'Corr Open 4', ['https://en.wikipedia.org/wiki/Corr_Open_4']);
+    same('PROVISIONAL', $status($t));
+});
+
 test('Přepočet oficiálních zdrojů: po změně official_hosts se neoprávněné VERIFIED vrátí a oprávněné doplní', function (): void {
     seed_world();
     $t = fixture_tournament();
