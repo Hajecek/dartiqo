@@ -16,7 +16,7 @@ final class OpenAiWebSearchProvider implements DataProvider
         return 'openai_web_search';
     }
 
-    public function matchResults(array $tournament, ?int $jobId = null, bool $priority = false): array
+    public function matchResults(array $tournament, ?int $jobId = null, bool $priority = false, array $rounds = []): array
     {
         $prompt = sprintf(
             "Find the official results of every FINISHED match of the professional darts tournament \"%s\" (PDC, season %d), played %s to %s.\n"
@@ -26,6 +26,9 @@ final class OpenAiWebSearchProvider implements DataProvider
             . "Unknown statistics must be null. Do not include matches from any other tournament or year. schema_version must be \"%s\".",
             (string) $tournament['name'], (int) $tournament['season'], (string) ($tournament['start_date'] ?? 'unknown'), (string) ($tournament['end_date'] ?? 'unknown'), Schemas::VERSION
         );
+        if ($rounds !== []) {
+            $prompt .= "\nReturn ONLY matches of these rounds: " . implode(', ', $rounds) . '.';
+        }
         $res = $this->client->structured($prompt, Schemas::matchResults(), 'fantasy_match_results', ['operation' => 'match_results', 'job_id' => $jobId, 'priority' => $priority]);
 
         return ['data' => $res['data'], 'citations' => $res['citations'], 'model' => $res['model']];

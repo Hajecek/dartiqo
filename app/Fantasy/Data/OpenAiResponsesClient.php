@@ -83,6 +83,9 @@ final class OpenAiResponsesClient
             }
             $body['tools'] = [$tool];
             $body['tool_choice'] = 'auto';
+            // Bez include API nevrací seznam zdrojů vyhledávání a strukturovaný výstup nemá anotace url_citation;
+            // validátor by pak neměl s čím porovnat source_urls a odmítl by vše jako NO_VALID_SOURCE.
+            $body['include'] = ['web_search_call.action.sources'];
         }
         $operation = (string) ($opt['operation'] ?? $schemaName);
         $jobId = $opt['job_id'] ?? null;

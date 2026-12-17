@@ -25,7 +25,7 @@ final class FixtureProvider implements DataProvider
         $this->responses[$key] = ['data' => $data, 'citations' => $citations];
     }
 
-    public function matchResults(array $tournament, ?int $jobId = null, bool $priority = false): array
+    public function matchResults(array $tournament, ?int $jobId = null, bool $priority = false, array $rounds = []): array
     {
         return $this->get('results:' . $tournament['external_code']);
     }

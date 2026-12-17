@@ -28,9 +28,10 @@ final class FantasyDataCollector
     }
 
     /**
+     * @param list<string> $rounds jen tato kola (prázdné = všechna); zápasy jiných kol se odmítnou
      * @return array{import_id: int, created: int, confirmed: int, verified: int, conflicts: int, review: int, rejected: int, batch_reasons: list<string>, rejections: list<array{reasons: list<string>, players: string}>}
      */
-    public function collectMatchResults(int $tournamentId, DataProvider $provider, ?int $jobId = null, bool $priority = false): array
+    public function collectMatchResults(int $tournamentId, DataProvider $provider, ?int $jobId = null, bool $priority = false, array $rounds = []): array
     {
         $tournament = $this->tournament($tournamentId);
         if ($tournament['status'] === 'CANCELLED') {
@@ -39,11 +40,12 @@ final class FantasyDataCollector
         $sourceId = $this->sourceId($provider->sourceCode());
         $importId = $this->db->insert('pro_data_imports', ['source_id' => $sourceId, 'kind' => 'results', 'provider' => $provider->sourceCode(), 'status' => 'RUNNING', 'notes' => 'Výsledky: ' . $tournament['name']]);
         try {
-            $result = $provider->matchResults($tournament, $jobId, $priority);
+            $result = $provider->matchResults($tournament, $jobId, $priority, $rounds);
         } catch (\Throwable $e) {
             $this->finish($importId, 'FAILED', 0, 0, 0, 0, null, $e->getMessage());
             throw $e;
         }
+        $this->keepRaw($importId, $result);
         $report = $this->validator->matchResults($tournament, $result);
         $summary = ['import_id' => $importId, 'created' => 0, 'confirmed' => 0, 'verified' => 0, 'conflicts' => 0, 'review' => 0, 'rejected' => 0, 'batch_reasons' => $report['batch_reasons'], 'rejections' => []];
         if (!$report['batch_ok']) {
@@ -53,6 +55,10 @@ final class FantasyDataCollector
             return $summary;
         }
         foreach ($report['matches'] as $item) {
+            if ($rounds !== [] && !in_array((string) ($item['raw']['round'] ?? ''), $rounds, true)) {
+                $item['status'] = DataValidator::REJECTED;
+                $item['reasons'][] = 'ROUND_NOT_REQUESTED';
+            }
             if ($item['status'] === DataValidator::REJECTED) {
                 $summary['rejected']++;
                 $summary['rejections'][] = ['reasons' => $item['reasons'], 'players' => (string) (($item['raw']['player_a']['name'] ?? '?') . ' – ' . ($item['raw']['player_b']['name'] ?? 'bye'))];
@@ -90,6 +96,7 @@ final class FantasyDataCollector
             $this->finish($importId, 'FAILED', 0, 0, 0, 0, null, $e->getMessage());
             throw $e;
         }
+        $this->keepRaw($importId, $result);
         $report = $this->validator->entryList($tournament, $result);
         $summary = ['import_id' => $importId, 'list_status' => $report['list_status'], 'upserted' => 0, 'review' => 0, 'rejected' => 0, 'batch_reasons' => $report['batch_reasons']];
         if (!$report['batch_ok']) {
@@ -243,6 +250,15 @@ final class FantasyDataCollector
             'entity_type' => $entityType, 'entity_id' => $entityId, 'reason_code' => mb_substr($code, 0, 48), 'reason' => mb_substr($reason, 0, 500),
             'payload_json' => Text::json($payload), 'source_id' => $sourceId, 'import_id' => $importId,
         ]);
+    }
+
+    /** @param array{data: array<string, mixed>, citations: list<string>, model?: string} $result */
+    private function keepRaw(int $importId, array $result): void
+    {
+        $this->db->query(
+            'UPDATE pro_data_imports SET model = ?, citations_json = ?, raw_payload = ? WHERE id = ?',
+            [isset($result['model']) ? mb_substr((string) $result['model'], 0, 64) : null, Text::json($result['citations']), Text::json($result['data']), $importId]
+        );
     }
 
     private function finish(int $importId, string $status, int $seen, int $created, int $updated, int $rejected, ?string $hash, ?string $error): void

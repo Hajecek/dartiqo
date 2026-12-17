@@ -232,17 +232,29 @@ Peněžní hodnoty se vždy vracejí jako `{"amount": 24750000, "display": "£24
 - Startovní listiny: neuzavřená listina nedává `CONFIRMED` a hráči, kteří ve zdroji chybí, se nedomýšlejí.
 - Rozpočet: 25 USD/měsíc, denní limit, limit web search a throttling nad 80 %. Bez klíče nejde žádné volání.
 
-**Skutečný test proti OpenAI zatím NEPROBĚHL** (placené volání, čeká na souhlas):
+**Skutečný test proti OpenAI (17. 12. 2026, Players Championship 34, gpt-5.4-mini):**
+
+| Běh | Rozsah | Výsledek | Cena |
+|---|---|---|---|
+| 1 | celý turnaj | model vrátil prázdný seznam zápasů | 0.096 USD |
+| 2 | celý turnaj | `incomplete`: 127 zápasů se nevejde do 16 000 výstupních tokenů | 0.158 USD |
+| 3 | QF–F | 7 zápasů nalezeno, vše `NO_VALID_SOURCE`: chyběl `include` zdrojů | 0.055 USD |
+| 4 | QF–F | 7 zápasů: 5 PROVISIONAL, 2 MANUAL_REVIEW (Jack Aldridge není v katalogu) | 0.116 USD |
+
+Zjištění:
+1. **Celý turnaj jedním voláním nejde.** Sběr se musí dělit po kolech (`--rounds=`, `collectMatchResults(..., $rounds)`); zápas mimo vyžádaná kola se odmítne jako `ROUND_NOT_REQUESTED`.
+2. **Bez `include: ["web_search_call.action.sources"]` nejsou citace.** Strukturovaný JSON výstup nemá anotace `url_citation`. Opraveno v klientu a hlídáno testem.
+3. **Statistiky floor turnajů:** zdroje uvádějí legy a průměr na tři šipky, ale ne 180, checkouty ani nejvyšší checkout. Pro Players Championship tedy jen profil BASIC (potvrzuje R2).
+4. **Cena:** zhruba 0.06–0.12 USD za volání se 7 web searchi. Celý PC po kolech (cca 5 volání) ≈ 0.4–0.6 USD, plus druhý nezávislý sběr kvůli VERIFIED ≈ 1 USD za turnaj. Při 25 USD/měsíc to je zhruba 20–25 turnajů měsíčně bez živého pollingu (R4).
+5. **Neznámí hráči:** hráči mimo katalog Tour Card (např. Jack Aldridge) končí v ruční kontrole. Katalog je potřeba rozšířit o Q-School a Challenge Tour hráče.
+6. **Podezřelé subdomény:** model cituje hosty jako `tv.pdc.tv`, `omg.pdc.tv`, `store.pdc.tv`, `developer.pdc.tv`. Validátor bere jakoukoli subdoménu povolené domény, a ty se pak počítají i jako oficiální. Doporučení: `official_domains` přejít na přesné hosty (`www.pdc.tv`), viz R9.
+
 ```
-php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34            # suchý běh, zdarma
-php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34 --execute  # placené volání
+php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34                                   # suchý běh, zdarma
+php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34 --rounds=QUARTER_FINAL,SEMI_FINAL,FINAL --execute
 php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34 --entries --execute
 ```
-Ze skutečných běhů je potřeba vyhodnotit:
-1. pokrytí: kolik zápasů Players Championship (obvykle 127) model najde,
-2. dostupnost statistik (průměry, 180, checkouty) u floor turnajů vs. TV turnajů,
-3. cenu za jeden turnaj a tím reálnost rozpočtu 25 USD/měsíc,
-4. kolik výsledků skončí v CONFLICT / MANUAL_REVIEW.
+Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imports.raw_payload`, migrace 0010).
 
 **Licence:** zdroje `pdc`, `pdpa`, `dartconnect` mají `license_status = UNKNOWN` a `automation_allowed = 0`. Collector je odmítne (`SOURCE_NOT_APPROVED`), dokud podmínky neověří a nepovolí administrátor. Sběr přes `openai_web_search` cituje veřejné stránky. Licenci obsahu je přesto nutné ověřit před veřejným spuštěním.
 
@@ -272,6 +284,7 @@ Ze skutečných běhů je potřeba vyhodnotit:
 | R6 | Skutečná jména a podoby hráčů | Licence a souhlas | Stejné jako v kariéře: před veřejným spuštěním souhlas nebo licence PDC. |
 | R7 | Duplicita OpenAI klienta (Radar × Fantasy) | Údržba | Později vytáhnout společné rozhraní. Teď oddělené kvůli samostatným rozpočtům a nastavení. |
 | R8 | Triggery v produkci s binlogem | Založení triggeru může vyžadovat `SUPER` / `log_bin_trust_function_creators` | Ověřit na produkční MariaDB před nasazením migrací. |
+| R9 | Validátor uznává libovolnou subdoménu povolené domény (model cituje `omg.pdc.tv`, `store.pdc.tv` apod.) | Zdroj, který není oficiální stránkou PDC, se může započítat jako oficiální a vést k VERIFIED | Oficiální domény porovnávat přesným hostem, ostatní povolené domény ponechat po doménách |
 
 ---
 
@@ -279,7 +292,7 @@ Ze skutečných běhů je potřeba vyhodnotit:
 
 | Fáze | Stav | Obsah |
 |---|---|---|
-| 0 Data Feasibility | **kód hotový, čeká na placený PoC** | Kontrakty, OpenAI klient, validátor, collector, rozpočet |
+| 0 Data Feasibility | **hotovo, PoC proběhl (sběr po kolech)** | Kontrakty, OpenAI klient, validátor, collector, rozpočet |
 | 1 Foundation | **hotovo** | DB, migrace, import, sezóny, kategorie, ceny, klub, ledger, API |
 | 2 Data Engine | další | `fantasy-cron.php` nad `fantasy_sync_jobs` (zámky, retry, DLQ), import kalendáře 2027, startovní listiny, výsledky během turnaje, admin fronta kontroly |
 | 3 Fantasy Core | | Gameweek Engine (stavový automat), Team Builder, přestupy, povinné výměny, rotace, uzamykání |
