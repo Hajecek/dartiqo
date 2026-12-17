@@ -366,10 +366,18 @@ final class DataValidator
      * @param list<string> $citations
      * @return array{0: list<string>, 1: bool}
      */
+    /** Oficiální zdroj = přesný host z official_hosts; subdomény (omg.pdc.tv…) se nepočítají. */
+    public function isOfficialUrl(string $url): bool
+    {
+        $host = strtolower((string) parse_url(trim($url), PHP_URL_HOST));
+        $hosts = array_map(static fn (string $h): string => strtolower(trim($h)), $this->settings->list('official_hosts'));
+
+        return $host !== '' && in_array($host, $hosts, true);
+    }
+
     private function sources(array $urls, array $citations): array
     {
         $allowed = $this->settings->list('allowed_domains');
-        $officialHosts = array_map(static fn (string $h): string => strtolower(trim($h)), $this->settings->list('official_hosts'));
         $cited = [];
         foreach ($citations as $c) {
             $cited[$this->canonUrl($c)] = true;
@@ -385,7 +393,7 @@ final class DataValidator
                 continue;
             }
             $ok[] = $u;
-            $official = $official || in_array($host, $officialHosts, true);
+            $official = $official || $this->isOfficialUrl($u);
         }
 
         return [array_values(array_unique($ok)), $official];

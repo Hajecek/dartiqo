@@ -215,6 +215,65 @@ final class FantasyDataCollector
         );
     }
 
+    /**
+     * Znovu vyhodnotí oficiálnost uložených citací podle aktuálního official_hosts a srovná stav zápasů:
+     * VERIFIED bez oprávnění se vrátí na PROVISIONAL, PROVISIONAL, který podmínky nově splňuje, se ověří.
+     * Spouští se po změně official_hosts (scripts/fantasy-reverify.php). Idempotentní.
+     *
+     * @return array{observations_changed: int, downgraded: int, verified: int}
+     */
+    public function reassessOfficialSources(): array
+    {
+        return $this->db->transaction(function (): array {
+            $out = ['observations_changed' => 0, 'downgraded' => 0, 'verified' => 0];
+            foreach ($this->db->fetchAll('SELECT id, source_urls_json, has_official_source FROM pro_match_observations FOR UPDATE') as $o) {
+                $official = 0;
+                foreach ((array) json_decode((string) $o['source_urls_json'], true) as $u) {
+                    if (is_string($u) && $this->validator->isOfficialUrl($u)) {
+                        $official = 1;
+                        break;
+                    }
+                }
+                if ($official !== (int) $o['has_official_source']) {
+                    $this->db->update('pro_match_observations', ['has_official_source' => $official], 'id = :wid', ['wid' => $o['id']]);
+                    $out['observations_changed']++;
+                }
+            }
+            $min = $this->settings->int('auto_verify_min_sources');
+            $rows = $this->db->fetchAll(
+                "SELECT m.id, m.verification_status, m.revision, m.content_hash, m.source_id, s.kind source_kind,
+                        (SELECT COUNT(DISTINCT o.import_id) FROM pro_match_observations o WHERE o.match_id = m.id AND o.content_hash = m.content_hash) n,
+                        (SELECT COALESCE(MAX(o.has_official_source), 0) FROM pro_match_observations o WHERE o.match_id = m.id AND o.content_hash = m.content_hash) off
+                 FROM pro_matches m JOIN pro_data_sources s ON s.id = m.source_id
+                 WHERE m.verification_status IN ('VERIFIED', 'PROVISIONAL') FOR UPDATE"
+            );
+            foreach ($rows as $m) {
+                $qualifies = (int) $m['n'] >= $min && (int) $m['off'] === 1 && $m['source_kind'] !== 'FIXTURE';
+                $to = null;
+                if ($m['verification_status'] === 'VERIFIED' && !$qualifies) {
+                    $to = 'PROVISIONAL';
+                    $out['downgraded']++;
+                } elseif ($m['verification_status'] === 'PROVISIONAL' && $qualifies) {
+                    $to = 'VERIFIED';
+                    $out['verified']++;
+                }
+                if ($to === null) {
+                    continue;
+                }
+                $this->db->update('pro_matches', ['verification_status' => $to], 'id = :wid', ['wid' => $m['id']]);
+                $this->db->query('UPDATE pro_match_statistics SET verification_status = ? WHERE match_id = ?', [$to, $m['id']]);
+                $this->db->insert('pro_data_revisions', [
+                    'entity_type' => 'MATCH', 'entity_id' => $m['id'], 'revision' => (int) $m['revision'],
+                    'change_kind' => $to === 'VERIFIED' ? 'VERIFY' : 'STATUS_CHANGE',
+                    'before_json' => Text::json(['verification_status' => $m['verification_status']]), 'after_json' => Text::json(['verification_status' => $to]),
+                    'reason' => 'Přepočet oficiálních zdrojů podle official_hosts', 'actor' => 'SYSTEM',
+                ]);
+            }
+
+            return $out;
+        });
+    }
+
     private function maybeVerify(int $matchId, string $hash, int $sourceId, int $importId): void
     {
         $row = $this->db->fetch(
