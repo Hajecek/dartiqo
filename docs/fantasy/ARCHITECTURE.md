@@ -245,9 +245,38 @@ Peněžní hodnoty se vždy vracejí jako `{"amount": 24750000, "display": "£24
 `/dashboard` nově vrací `next_gameweek`. \* vyžaduje `Idempotency-Key`.
 Nové chybové kódy: 409 `DEADLINE_PASSED`, `GAMEWEEK_NOT_OPEN`, `SQUAD_CHANGED`, `CHIP_ALREADY_ACTIVE`; 422 `SLOT_TAKEN`, `CATEGORY_MISMATCH`, `SWAP_REQUIRED`, `PLAYER_NOT_AVAILABLE`, `ROTATION_LOCKED`, `CAPTAIN_REQUIRED`, `ROLE_NOT_AVAILABLE`, `INSUFFICIENT_FUNDS`, `CHIP_NOT_AVAILABLE`.
 
-### Navržené pro další fáze
+### Hotovo ve fázích 5–6 (komunita)
 
-`GET /club/achievements`, `GET|POST /leagues`, `POST /leagues/join`, `POST /leagues/invite`, `GET /scout`, `GET /notifications` (fáze 6 a 9).
+| Metoda | Cesta | Popis |
+|---|---|---|
+| POST | `/club/logo`, `/club/logo/remove`; GET `/clubs/{id}/logo` | Vlastní logo klubu (jen obrázek, kontrola typu a velikosti) |
+| GET | `/leagues`, `/leagues/public` | Moje ligy + pozvánky; veřejné ligy |
+| POST | `/leagues`* | `{name, logo, description?, visibility, type: CLASSIC\|HEAD_TO_HEAD, max_members?}`; H2H nejvýš 20 členů |
+| POST | `/leagues/join`, `/leagues/invites/{id}/respond` | Vstup kódem / přijetí či odmítnutí pozvánky |
+| GET | `/leagues/{id}` | Detail: pořadí, historie kol, u H2H `head_to_head` (tabulka, zápasy kola, moje zápasy) |
+| POST | `/leagues/{id}/update`, `/invite`, `/leave`, `/members/{clubId}/remove` | Správa ligy (správce) |
+| GET | `/leagues/{id}/members/{clubId}/lineup` | Uzamčená sestava člena (jen po uzávěrce, podle soukromí) |
+| GET | `/friends`, `/clubs/{id}`, `/users/{id}/club` | Porovnání s přáteli, veřejný profil klubu podle soukromí |
+| POST | `/club/privacy` | Kdo vidí profil a sestavu (`EVERYONE` / `FRIENDS` / `NOBODY`) |
+| GET/POST | `/notifications`, `/notifications/read`, `/notifications/preferences` | Fantasy notifikace přes stávající infrastrukturu Dartiqo |
+| POST | `/share/preview` | Náhled sdílení do Social – nic se neodešle bez potvrzení uživatele |
+
+### Hotovo ve fázi 9
+
+| Metoda | Cesta | Popis |
+|---|---|---|
+| GET | `/scout?indicator&category&q&sort&page` | Karty hráčů s ukazateli (počítá server), rotací pro můj klub, posledními 5 výsledky; `indicators` s počty |
+| GET | `/scout/players/{id}` | Detail: statistiky (průměr, výhry, 180, checkouty), body po kolech, historie ceny, nadcházející turnaje, doporučená role |
+| GET | `/missions` | Mise aktuálního kola + průběh mého klubu |
+| GET | `/progress` | Úroveň a XP, úrovně, kosmetika (vybraná / dostupná), vitrína trofejí, poslední XP |
+| POST | `/club/cosmetics` | `{title?: code\|null, frame?: code\|null}`; zamčené → 422 `COSMETIC_LOCKED` |
+| GET | `/clubs/{id}/trophies` | Vitrína cizího klubu (podle soukromí) |
+| GET | `/hall-of-fame` | Vítězové sezón, Financial Master, rekordy; kluby se soukromím `NOBODY` anonymně |
+| GET | `/divisions?id` | Moje divize (pořadí, zóny postupu a sestupu) + seznam divizí |
+| GET | `/special/premier-league` | Večery Premier League Fantasy, můj výběr, tabulka |
+| POST | `/special/premier-league/{gameweekId}/entry`* | `{picks: [3 id], captain}`; 422 `INVALID_PICKS`, `CAPTAIN_NOT_PICKED`, `PLAYER_NOT_AVAILABLE`; 409 `DEADLINE_PASSED` |
+
+\* vyžaduje `Idempotency-Key`.
 
 ---
 
@@ -339,11 +368,11 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 | 2 Data Engine | **hotovo** (kap. 11) | Registr zdrojů, orchestrátor, kalendář, žebříčky, listiny, losování, výsledky, statistiky, ověření, CRON, administrace datových zdrojů |
 | 3 Fantasy Core | **hotovo** (kap. 12) | Gameweek Engine (stavový automat), Team Builder, přestupy, povinné výměny, rotace, uzamykání |
 | 4 Economy & Scoring | **hotovo** (kap. 12) | Scoring Engine (BASIC/ADVANCED, normalizace, pořadí bonusů), Price Engine, odměny, žebříčky |
-| 5 Fantasy UI | | iOS `Features/Fantasy`: onboarding, dashboard, My Team, trh, Gameweek Center |
-| 6 Community | | Ligy, sdílení, profil, notifikace |
-| 7 Admin Center | část hotová | `/app/admin/fantasy` – datové zdroje hotové; zbývá správa kol, sezón, bodování, cen |
-| 8 Historical Testing | | Simulace sezóny 2026 a balancování (R1!) |
-| 9 Advanced | karty hotové | Karty (6 druhů, fáze 3–4), Scout, mise, trofeje, Hall of Fame, H2H, Premier League Fantasy |
+| 5 Fantasy UI | **hotovo** | iOS `Features/Fantasy`: onboarding, dashboard, sestava, přestupy, centrum kola, klub; demo režim jen v DEBUG (`DARTIQO_FANTASY_DEMO`) |
+| 6 Community | **hotovo** | Ligy, pozvánky, přátelé, soukromí, notifikace, sdílení do Social se souhlasem |
+| 7 Admin Center | **hotovo** | `/app/admin/fantasy`: datové zdroje, sezóny, kola (včetně Premier League Fantasy), pravidla, bodování, ceny, kluby, ligy, audit |
+| 8 Historical Testing | **hotovo** (`BALANCING.md`) | Simulátor sezóny, balancování, zátěžový a bezpečnostní test, Price Engine v2. Blokuje ověřená historie (paid pipeline – rozhodnutí uživatele) |
+| 9 Advanced | **hotovo** (kap. 13) | Karty, Scout, mise, Manager XP, trofeje, Hall of Fame, divize, Head-to-Head, Premier League Fantasy |
 
 ---
 
@@ -486,3 +515,46 @@ Triple Captain, Money Boost (dočasná sestava s rozpočtem +£10M, bez vlastnic
 - **Ceny** po uzavřeném kole: forma 40 %, fantasy body na £M 25 %, poptávka 20 % (do `min_managers_for_demand` neutrální), žebříček 10 %, aktivita 5 %. Index → změna podle tabulky (0 / ±£0,25–1M), krok £0,25M, meze kategorie. Chybějící data = neutrální faktor. Historie s důvodem; jednou za kolo a verzi. `equilibrium()` hlásí, když nejdražší tým vejde do rozpočtu (R1).
 - **Žebříčky:** sezóna, kolo, měsíc, země, ligy. Pořadí: body ↓, body bez karet ↓, placené přestupy ↑, jinak sdílené místo.
 
+---
+
+## 13. Pokročilé funkce (fáze 9)
+
+Migrace `0016_advanced.sql`. Vše je **kosmetické nebo samostatné** – nic z fáze 9 nemění rozpočet, ceny ani hlavní pravidla, kromě bodů za mise, které jsou pro všechny stejné.
+
+### Mise kola (`Progression/MissionEngine`)
+
+- Při otevření kola hlavní soutěže se vylosují mise ze šablon (BASIC i ADVANCED; `MAXIMUM_PARTY` a `BIG_FISH` jen pro ADVANCED profil). Jsou stejné pro všechny kluby.
+- Vyhodnocení je krok 9 bodování: jen platná uzamčená sestava, z vypočtených událostí a efektivního kapitána. Body se zapisují do `mission_points` a počítají se i do `base_points_without_chips` (mise nejsou karta). XP za mise až po uzavření kola.
+
+### Manager XP a trofeje (`Club/ManagerXp`, `Progression/XpLedger`, `Progression/TrophyEngine`)
+
+- XP je idempotentní ledger (`fantasy_xp_transactions`, klíč `důvod#n`); storno zápornou položkou. Úrovně: Rookie 0, Contender 1 000, Professional 5 000, Elite Manager 15 000, Master 40 000, Legend 100 000.
+- Úroveň odemyká **jen** tituly a rámečky profilu (`fantasy_clubs.title_code`, `frame_code`). Nikdy rozpočet ani soutěžní výhodu.
+- Trofeje kola (Gameweek Champion, Maximum King, Giant Killer, Master Tactician, Perfect Team), měsíce (Monthly Champion) a sezóny (Season Champion, Financial Master). `reconcile` při opravě výsledku trofeje přidá nebo odebere a XP vyrovná protizápisem.
+- Sezónní trofeje, konec divizí a vítězové H2H lig (`H2H_CHAMPION`, scope `league:<id>`) se udělí při přepnutí sezóny na `FINISHED` v administraci (`GameAdmin::finishSeason`, auditováno).
+- Hall of Fame čte jen z trofejí a bodů; klub se soukromím `NOBODY` je anonymní.
+
+### Head-to-Head (`Community/HeadToHead`)
+
+- Liga typu `HEAD_TO_HEAD` (max. 20 členů). Při uzávěrce kola hlavní soutěže se rozlosují dvojice kruhovým systémem (lichý počet → volno). Tabulka `fantasy_head_to_head`.
+- Výsledek se **neukládá** – odvozuje se při čtení z `fantasy_club_gameweek_points`, a to jen u kola `COMPLETED`. Oprava bodů se tak promítne sama. Neplatná sestava = 0 bodů. Výhra 3, remíza 1, prohra 0.
+
+### Divize (`Community/Divisions`)
+
+- Skupiny po 20 podle úrovní (Premier Division, Championship, League One, League Two; víc skupin na úrovni → písmeno A/B/C). Přiřazení při otevření kola je idempotentní a respektuje loňský postup/sestup.
+- Pořadí podle bodů sezóny. Na konci sezóny 1 postupuje, 3 sestupují; postup dává trofej `DIVISION_PROMOTED`.
+
+### Premier League Fantasy (`Special/PremierLeagueFantasy`)
+
+- Samostatná soutěž: kola s `competition = SPECIAL`, `special_code = PREMIER_LEAGUE`, vlastní řada pořadí od 1001. Admin je vytvoří jen z ověřeného turnaje kategorie Premier League.
+- Otevřít jde jen s aspoň 4 ověřenými potvrzenými hráči. Manažer vybere 3 hráče a kapitána (×2) do uzávěrky (`fantasy_special_entries`).
+- Bez rozpočtu, cen, rotace a odměn; nic se nepřenáší do hlavní hry. Hlavní žebříčky, odměny, ceny a forma (Price Engine, Auto Pick, katalog kol) filtrují jen `competition = 'MAIN'`. Vítěz večera dostane trofej `PL_NIGHT_CHAMPION`.
+
+### Scout (`Pro/Scout`)
+
+- Ukazatele počítá server: `RISING_STAR`, `BEST_VALUE`, `HIDDEN_GEM`, `DIFFERENTIAL`, `MOST_SELECTED`, `IN_FORM`, `PRICE_DROP`, `ROTATION_LOCKED`, `DOUBTFUL`. Účast vychází ze snapshotu příštího kola, bez něj z ověřených přihlášek turnaje; `DOUBTFUL` jen když seznam existuje.
+- Rotace se ukazuje jen pro klub, který se ptá. Statistiky jen z ověřených zápasů; chybějící se nedomýšlejí.
+
+### Testy
+
+`tests/fantasy/advanced.php` (mise, trofeje a XP, konec sezóny + Hall of Fame, Head-to-Head, divize, Premier League Fantasy, Scout). Celá sada: 94/94.
