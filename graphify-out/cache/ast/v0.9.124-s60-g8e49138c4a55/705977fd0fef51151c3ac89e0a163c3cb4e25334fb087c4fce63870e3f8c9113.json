@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_scripts_fantasy_setup_db_php", "label": "fantasy-setup-db.php", "file_type": "code", "source_file": "scripts/fantasy-setup-db.php", "source_location": "L1"}], "edges": [], "raw_calls": [], "php_type_table": {"path": "$graphify-root$/scripts/fantasy-setup-db.php", "table": {"pdo": "PDO"}}}
