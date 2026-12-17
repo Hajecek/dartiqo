@@ -647,6 +647,29 @@ test('Sběr po kolech: zápas mimo vyžádaná kola se odmítne, surová odpově
     same(['https://www.pdc.tv/news/test-1'], json_decode($imp['citations_json'], true));
 });
 
+test('Přepočet oficiálních zdrojů: po změně official_hosts se neoprávněné VERIFIED vrátí a oprávněné doplní', function (): void {
+    seed_world();
+    $t = fixture_tournament();
+    $db = fantasy_db();
+    $provider = new FixtureProvider([], 'openai_web_search');
+    $provider->set('results:' . $t['external_code'], fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 3), 'PLAYER_A')]), ['https://www.pdc.tv/news/test-1']);
+    $c = f()->collector();
+    $c->collectMatchResults((int) $t['id'], $provider);
+    $c->collectMatchResults((int) $t['id'], $provider);
+    same('VERIFIED', $db->fetch('SELECT verification_status v FROM pro_matches')['v']);
+    same(['observations_changed' => 0, 'downgraded' => 0, 'verified' => 0], f()->collector()->reassessOfficialSources(), 'beze změny nastavení nic');
+    // www.pdc.tv přestane být oficiální → zápas ztratí ověření, statistiky taky, a zůstane revize
+    f()->settings->set('official_hosts', 'pdpa.co.uk', null);
+    same(['observations_changed' => 2, 'downgraded' => 1, 'verified' => 0], f()->collector()->reassessOfficialSources());
+    same('PROVISIONAL', $db->fetch('SELECT verification_status v FROM pro_matches')['v']);
+    same(0, (int) $db->fetch("SELECT COUNT(*) c FROM pro_match_statistics WHERE verification_status = 'VERIFIED'")['c']);
+    same('STATUS_CHANGE', $db->fetch("SELECT change_kind k FROM pro_data_revisions WHERE entity_type = 'MATCH' ORDER BY id DESC LIMIT 1")['k']);
+    // Vrácení nastavení → znovu ověřeno
+    f()->settings->set('official_hosts', 'www.pdc.tv', null);
+    same(['observations_changed' => 2, 'downgraded' => 0, 'verified' => 1], f()->collector()->reassessOfficialSources());
+    same('VERIFIED', $db->fetch('SELECT verification_status v FROM pro_matches')['v']);
+});
+
 test('OpenAI klient: vyčerpaný rozpočet zastaví volání dřív, než se zaplatí', function (): void {
     seed_world();
     $f = f();
