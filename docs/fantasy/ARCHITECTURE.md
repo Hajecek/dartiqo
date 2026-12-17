@@ -1,0 +1,303 @@
+# DARTIQO FANTASY – architektura
+
+*Build your team. Master the game.*
+
+Celoroční fantasy manažerská hra nad skutečnými výsledky profesionálních šipkařů. Je to modul uvnitř Dartiqo (`app/Fantasy`), ne samostatná aplikace.
+Dokument popisuje stav po **fázi 0 (Data Feasibility)** a **fázi 1 (Foundation)** a rozhodnutí, na kterých stojí další fáze.
+
+---
+
+## 1. Analýza existujícího projektu
+
+| Oblast | Co v Dartiqo existuje | Jak to Fantasy používá |
+|---|---|---|
+| Backend | PHP 8.2, vlastní mini-framework (`app/Core`: `Application`, `Router`, `Request`, `Database` nad PDO), bez Composeru | Nový modul `app/Fantasy` ve stejném frameworku. Žádný nový framework ani služba. |
+| Databáze | MariaDB 10.4. Hlavní DB `dartiqo`, moduly s vlastní DB a omezeným uživatelem: `dartiqo_carreer`, `dartiqo_social`, `dartiqo_tournaments` | Nová DB **`dartiqo_fantasy`** s vlastním uživatelem `dartiqo_fantasy` (práva jen na ni + `_test`). |
+| Migrace | `CareerMigrator` (SHA-256 checksum, pojistka proti hlavní DB), sdílený Social i Tournaments | Stejný migrátor s tabulkou `fantasy_schema_migrations`, soubory `database/fantasy/migrations`. |
+| Autentizace | Mobil: Bearer token (`api_tokens`, `ApiController::requireUser`). Web: session + CSRF. Role `users.role` (`user`/`admin`) | Žádné vlastní účty. API `/api/v1/fantasy/*` dědí `ApiController`. `user_id` vždy z ověřeného tokenu. |
+| Profesionální data | Kariéra má v repu soubory `database/career/data/*.json`: držitelé Tour Card 2026 (128), PDC Order of Merit (leden a 22. 11. 2026), katalog 146 turnajů 2026 (zdroje Wikipedia, PDPA, PDC) | Fantasy je importuje do sdílených tabulek `pro_*` (`ProDataImporter`). Kariéra má svůj herní svět (`career_*`), proto se nesdílí tabulky, jen zdrojové soubory. |
+| OpenAI | Tournament Radar (`App\Tournaments\Radar\OpenAiClient`): Responses API, `web_search`, `json_schema strict`, měření tokenů, denní/měsíční rozpočet | Fantasy přebírá stejný kontrakt (`OpenAiResponsesClient`) s vlastním nastavením a rozpočtem (výchozí 25 USD/měsíc), aby výdaje Fantasy a Radaru šly hlídat zvlášť. |
+| CRON | Skripty `scripts/*-cron.php` (Tournaments), fronty v DB | Fáze 2: `scripts/fantasy-cron.php` nad `fantasy_sync_jobs` (zámky, retry, DLQ). Tabulky jsou připravené. |
+| Push a notifikace | `fcm_tokens`, `scripts/send-push.php`, `SocialPush` | Fáze 6: `fantasy_notifications` + preference; doručení přes existující push. |
+| Sociální síť a zprávy | `dartiqo_social`: příspěvky, skupinové konverzace, výzvy | Ligy si mohou připojit existující skupinovou konverzaci (`fantasy_leagues.social_group_id`). Žádný nový chat. |
+| Admin | `/app/admin/*` (Safety, Tournaments, Career), jen `role = admin`, CSRF | Fáze 7: `/app/admin/fantasy`. Do té doby je hra za přepínačem `game_open` (API pouští jen adminy). |
+| iOS | SwiftUI, moduly ve `Dartiqo/Features/*`, každý se svým `Store` a API klientem | Fáze 5: `Dartiqo/Features/Fantasy`. Ve fázi 0–1 se aplikace nemění. |
+| Lokalizace | Texty v kódu česky (backend), iOS katalog | Chybové kódy API jsou strojové (`error.code`), text je česky a aplikace si ho může přeložit. |
+
+---
+
+## 2. Rozhodnutí (ADR)
+
+### ADR-F1: Oddělená DB `dartiqo_fantasy`
+- `config/fantasy.php`, proměnné `FANTASY_DB_*` v `.env` (gitignored). `Application::fantasyDb()` / helper `fantasy_db()`.
+- Založení: `php scripts/fantasy-setup-db.php` (DB, `_test` DB, uživatel s právy jen na ně, včetně `TRIGGER` kvůli append-only ledgeru).
+- Migrace: `php scripts/fantasy-migrate.php`. Migrátor ověří `SELECT DATABASE()` a odmítne hlavní DB.
+
+### ADR-F2: Integrita napříč DB v aplikační vrstvě
+- `user_id` odkazuje na `dartiqo.users.id` bez cross-DB FK (stejně jako kariéra). Hodnota nikdy nepřichází od klienta.
+- Uvnitř `dartiqo_fantasy` jsou všechny vztahy hlídané FK.
+
+### ADR-F3: Sdílená profesionální vrstva `pro_*`
+- `pro_*` tabulky nejsou „fantasy“, ale obecná data, která si později mohou číst i další moduly (Scout, kariéra, statistiky).
+- Každý řádek má `source_id`, `import_id` a `verification_status` (`PENDING`, `PROVISIONAL`, `VERIFIED`, `CONFLICT`, `REJECTED`, `MANUAL_REVIEW`).
+- Chybějící statistika je `NULL`, nikdy 0. Každá změna se zapíše do `pro_data_revisions` (append-only).
+
+### ADR-F4: Peníze jako celé libry v `BIGINT`
+- £100M = `100000000`. Žádný FLOAT. Cenový krok £0,25M a rozpětí £3M–£40M hlídá i `CHECK` v DB.
+- `Money::sellingPrice()`: při růstu manažer dostane 50 % zhodnocení zaokrouhlené dolů na krok, při poklesu nese celou ztrátu.
+
+### ADR-F5: Append-only ledger
+- `fantasy_wallet_transactions` je jediná autorita pro hotovost. `fantasy_club_seasons.cash` je cache.
+- `UPDATE` i `DELETE` blokují triggery (`SIGNAL 45000`). Oprava = nový protizápis.
+- Každý zápis má `idempotency_key` (`UNIQUE` na klub × klíč). Opakované vyhodnocení tedy nepřipíše odměnu ani počáteční kapitál dvakrát.
+- `Ledger::append` musí běžet v transakci a zamyká řádek klubu (`FOR UPDATE`). Souběžné přestupy čekají a zůstatek nikdy neklesne pod nulu (kontrola v kódu + `CHECK balance_after >= 0`).
+- Stejně append-only je `fantasy_audit_logs`.
+
+### ADR-F6: Jeden klub na uživatele navždy
+- `fantasy_clubs.user_id` je `UNIQUE`. Smazání = stav `DELETED`, nové založení klub znovu aktivuje (nový název a emblém).
+- Sezónní stav je ve `fantasy_club_seasons` s `UNIQUE (season_id, user_id)`. Kapitál, karty a historie nasazení se proto smazáním neobnoví.
+
+### ADR-F7: Rotace vázaná na klub, ne na vlastnictví
+- `fantasy_player_usage` má klíč (sezóna, klub, hráč, kolo). Prodej a zpětný nákup historii nesmaže.
+- Stav nasazení: `RESERVED` (uzávěrka) → `CONSUMED` (hráč nastoupil) / `RELEASED` (nenastoupil) / `EXEMPT` (Free Pass, uvolnění rotace).
+
+### ADR-F8: Neměnné snapshoty kola
+- Při otevření kola se zafixují ceny a kategorie (`fantasy_gameweek_players`) a pravidla s hashem (`fantasy_gameweek_rules`).
+- Při uzávěrce vznikne snapshot sestavy (`fantasy_gameweek_lineups*`). Body se počítají jen odsud, nikdy z živé sestavy.
+
+### ADR-F9: GPT jen sbírá data, nikdy nerozhoduje
+- GPT nepočítá body, ceny ani dostupnost. Vrací strukturovaná data podle JSON Schema (`Schemas`).
+- `DataValidator` ověřuje strukturu, turnaj a datum, původ (URL musí být z povolené domény **a** skutečně citovaná poskytovatelem), mapování hráčů a logické rozpory.
+- Zápis je nejvýš `PROVISIONAL`. `VERIFIED` vznikne až shodou ≥ 2 nezávislých sběrů (`pro_match_observations`) s citací oficiálního zdroje. Rozpor znamená `CONFLICT` a ruční kontrolu a nic se tiše nepřepíše. Fixtures (`kind = FIXTURE`) se nikdy neověří.
+- `DataProvider` je adaptér: GPT jde později nahradit klasickým API (DartConnect apod.) bez změny enginu.
+
+### ADR-F10: Server rozhoduje, klient zobrazuje
+- Uzávěrky, ceny, dostupnost, rozpočet, přestupy i body počítá jen server. Čas je serverový UTC (`Clock`, v testech zmrazitelný).
+- Kritické operace vyžadují hlavičku `Idempotency-Key` (`fantasy_idempotency_keys`). Zápisové požadavky mají rate limit (`fantasy_rate_counters`).
+
+---
+
+## 3. ER diagram
+
+```mermaid
+erDiagram
+    pro_data_sources ||--o{ pro_data_imports : "importy"
+    pro_data_sources ||--o{ pro_players : "zdroj"
+    pro_players ||--o{ pro_player_aliases : "aliasy"
+    pro_players ||--o{ pro_player_rankings : "Order of Merit"
+    pro_players ||--o{ pro_player_statistics : "agregáty"
+    pro_tournaments ||--o{ pro_tournament_entries : "startovní listina"
+    pro_players ||--o{ pro_tournament_entries : ""
+    pro_tournaments ||--o{ pro_matches : "zápasy"
+    pro_matches ||--o{ pro_match_statistics : "statistiky hráčů"
+    pro_matches ||--o{ pro_match_observations : "nezávislé sběry"
+    pro_data_imports ||--o{ pro_match_observations : ""
+
+    fantasy_seasons ||--o{ fantasy_gameweeks : "kola"
+    fantasy_gameweeks ||--o{ fantasy_gameweek_tournaments : ""
+    pro_tournaments ||--o| fantasy_gameweek_tournaments : "patří do kola"
+    fantasy_gameweeks ||--o{ fantasy_gameweek_players : "snapshot cen a dostupnosti"
+    fantasy_gameweeks ||--|| fantasy_gameweek_rules : "zafixovaná pravidla"
+    fantasy_player_categories ||--o{ fantasy_player_category_history : ""
+    fantasy_seasons ||--o{ fantasy_player_prices : "aktuální ceny"
+    fantasy_player_prices ||..o{ fantasy_player_price_history : "historie"
+    fantasy_price_calculations ||--o| fantasy_player_price_history : "výpočet"
+
+    fantasy_clubs ||--o{ fantasy_club_seasons : "sezóny klubu"
+    fantasy_seasons ||--o{ fantasy_club_seasons : ""
+    fantasy_club_seasons ||--|| fantasy_squads : "živá sestava"
+    fantasy_squads ||--o{ fantasy_squad_players : "vlastnění hráči"
+    fantasy_club_seasons ||--o{ fantasy_gameweek_lineups : "zamčené sestavy"
+    fantasy_gameweek_lineups ||--o{ fantasy_gameweek_lineup_players : ""
+    fantasy_clubs ||--o{ fantasy_player_usage : "rotace (klub × hráč)"
+    fantasy_club_seasons ||--o{ fantasy_wallet_transactions : "append-only ledger"
+    fantasy_club_seasons ||--o{ fantasy_transfers : "přestupy"
+    fantasy_club_seasons ||--o{ fantasy_transfer_allowances : "bezplatné přestupy"
+    fantasy_club_seasons ||--o{ fantasy_mandatory_transfer_rights : "povinné výměny slotu"
+    fantasy_club_seasons ||--o{ fantasy_budget_rewards : "odměny (1× za kolo)"
+
+    fantasy_scoring_rules ||--o{ fantasy_scoring_events : "verze pravidel"
+    pro_matches ||--o{ fantasy_scoring_events : "události (event_key UNIQUE)"
+    fantasy_gameweeks ||--o{ fantasy_player_gameweek_points : ""
+    fantasy_gameweek_lineups ||--|| fantasy_club_gameweek_points : "body klubu"
+    fantasy_club_seasons ||--o{ fantasy_leaderboards : "žebříčky"
+
+    fantasy_leagues ||--o{ fantasy_league_members : ""
+    fantasy_leagues ||--o{ fantasy_league_invites : ""
+    fantasy_leagues ||--o{ fantasy_head_to_head : ""
+    fantasy_chips ||--o{ fantasy_club_chips : ""
+    fantasy_club_seasons ||--o{ fantasy_chip_usage : "max 1 karta / kolo"
+    fantasy_clubs ||--o{ fantasy_xp_transactions : ""
+    fantasy_clubs ||--o{ fantasy_club_achievements : ""
+    fantasy_clubs ||--o{ fantasy_trophies : ""
+    fantasy_missions ||--o{ fantasy_mission_progress : ""
+
+    fantasy_sync_jobs ||--o{ fantasy_sync_logs : ""
+```
+
+Plné definice jsou v `database/fantasy/migrations/0001–0009`. Obsahují 68 tabulek, FK, unikátní klíče, indexy, `CHECK` omezení a triggery.
+
+| Migrace | Obsah |
+|---|---|
+| 0001_pro_data | Zdroje, importy, hráči, aliasy, žebříčky, statistiky, turnaje, startovní listiny, zápasy, statistiky zápasů, revize |
+| 0002_fantasy_core | Sezóny, kluby, sezónní stav klubu, kola, propojení kol a turnajů, kategorie a jejich historie, snapshot hráčů kola, pravidla kola, sestavy, zamčené sestavy, rotace |
+| 0003_economy | Ceny, výpočty cen, historie cen, přestupy, ledger (+ triggery), odměny, bezplatné přestupy, práva na povinnou výměnu |
+| 0004_scoring | Verzovaná pravidla, bodové události, body hráče za zápas a za kolo, body klubu, korekce, žebříčky |
+| 0005_competition | Ligy, členové, pozvánky, H2H, role, karty, úspěchy, XP, trofeje, mise |
+| 0006_automation | Nastavení, fronta synchronizace a logy, ruční kontrola, spotřeba API, CRON běhy, zámky, audit (+ triggery), notifikace a preference, outbox, idempotence |
+| 0007_reference_seed | Zdroje dat (licence PDC/PDPA/DartConnect **neověřené**, automatizace vypnutá), kategorie, role, karty, bodovací profily BASIC/ADVANCED v1, úspěchy |
+| 0008_rate_limits | Rate limit API |
+| 0009_match_observations | Nezávislá pozorování výsledku (podklad pro VERIFIED / CONFLICT) |
+
+---
+
+## 4. Doménové služby
+
+| Služba | Fáze | Odpovědnost |
+|---|---|---|
+| `Fantasy` | 1 | Skladba služeb nad jedním připojením |
+| `FantasySettings` | 1 | Typované nastavení s mezemi (rozpočet API, rotace, přestupy, odměny, uzávěrka…) |
+| `Support\Money`, `Clock`, `Text`, `Audit`, `RateLimit`, `IdempotencyStore`, `FantasyException` | 1 | Peníze bez floatů, serverový čas, normalizace jmen, audit, ochrana API |
+| `Pro\ProDataImporter` | 1 | Idempotentní import hráčů, Tour Card, Order of Merit a katalogu turnajů |
+| `Pro\PlayerMatcher` | 0 | Jméno ze zdroje na interní ID (aliasy bez diakritiky, rozlišení podle země, nikdy odhad) |
+| `Pro\PlayerMarket` | 1 | Čtení trhu (filtry, stránkování, detail, historie ceny) |
+| `Season\SeasonService` | 1 | Sezóny, stavy, zafixovaná pravidla, kapitál nováčka (medián realizovatelné hodnoty, mez £100–115M) |
+| `Season\CategoryEngine` | 1 | Kategorie z Order of Merit, historie kategorií, deterministické počáteční ceny |
+| `Club\ClubService` | 1 | Klub, vstup do sezóny (i pozdní), karty poměrně, XP, valuace (8 složek hodnoty) |
+| `Economy\Ledger` | 1 | Append-only účetnictví se zámkem a idempotencí |
+| `Data\OpenAiResponsesClient` | 0 | Responses API + web_search + strict schema, retry/backoff, měření a rozpočet |
+| `Data\UsageMeter` | 0 | Spotřeba a cena, denní/měsíční limit, throttling nad 80 % (jen prioritní úlohy) |
+| `Data\DataProvider` (+ `OpenAiWebSearchProvider`, `FixtureProvider`) | 0 | Adaptér poskytovatelů |
+| `Data\DataValidator` | 0 | Validace výsledků a startovních listin |
+| `Data\FantasyDataCollector` | 0 | Sběr, zápis, pozorování, ověření, konflikty, ruční kontrola |
+| `GameweekEngine`, `TeamBuilder`, `TransferService`, `RotationEngine`, `LineupLocker` | 3 | Další fáze (tabulky připravené) |
+| `ScoringEngine`, `PriceEngine`, `RewardEngine`, `LeaderboardService` | 4 | Další fáze |
+
+---
+
+## 5. API kontrakty
+
+Namespace `/api/v1/fantasy/`, autentizace `Authorization: Bearer <token>` (stávající přihlášení Dartiqo).
+
+Chybová odpověď je vždy `{"ok": false, "error": {"code": "STROJOVÝ_KÓD", "message": "text", "details": {…}?}}`:
+
+| Stav | Kódy |
+|---|---|
+| 401 | (stávající `ApiController`) |
+| 403 | `FANTASY_NOT_OPEN` (hra není otevřená, pouští jen admina) |
+| 404 | `NOT_FOUND` |
+| 409 | `CLUB_EXISTS`, `IDEMPOTENCY_MISMATCH`, `SEASON_CLOSED`, … |
+| 422 | `INVALID_NAME`, `INVALID_EMBLEM`, `INVALID_COLOR`, `IDEMPOTENCY_KEY_REQUIRED`, `INSUFFICIENT_FUNDS`, … |
+| 429 | `RATE_LIMITED` (+ `Retry-After`) |
+
+Peněžní hodnoty se vždy vracejí jako `{"amount": 24750000, "display": "£24.75M"}`.
+
+### Hotovo ve fázi 1
+
+| Metoda | Cesta | Popis |
+|---|---|---|
+| GET | `/dashboard` | `onboarding: true` (+ sezóna, počáteční rozpočet, emblémy), nebo klub se sezónou a financemi. Klub z minulé sezóny vstoupí do nové automaticky. |
+| GET | `/seasons` | Veřejné sezóny |
+| GET | `/emblems` | Emblémy (zamčené podle úrovně a úspěchů) |
+| GET | `/club` | Klub: emblém, manažer (úroveň, XP), trofeje, sezóna a finance |
+| POST | `/club` | `{name, emblem, primary_color?, secondary_color?, country?}` + `Idempotency-Key`. Vrací 201. |
+| POST | `/club/update` | Změna názvu, emblému a barev |
+| POST | `/club/delete` | `{confirm: "DELETE"}`. Kapitál, karty ani historie se novým založením neobnoví. |
+| GET | `/club/wallet?before_id=` | Rozpad financí + účetní historie (stránkování podle id) |
+| GET | `/market/players?category&q&min_price&max_price&sort&page&per_page` | Trh (jen čtení) |
+| GET | `/market/players/{id}` | Detail: kategorie, cena, pořadí, historie žebříčku a ceny |
+| GET | `/market/players/{id}/prices` | Historie ceny |
+
+`finance` v klubu: `starting_capital`, `rewards_total`, `cash`, `squad_purchase_value`, `squad_market_value`, `squad_selling_value`, `realized_profit`, `total_available_value`.
+
+### Navržené pro další fáze (kontrakt ze zadání, kap. 28)
+
+`GET /gameweeks`, `GET /gameweeks/{id}`, `GET /gameweeks/{id}/players`, `GET /gameweeks/{id}/results`, `GET /club/history`, `GET /club/achievements`, `GET /team`, `POST /team/preview`, `POST /team/confirm`*, `POST /team/captain`, `POST /team/roles`, `POST /team/autopick` (jen návrh), `POST /transfers/preview`, `POST /transfers/confirm`*, `GET /transfers/history`, `GET /leaderboards`, `GET|POST /leagues`, `POST /leagues/join`, `POST /leagues/invite`, `GET /chips`, `POST /chips/activate`*, `POST /chips/deactivate`*, `GET /scout`, `GET /notifications`.
+\* vyžaduje `Idempotency-Key`.
+
+---
+
+## 6. Fáze 0 – Data Feasibility (výsledek)
+
+**Hotovo a otestováno (bez sítě):**
+- Kontrakt `Schemas::matchResults()` / `entryList()` (strict JSON Schema, verze 1.0). Nedostupná statistika je `null`.
+- `OpenAiResponsesClient` posílá `json_schema strict`, `web_search` s `allowed_domains` a `store: false`, ochranu proti prompt injection (`GUARD`) a retry s exponenciálním backoffem. Měří tokeny, web search i cenu.
+- `DataValidator` odmítá:
+  - vymyšlené nebo necitované URL a nepovolené domény,
+  - jiný turnaj nebo ročník a výsledky před začátkem turnaje,
+  - neshodu vítěze se skóre, skóre mimo formát, remízu a nemožné checkouty (159, 162, 163, 165, 166, 168, 169, > 170),
+  - víc checkoutů než legů, statistiky u walkoveru nebo bye a duplicity v dávce.
+- Neznámý nebo nejednoznačný hráč jde do `fantasy_data_review_queue` a nic se neodhaduje.
+- `FantasyDataCollector` ukládá výsledky jako PROVISIONAL. VERIFIED vzniká shodou dvou sběrů s oficiálním zdrojem, rozpor jako CONFLICT. Opakovaná synchronizace nic nezdvojí.
+- Startovní listiny: neuzavřená listina nedává `CONFIRMED` a hráči, kteří ve zdroji chybí, se nedomýšlejí.
+- Rozpočet: 25 USD/měsíc, denní limit, limit web search a throttling nad 80 %. Bez klíče nejde žádné volání.
+
+**Skutečný test proti OpenAI zatím NEPROBĚHL** (placené volání, čeká na souhlas):
+```
+php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34            # suchý běh, zdarma
+php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34 --execute  # placené volání
+php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34 --entries --execute
+```
+Ze skutečných běhů je potřeba vyhodnotit:
+1. pokrytí: kolik zápasů Players Championship (obvykle 127) model najde,
+2. dostupnost statistik (průměry, 180, checkouty) u floor turnajů vs. TV turnajů,
+3. cenu za jeden turnaj a tím reálnost rozpočtu 25 USD/měsíc,
+4. kolik výsledků skončí v CONFLICT / MANUAL_REVIEW.
+
+**Licence:** zdroje `pdc`, `pdpa`, `dartconnect` mají `license_status = UNKNOWN` a `automation_allowed = 0`. Collector je odmítne (`SOURCE_NOT_APPROVED`), dokud podmínky neověří a nepovolí administrátor. Sběr přes `openai_web_search` cituje veřejné stránky. Licenci obsahu je přesto nutné ověřit před veřejným spuštěním.
+
+---
+
+## 7. Fáze 1 – Foundation (výsledek)
+
+- DB `dartiqo_fantasy` + `dartiqo_fantasy_test`, omezený uživatel, 9 migrací, seed referenčních dat.
+- Import skutečných dat (`php scripts/fantasy-import.php`): 128 hráčů s Tour Card, Order of Merit k 3. 1. a 22. 11. 2026 a katalog 146 turnajů 2026. Neověřené termíny zůstávají `NULL` / `PENDING`.
+- Sezóna `2027` ve stavu DRAFT (`--create-season=2027`): 137 hráčů v kategoriích podle OoM k 22. 11. 2026 a počáteční ceny £3M–£35M.
+- Fantasy klub: založení, validace, emblémy, barvy, úprava, smazání a opětovné založení, vstup do sezóny (i pozdní), kapitál přes ledger, karty poměrně, XP za založení.
+- API (11 endpointů) za přepínačem `game_open`.
+
+**Kalendář 2027 není importovaný.** V repozitáři je jen katalog 2026 a oficiální kalendář PDC 2027 je potřeba získat (fáze 2, úloha „Import kalendáře“). Turnaje ani termíny se nevymýšlejí.
+
+---
+
+## 8. Rizika a otevřené otázky
+
+| # | Riziko | Dopad | Návrh |
+|---|---|---|---|
+| R1 | **Rozpočet nic nerozhoduje.** Horní meze rozpětí ze zadání dávají 35 + 25 + 18 + 12 + 6 = **£96M < £100M**. Každý si na začátku koupí nejdražšího hráče ve všech kategoriích. | Chybí ekonomické rozhodování, všichni začínají stejně | Před spuštěním: snížit počáteční kapitál (např. £85M), nebo zvednout horní meze, nebo zúžit rozpětí. Ověřit historickou simulací (fáze 8). Hodnoty jsou v nastavení a v `fantasy_player_categories`. |
+| R2 | Pokrytí statistik u floor turnajů (Players Championship) může být nerovnoměrné | ADVANCED profil nelze používat, role a karty závislé na statistikách nepůjdou | Rozhodnout po reálném PoC. Výchozí profil pro PC je BASIC. |
+| R3 | Licence dat PDC/PDPA/DartConnect neověřené | Právní riziko | Automatizace zdrojů vypnutá, dokud ji admin nepovolí. Získat souhlas nebo licenci. Fotky hráčů jen s licencí (stejně jako kariéra). |
+| R4 | Cena OpenAI web search na turnaj neznámá | Rozpočet 25 USD nemusí stačit na 15minutový polling | Polling jen v aktivních turnajích a dávkově po kolech. Throttling nad 80 %. Měřit v PoC. |
+| R5 | Halucinace modelu | Falešné výsledky | Validátor + citace + 2 nezávislé sběry + oficiální zdroj. Odměny jen z VERIFIED. |
+| R6 | Skutečná jména a podoby hráčů | Licence a souhlas | Stejné jako v kariéře: před veřejným spuštěním souhlas nebo licence PDC. |
+| R7 | Duplicita OpenAI klienta (Radar × Fantasy) | Údržba | Později vytáhnout společné rozhraní. Teď oddělené kvůli samostatným rozpočtům a nastavení. |
+| R8 | Triggery v produkci s binlogem | Založení triggeru může vyžadovat `SUPER` / `log_bin_trust_function_creators` | Ověřit na produkční MariaDB před nasazením migrací. |
+
+---
+
+## 9. Roadmapa
+
+| Fáze | Stav | Obsah |
+|---|---|---|
+| 0 Data Feasibility | **kód hotový, čeká na placený PoC** | Kontrakty, OpenAI klient, validátor, collector, rozpočet |
+| 1 Foundation | **hotovo** | DB, migrace, import, sezóny, kategorie, ceny, klub, ledger, API |
+| 2 Data Engine | další | `fantasy-cron.php` nad `fantasy_sync_jobs` (zámky, retry, DLQ), import kalendáře 2027, startovní listiny, výsledky během turnaje, admin fronta kontroly |
+| 3 Fantasy Core | | Gameweek Engine (stavový automat), Team Builder, přestupy, povinné výměny, rotace, uzamykání |
+| 4 Economy & Scoring | | Scoring Engine (BASIC/ADVANCED, normalizace, pořadí bonusů), Price Engine, odměny, žebříčky |
+| 5 Fantasy UI | | iOS `Features/Fantasy`: onboarding, dashboard, My Team, trh, Gameweek Center |
+| 6 Community | | Ligy, sdílení, profil, notifikace |
+| 7 Admin Center | | `/app/admin/fantasy` |
+| 8 Historical Testing | | Simulace sezóny 2026 a balancování (R1!) |
+| 9 Advanced | | Karty, Scout, mise, trofeje, Hall of Fame, H2H, Premier League Fantasy |
+
+---
+
+## 10. Provoz
+
+```
+php scripts/fantasy-setup-db.php          # jednorázově (admin DB), heslo z FANTASY_DB_PASSWORD
+php scripts/fantasy-migrate.php
+php scripts/fantasy-import.php --create-season=2027
+php tests/fantasy/run.php                 # 28 testů, vlastní DB *_test, bez sítě
+```
+Hra je pro hráče zavřená, dokud admin nenastaví `fantasy_settings.game_open = 1`.

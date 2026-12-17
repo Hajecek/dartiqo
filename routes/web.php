@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Controllers\Api\AuthController as ApiAuthController;
 use App\Controllers\Api\CareerController as ApiCareerController;
 use App\Controllers\Api\DeviceController;
+use App\Controllers\Api\FantasyController;
 use App\Controllers\Api\TournamentController;
 use App\Controllers\Api\MatchController;
 use App\Controllers\Api\MomentController;
@@ -122,6 +123,18 @@ $router->post('/login', [AuthController::class, 'login']);
 $router->post('/logout', [AuthController::class, 'logout']);
 $router->get('/register/availability', [AuthController::class, 'availability']);
 
+// DARTIQO FANTASY (DB dartiqo_fantasy). Fáze 1: klub, sezóny, trh hráčů (jen čtení). Do otevření hry jen admin.
+$router->get('/api/v1/fantasy/dashboard', [FantasyController::class, 'dashboard']);
+$router->get('/api/v1/fantasy/seasons', [FantasyController::class, 'seasons']);
+$router->get('/api/v1/fantasy/emblems', [FantasyController::class, 'emblems']);
+$router->get('/api/v1/fantasy/club', [FantasyController::class, 'club']);
+$router->post('/api/v1/fantasy/club', [FantasyController::class, 'createClub']);
+$router->post('/api/v1/fantasy/club/update', [FantasyController::class, 'updateClub']);
+$router->post('/api/v1/fantasy/club/delete', [FantasyController::class, 'deleteClub']);
+$router->get('/api/v1/fantasy/club/wallet', [FantasyController::class, 'wallet']);
+$router->get('/api/v1/fantasy/market/players', [FantasyController::class, 'marketPlayers']);
+$router->get('/api/v1/fantasy/market/players/{id}', [FantasyController::class, 'marketPlayer']);
+$router->get('/api/v1/fantasy/market/players/{id}/prices', [FantasyController::class, 'marketPlayerPrices']);
 $router->post('/api/v1/auth/login', [ApiAuthController::class, 'login']);
 $router->post('/api/v1/auth/logout', [ApiAuthController::class, 'logout']);
 $router->post('/api/v1/devices/push', [DeviceController::class, 'push']);

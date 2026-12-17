@@ -1,0 +1,26 @@
+{
+ "schema": "dartiqo.pdc/1",
+ "season": 2099,
+ "notes": "SMYŠLENÍ hráči jen pro automatické testy DARTIQO FANTASY. Nejde o skutečné osoby ani výsledky.",
+ "source": {"code": "test_fixture", "name": "Test fixture", "url": null, "retrieved_at": null},
+ "verification": {"status": "unverified"},
+ "countries": [{"code": "ENG", "name": "England"}, {"code": "NED", "name": "Netherlands"}, {"code": "CZE", "name": "Czech Republic"}],
+ "players": [
+  {"slug": "testa-alpha", "first_name": "Testa", "last_name": "Alpha", "country": "ENG"},
+  {"slug": "testo-bravo", "first_name": "Testo", "last_name": "Bravo", "country": "NED"},
+  {"slug": "tomas-cihla", "first_name": "Tomáš", "last_name": "Cihla", "country": "CZE"},
+  {"slug": "dirk-delta", "first_name": "Dirk", "last_name": "Delta", "country": "NED"},
+  {"slug": "sam-echo-eng", "first_name": "Sam", "last_name": "Echo", "country": "ENG"},
+  {"slug": "sam-echo-ned", "first_name": "Sam", "last_name": "Echo", "country": "NED"}
+ ],
+ "tour_card_holders": [
+  {"player": "testa-alpha"}, {"player": "testo-bravo"}, {"player": "tomas-cihla"}, {"player": "dirk-delta"}
+ ],
+ "rankings": [
+  {"ranking_system": "pdc_order_of_merit", "as_of": "2099-01-01", "position": 1, "player": "testa-alpha", "amount": 1000},
+  {"ranking_system": "pdc_order_of_merit", "as_of": "2099-01-01", "position": 9, "player": "testo-bravo", "amount": 900},
+  {"ranking_system": "pdc_order_of_merit", "as_of": "2099-01-01", "position": 20, "player": "tomas-cihla", "amount": 800},
+  {"ranking_system": "pdc_order_of_merit", "as_of": "2099-01-01", "position": 40, "player": "dirk-delta", "amount": 700},
+  {"ranking_system": "pdc_order_of_merit", "as_of": "2099-01-01", "position": 70, "player": "sam-echo-eng", "amount": 600}
+ ]
+}
