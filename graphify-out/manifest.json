@@ -2778,9 +2778,9 @@
     "semantic_hash": ""
   },
   "app/Fantasy/Data/DataValidator.php": {
-    "mtime": 1797501349.868888,
-    "seen": 1797501363.013658,
-    "ast_hash": "902e42949d95d4987af4eb148cd84635",
+    "mtime": 1797501478.579545,
+    "seen": 1797501519.699326,
+    "ast_hash": "3463421d9ed2b847b75b4fe1c10c1597",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/FantasyDataCollector.php": {
@@ -2802,9 +2802,9 @@
     "semantic_hash": ""
   },
   "app/Fantasy/Data/OpenAiWebSearchProvider.php": {
-    "mtime": 1797501009.8460279,
-    "seen": 1797501168.538252,
-    "ast_hash": "4d7b0fad0f4e6d4e733e9a3127f45147",
+    "mtime": 1797501456.6550152,
+    "seen": 1797501519.699392,
+    "ast_hash": "9a8ed943690a0e58c56d289581ae7478",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/ProviderUnavailable.php": {
@@ -2838,9 +2838,9 @@
     "semantic_hash": ""
   },
   "app/Fantasy/FantasySettings.php": {
-    "mtime": 1797501310.2950232,
-    "seen": 1797501363.014098,
-    "ast_hash": "e0c87b907b49c4ed3f2599e20cef7fe2",
+    "mtime": 1797501456.6543326,
+    "seen": 1797501519.699518,
+    "ast_hash": "11c63a91b0dc4b72adc5efc9239162b0",
     "semantic_hash": ""
   },
   "app/Fantasy/Pro/PlayerMarket.php": {
@@ -2952,15 +2952,15 @@
     "semantic_hash": ""
   },
   "tests/fantasy/run.php": {
-    "mtime": 1797501310.296388,
-    "seen": 1797501363.027806,
-    "ast_hash": "b848a970f61041327a7e7ae8d5af6b8f",
+    "mtime": 1797501456.6546562,
+    "seen": 1797501519.7084851,
+    "ast_hash": "62d8508c1318fe7109ffe52968d0236b",
     "semantic_hash": ""
   },
   "docs/fantasy/ARCHITECTURE.md": {
-    "mtime": 1797501359.3329313,
-    "seen": 1797501363.028534,
-    "ast_hash": "b19fb8a71ff1de957137f1e84d03d930",
+    "mtime": 1797501516.8151069,
+    "seen": 1797501519.708801,
+    "ast_hash": "e358c2b9625eab9acfa24f54c83d7419",
     "semantic_hash": ""
   },
   "package-lock.json": {
