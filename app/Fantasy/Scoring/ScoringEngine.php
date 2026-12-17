@@ -156,6 +156,10 @@ final class ScoringEngine
             $chips[(string) $c['code']] = (array) json_decode((string) $c['effect_json'], true);
         }
         $lineups = $this->db->fetchAll("SELECT l.*, cs.club_id, cs.season_id FROM fantasy_gameweek_lineups l JOIN fantasy_club_seasons cs ON cs.id = l.club_season_id WHERE l.gameweek_id = ? AND l.status <> 'VOID'", [$gameweekId]);
+        // 9. týmové mise kola (stejné pro všechny, pevně dané od otevření)
+        $missionEngine = new \App\Fantasy\Progression\MissionEngine($this->db);
+        $missions = $missionEngine->rows($gameweekId);
+        $counts = $missions === [] ? [] : $missionEngine->eventCounts($gameweekId);
         foreach ($lineups as $l) {
             $players = $this->db->fetchAll('SELECT * FROM fantasy_gameweek_lineup_players WHERE lineup_id = ? ORDER BY id', [(int) $l['id']]);
             $chip = $l['chip_code'] === null ? null : ($chips[(string) $l['chip_code']] ?? null);
@@ -222,16 +226,25 @@ final class ScoringEngine
             }
             // 8. součet, karta týmu (All In), 9. mise, 10. penalizace
             $allIn = $chip !== null && ($chip['type'] ?? '') === 'team_positive_factor' ? round(max(0.0, $sum) * ((float) $chip['factor'] - 1), 2) : 0.0;
+            $missionPoints = 0.0;
+            if ($missions !== [] && (int) $l['is_valid'] === 1) {
+                $mp = [];
+                foreach ($players as $p) {
+                    $id = (int) $p['player_id'];
+                    $mp[$id] = ['category' => (string) $p['category_code'], 'points' => (float) $details[$id], 'played' => (bool) ($points[$id]['played'] ?? false), 'deployed' => $deployed[$id]];
+                }
+                $missionPoints = $missionEngine->evaluate($missions, (int) $l['club_season_id'], $mp, $effective, (int) $l['paid_transfers'], $counts, $final);
+            }
             $penalty = (float) $l['transfer_penalty'];
             $adjust = (float) ($this->db->fetch('SELECT COALESCE(SUM(points), 0) s FROM fantasy_score_adjustments WHERE club_season_id = ? AND gameweek_id = ?', [(int) $l['club_season_id'], $gameweekId])['s'] ?? 0);
-            $total = round($sum + $allIn - $penalty + $adjust, 2);
+            $total = round($sum + $allIn + $missionPoints - $penalty + $adjust, 2);
             $this->db->query(
                 'INSERT INTO fantasy_club_gameweek_points (gameweek_id, club_season_id, lineup_id, players_points, mission_points, transfer_penalty, adjustments, total_points, base_points_without_chips, paid_transfers, status, breakdown_json, computed_at)
-                 VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE players_points = VALUES(players_points), transfer_penalty = VALUES(transfer_penalty), adjustments = VALUES(adjustments), total_points = VALUES(total_points),
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE players_points = VALUES(players_points), mission_points = VALUES(mission_points), transfer_penalty = VALUES(transfer_penalty), adjustments = VALUES(adjustments), total_points = VALUES(total_points),
                     base_points_without_chips = VALUES(base_points_without_chips), paid_transfers = VALUES(paid_transfers), status = VALUES(status), breakdown_json = VALUES(breakdown_json), computed_at = VALUES(computed_at)',
-                [$gameweekId, (int) $l['club_season_id'], (int) $l['id'], round($sum + $allIn, 2), $penalty, $adjust, $total, round($sumNoChip - $penalty + $adjust, 2), (int) $l['paid_transfers'],
-                    $final ? 'FINAL' : 'PROVISIONAL', Text::json(['players' => $details, 'effective_captain' => $effective, 'chip' => $l['chip_code'], 'all_in' => $allIn]), Clock::nowSql()]
+                [$gameweekId, (int) $l['club_season_id'], (int) $l['id'], round($sum + $allIn, 2), $missionPoints, $penalty, $adjust, $total, round($sumNoChip + $missionPoints - $penalty + $adjust, 2), (int) $l['paid_transfers'],
+                    $final ? 'FINAL' : 'PROVISIONAL', Text::json(['players' => $details, 'effective_captain' => $effective, 'chip' => $l['chip_code'], 'all_in' => $allIn, 'missions' => $missionPoints]), Clock::nowSql()]
             );
             $this->db->query('UPDATE fantasy_gameweek_lineups SET effective_captain_player_id = ?, status = ? WHERE id = ?', [$effective, $final ? 'SCORED' : 'LOCKED', (int) $l['id']]);
         }

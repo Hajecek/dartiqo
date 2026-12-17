@@ -33,14 +33,14 @@ final class GameweekCatalog
         $tournaments = [];
         foreach ($this->db->fetchAll(
             "SELECT gt.gameweek_id, t.id, t.name, t.category, t.start_date, t.end_date, t.venue, t.status FROM fantasy_gameweek_tournaments gt
-             JOIN pro_tournaments t ON t.id = gt.tournament_id JOIN fantasy_gameweeks g ON g.id = gt.gameweek_id WHERE g.season_id = ? ORDER BY t.start_date", [$seasonId]
+             JOIN pro_tournaments t ON t.id = gt.tournament_id JOIN fantasy_gameweeks g ON g.id = gt.gameweek_id WHERE g.season_id = ? AND g.competition = 'MAIN' ORDER BY t.start_date", [$seasonId]
         ) as $t) {
             $tournaments[(int) $t['gameweek_id']][] = ['id' => (int) $t['id'], 'name' => (string) $t['name'], 'category' => (string) $t['category'],
                 'start_date' => $t['start_date'], 'end_date' => $t['end_date'], 'venue' => $t['venue'], 'status' => (string) $t['status']];
         }
 
         return array_map(fn (array $g): array => self::payload($g) + ['tournaments' => $tournaments[(int) $g['id']] ?? []],
-            $this->db->fetchAll("SELECT * FROM fantasy_gameweeks WHERE season_id = ? AND status <> 'DRAFT' ORDER BY sequence", [$seasonId]));
+            $this->db->fetchAll("SELECT * FROM fantasy_gameweeks WHERE season_id = ? AND competition = 'MAIN' AND status <> 'DRAFT' ORDER BY sequence", [$seasonId]));
     }
 
     /** @return array<string, mixed> */

@@ -209,6 +209,7 @@ final class ClubService
             'visibility' => (string) ($club['profile_visibility'] ?? 'FRIENDS'),
             'manager' => ManagerLevel::forXp((int) $club['manager_xp']),
             'trophies' => (int) ($this->db->fetch('SELECT COUNT(*) c FROM fantasy_trophies WHERE club_id = ?', [(int) $club['id']])['c'] ?? 0),
+            'cosmetics' => ManagerXp::selection($club),
             'season' => null,
         ];
         if ($clubSeason !== null && $season !== null) {
@@ -289,12 +290,7 @@ final class ClubService
 
     private function grantXp(int $clubId, int $amount, string $reason, string $idemKey): void
     {
-        $this->db->query(
-            'INSERT IGNORE INTO fantasy_xp_transactions (club_id, amount, reason_code, idempotency_key) VALUES (?, ?, ?, ?)',
-            [$clubId, $amount, $reason, $idemKey]
-        );
-        $xp = (int) ($this->db->fetch('SELECT COALESCE(SUM(amount), 0) x FROM fantasy_xp_transactions WHERE club_id = ?', [$clubId])['x'] ?? 0);
-        $this->db->update('fantasy_clubs', ['manager_xp' => $xp, 'manager_level' => ManagerLevel::forXp($xp)['level']], 'id = :wid', ['wid' => $clubId]);
+        (new ManagerXp($this->db))->grant($clubId, $amount, $reason, $idemKey);
     }
 
     /** @return list<string> */

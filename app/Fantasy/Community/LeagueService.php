@@ -58,10 +58,15 @@ final class LeagueService
         if ($start < $first) {
             throw FantasyException::invalid('START_IN_PAST', 'Liga může začít nejdřív v kole ' . $first . ' (dřívější kola už jsou uzavřená).');
         }
-        $max = $this->settings->int('league_max_members');
+        $type = strtoupper((string) ($input['type'] ?? 'CLASSIC'));
+        if (!in_array($type, ['CLASSIC', 'HEAD_TO_HEAD'], true)) {
+            throw FantasyException::invalid('INVALID_TYPE', 'Liga je bodová (CLASSIC), nebo Head-to-Head.');
+        }
+        // H2H: každý s každým – menší liga, aby se soupeři během sezóny vystřídali
+        $max = $type === 'HEAD_TO_HEAD' ? min(HeadToHead::MAX_MEMBERS, $this->settings->int('league_max_members')) : $this->settings->int('league_max_members');
         $clubId = (int) $club['id'];
 
-        $id = $this->db->transaction(function () use ($clubId, $seasonId, $name, $description, $logo, $visibility, $start, $max, $club): int {
+        $id = $this->db->transaction(function () use ($clubId, $seasonId, $name, $description, $logo, $visibility, $start, $max, $club, $type): int {
             // Zámek klubu: souběžné zakládání nepřekročí limit
             $this->db->fetch('SELECT id FROM fantasy_clubs WHERE id = ? FOR UPDATE', [$clubId]);
             $owned = (int) $this->db->fetch("SELECT COUNT(*) c FROM fantasy_leagues WHERE owner_club_id = ? AND season_id = ? AND status = 'ACTIVE'", [$clubId, $seasonId])['c'];
@@ -73,7 +78,7 @@ final class LeagueService
                 try {
                     $id = $this->db->insert('fantasy_leagues', [
                         'season_id' => $seasonId, 'invite_code' => self::code(), 'name' => $name, 'name_normalized' => mb_substr(Text::normalizeName($name), 0, 60),
-                        'description' => $description, 'logo_code' => $logo, 'visibility' => $visibility, 'type' => 'CLASSIC', 'owner_club_id' => $clubId,
+                        'description' => $description, 'logo_code' => $logo, 'visibility' => $visibility, 'type' => $type, 'owner_club_id' => $clubId,
                         'start_gameweek_sequence' => $start, 'max_members' => $max,
                     ]);
                     break;
@@ -84,7 +89,7 @@ final class LeagueService
                 }
             }
             $this->db->insert('fantasy_league_members', ['league_id' => $id, 'club_id' => $clubId, 'role' => 'OWNER', 'joined_at' => Clock::nowSql()]);
-            $this->audit->record('USER', (int) $club['user_id'], 'league.create', 'league', $id, null, ['name' => $name, 'visibility' => $visibility, 'start' => $start]);
+            $this->audit->record('USER', (int) $club['user_id'], 'league.create', 'league', $id, null, ['name' => $name, 'visibility' => $visibility, 'start' => $start, 'type' => $type]);
 
             return $id;
         });
@@ -364,6 +369,21 @@ final class LeagueService
             'can_remove' => $isAdmin,
             'standings' => $board,
             'history' => $this->history($league, array_map('intval', array_filter(array_column($members, 'cs_id'))), $clubId),
+            'head_to_head' => $league['type'] === 'HEAD_TO_HEAD' ? $this->headToHead($leagueId, $clubId) : null,
+        ];
+    }
+
+    /** H2H tabulka, poslední/aktuální zápasy a moje zápasy. @return array<string, mixed> */
+    private function headToHead(int $leagueId, int $clubId): array
+    {
+        $h2h = new HeadToHead($this->db);
+        $fixtures = $h2h->fixtures($leagueId);
+        $latest = $fixtures === [] ? null : $fixtures[0]['gameweek_id'];
+
+        return [
+            'standings' => array_map(static fn (array $r): array => $r + ['is_me' => ($r['club']['id'] ?? 0) === $clubId], $h2h->standings($leagueId)),
+            'current' => array_values(array_filter($fixtures, static fn (array $f): bool => $f['gameweek_id'] === $latest)),
+            'mine' => array_slice(array_values(array_filter($fixtures, static fn (array $f): bool => ($f['home']['id'] ?? 0) === $clubId || ($f['away']['id'] ?? 0) === $clubId)), 0, 10),
         ];
     }
 

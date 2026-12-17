@@ -185,7 +185,7 @@ final class FantasyAdminController
             case 'gw_create':
                 $ids = array_map('intval', is_array($p['tournaments'] ?? null) ? $p['tournaments'] : []);
 
-                return 'Kolo #' . $g->createGameweek($adminId, $int('season'), $str('name'), $ids, $str('profile')) . ' založeno (DRAFT).';
+                return 'Kolo #' . $g->createGameweek($adminId, $int('season'), $str('name'), $ids, $str('profile'), $str('special')) . ' založeno (DRAFT).';
             case 'gw_update':
                 $g->updateGameweek($adminId, $int('gameweek'), $str('name'), $str('profile'));
 
