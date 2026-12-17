@@ -6,6 +6,13 @@ namespace App\Fantasy;
 
 use App\Core\Database;
 use App\Fantasy\Club\ClubService;
+use App\Fantasy\Community\ClubProfiles;
+use App\Fantasy\Community\Community;
+use App\Fantasy\Community\DartiqoCommunity;
+use App\Fantasy\Community\LeagueService;
+use App\Fantasy\Community\NotificationService;
+use App\Fantasy\Community\NotificationSweep;
+use App\Fantasy\Community\ShareCards;
 use App\Fantasy\Automation\JobQueue;
 use App\Fantasy\Automation\JobRunner;
 use App\Fantasy\Automation\JobScheduler;
@@ -65,7 +72,10 @@ final class Fantasy
     public readonly TeamService $teams;
     public readonly LeaderboardService $leaderboards;
 
-    public function __construct(public readonly Database $db)
+    private ?NotificationService $notificationService = null;
+
+    /** @param Community|null $community most do komunity Dartiqo (hlavní DB); v testech podvržený */
+    public function __construct(public readonly Database $db, private ?Community $community = null)
     {
         $this->settings = new FantasySettings($db);
         $this->audit = new Audit($db);
@@ -158,7 +168,38 @@ final class Fantasy
             'settle_gameweek' => static fn (array $p): array => $gw()->settle((int) $p['gameweek_id']),
             'update_leaderboards' => fn (array $p): array => $this->leaderboards->rebuild($season($p)),
             'update_player_prices' => fn (array $p): array => $this->prices()->update((int) $p['gameweek_id']),
+            'fantasy_notifications' => fn (array $p): array => ['created' => $this->notificationSweep()->run(), 'push' => $this->notifications()->dispatch()],
         ]);
+    }
+
+    public function community(): Community
+    {
+        return $this->community ??= new DartiqoCommunity(db());
+    }
+
+    public function notifications(): NotificationService
+    {
+        return $this->notificationService ??= new NotificationService($this->db, $this->settings, $this->community());
+    }
+
+    public function notificationSweep(): NotificationSweep
+    {
+        return new NotificationSweep($this->db, $this->notifications(), $this->settings);
+    }
+
+    public function leagues(): LeagueService
+    {
+        return new LeagueService($this->db, $this->settings, $this->audit, $this->rateLimit, $this->queue, $this->leaderboards, $this->notifications(), $this->community());
+    }
+
+    public function shares(): ShareCards
+    {
+        return new ShareCards($this->db);
+    }
+
+    public function profiles(): ClubProfiles
+    {
+        return new ClubProfiles($this->db, $this->community());
     }
 
     public function catalog(): GameweekCatalog

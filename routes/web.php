@@ -160,6 +160,27 @@ $router->post('/api/v1/fantasy/chips/activate', [FantasyController::class, 'chip
 $router->post('/api/v1/fantasy/chips/deactivate', [FantasyController::class, 'chipDeactivate']);
 $router->get('/api/v1/fantasy/leaderboards', [FantasyController::class, 'leaderboards']);
 $router->get('/api/v1/fantasy/club/history', [FantasyController::class, 'clubHistory']);
+// Fáze 6 – komunita: ligy, přátelé, profily, notifikace, sdílení
+$router->get('/api/v1/fantasy/leagues', [FantasyController::class, 'leagues']);
+$router->get('/api/v1/fantasy/leagues/public', [FantasyController::class, 'leaguesPublic']);
+$router->post('/api/v1/fantasy/leagues', [FantasyController::class, 'leagueCreate']);
+$router->post('/api/v1/fantasy/leagues/join', [FantasyController::class, 'leagueJoin']);
+$router->post('/api/v1/fantasy/leagues/invites/{id}/respond', [FantasyController::class, 'leagueInviteRespond']);
+$router->get('/api/v1/fantasy/leagues/{id}', [FantasyController::class, 'league']);
+$router->post('/api/v1/fantasy/leagues/{id}/update', [FantasyController::class, 'leagueUpdate']);
+$router->post('/api/v1/fantasy/leagues/{id}/invite', [FantasyController::class, 'leagueInvite']);
+$router->post('/api/v1/fantasy/leagues/{id}/leave', [FantasyController::class, 'leagueLeave']);
+$router->post('/api/v1/fantasy/leagues/{id}/members/{clubId}/remove', [FantasyController::class, 'leagueRemoveMember']);
+$router->get('/api/v1/fantasy/leagues/{id}/members/{clubId}/lineup', [FantasyController::class, 'leagueMemberLineup']);
+$router->get('/api/v1/fantasy/friends', [FantasyController::class, 'friends']);
+$router->get('/api/v1/fantasy/clubs/{id}', [FantasyController::class, 'clubProfile']);
+$router->get('/api/v1/fantasy/users/{id}/club', [FantasyController::class, 'userClub']);
+$router->post('/api/v1/fantasy/club/privacy', [FantasyController::class, 'clubPrivacy']);
+$router->get('/api/v1/fantasy/notifications', [FantasyController::class, 'notifications']);
+$router->post('/api/v1/fantasy/notifications/read', [FantasyController::class, 'notificationsRead']);
+$router->get('/api/v1/fantasy/notifications/preferences', [FantasyController::class, 'notificationPreferences']);
+$router->post('/api/v1/fantasy/notifications/preferences', [FantasyController::class, 'notificationPreferencesUpdate']);
+$router->post('/api/v1/fantasy/share/preview', [FantasyController::class, 'sharePreview']);
 $router->post('/api/v1/auth/login', [ApiAuthController::class, 'login']);
 $router->post('/api/v1/auth/logout', [ApiAuthController::class, 'logout']);
 $router->post('/api/v1/devices/push', [DeviceController::class, 'push']);

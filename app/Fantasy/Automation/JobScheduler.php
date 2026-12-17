@@ -84,6 +84,7 @@ final class JobScheduler
                 $this->db->fetchAll("SELECT DISTINCT m.tournament_id FROM pro_matches m JOIN pro_tournaments t ON t.id = m.tournament_id
                     WHERE m.status = 'FINISHED' AND m.verification_status = 'PROVISIONAL' AND t.start_date >= ? LIMIT 10", [$now->modify('-30 days')->format('Y-m-d')])),
             'advance_gameweeks' => [['key' => 'all', 'payload' => [], 'active' => false]],
+            'fantasy_notifications' => [['key' => 'all', 'payload' => [], 'active' => false]],
             default => [],
         };
     }

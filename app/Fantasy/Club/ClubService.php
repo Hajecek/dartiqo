@@ -203,6 +203,7 @@ final class ClubService
             'emblem' => ['code' => (string) $club['emblem_code'], 'primary_color' => (string) $club['primary_color'], 'secondary_color' => (string) $club['secondary_color']],
             'country' => $club['country_code'],
             'founded_at' => (string) $club['founded_at'],
+            'visibility' => (string) ($club['profile_visibility'] ?? 'FRIENDS'),
             'manager' => ManagerLevel::forXp((int) $club['manager_xp']),
             'trophies' => (int) ($this->db->fetch('SELECT COUNT(*) c FROM fantasy_trophies WHERE club_id = ?', [(int) $club['id']])['c'] ?? 0),
             'season' => null,
