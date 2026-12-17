@@ -184,6 +184,17 @@ $router->post('/api/v1/fantasy/notifications/read', [FantasyController::class, '
 $router->get('/api/v1/fantasy/notifications/preferences', [FantasyController::class, 'notificationPreferences']);
 $router->post('/api/v1/fantasy/notifications/preferences', [FantasyController::class, 'notificationPreferencesUpdate']);
 $router->post('/api/v1/fantasy/share/preview', [FantasyController::class, 'sharePreview']);
+// Fáze 9: Scout, mise, Manager XP, trofeje, Hall of Fame, divize, Premier League Fantasy
+$router->get('/api/v1/fantasy/scout', [FantasyController::class, 'scout']);
+$router->get('/api/v1/fantasy/scout/players/{id}', [FantasyController::class, 'scoutPlayer']);
+$router->get('/api/v1/fantasy/missions', [FantasyController::class, 'missions']);
+$router->get('/api/v1/fantasy/progress', [FantasyController::class, 'progress']);
+$router->post('/api/v1/fantasy/club/cosmetics', [FantasyController::class, 'clubCosmetics']);
+$router->get('/api/v1/fantasy/clubs/{id}/trophies', [FantasyController::class, 'clubTrophies']);
+$router->get('/api/v1/fantasy/hall-of-fame', [FantasyController::class, 'hallOfFame']);
+$router->get('/api/v1/fantasy/divisions', [FantasyController::class, 'divisions']);
+$router->get('/api/v1/fantasy/special/premier-league', [FantasyController::class, 'premierLeague']);
+$router->post('/api/v1/fantasy/special/premier-league/{id}/entry', [FantasyController::class, 'premierLeagueEntry']);
 $router->post('/api/v1/auth/login', [ApiAuthController::class, 'login']);
 $router->post('/api/v1/auth/logout', [ApiAuthController::class, 'logout']);
 $router->post('/api/v1/devices/push', [DeviceController::class, 'push']);

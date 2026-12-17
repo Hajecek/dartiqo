@@ -215,6 +215,41 @@ final class Fantasy
         return new ClubProfiles($this->db, $this->community());
     }
 
+    public function xp(): \App\Fantasy\Club\ManagerXp
+    {
+        return new \App\Fantasy\Club\ManagerXp($this->db);
+    }
+
+    public function trophies(): \App\Fantasy\Progression\TrophyEngine
+    {
+        return new \App\Fantasy\Progression\TrophyEngine($this->db, $this->xp());
+    }
+
+    public function missions(): \App\Fantasy\Progression\MissionEngine
+    {
+        return new \App\Fantasy\Progression\MissionEngine($this->db);
+    }
+
+    public function divisions(): \App\Fantasy\Community\Divisions
+    {
+        return new \App\Fantasy\Community\Divisions($this->db);
+    }
+
+    public function headToHead(): \App\Fantasy\Community\HeadToHead
+    {
+        return new \App\Fantasy\Community\HeadToHead($this->db);
+    }
+
+    public function premierLeague(): \App\Fantasy\Special\PremierLeagueFantasy
+    {
+        return new \App\Fantasy\Special\PremierLeagueFantasy($this->db);
+    }
+
+    public function scout(): \App\Fantasy\Pro\Scout
+    {
+        return new \App\Fantasy\Pro\Scout($this->db, $this->rotation);
+    }
+
     public function catalog(): GameweekCatalog
     {
         return new GameweekCatalog($this->db, $this->rotation);

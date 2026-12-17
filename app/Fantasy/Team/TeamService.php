@@ -758,8 +758,8 @@ final class TeamService
         // Forma = průměr bodů z posledních 5 kol hráče (okenní funkce; MariaDB nepovolí korelaci v odvozené tabulce)
         $form = [];
         foreach ($this->db->fetchAll(
-            'SELECT player_id, AVG(normalized_points) form FROM (SELECT player_id, normalized_points, ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY gameweek_id DESC) rn
-             FROM fantasy_player_gameweek_points) x WHERE rn <= 5 GROUP BY player_id'
+            'SELECT player_id, AVG(normalized_points) form FROM (SELECT pg.player_id, pg.normalized_points, ROW_NUMBER() OVER (PARTITION BY pg.player_id ORDER BY pg.gameweek_id DESC) rn
+             FROM fantasy_player_gameweek_points pg JOIN fantasy_gameweeks g ON g.id = pg.gameweek_id AND g.competition = \'MAIN\') x WHERE rn <= 5 GROUP BY player_id'
         ) as $r) {
             $form[(int) $r['player_id']] = (float) $r['form'];
         }

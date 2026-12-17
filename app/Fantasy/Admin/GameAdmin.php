@@ -139,6 +139,34 @@ final class GameAdmin
     {
         $this->requireReason($reason);
         $this->f->seasons->setStatus($seasonId, strtoupper($status), $adminId, $reason);
+        if (strtoupper($status) === 'FINISHED') {
+            $this->finishSeason($adminId, $seasonId);
+        }
+    }
+
+    /**
+     * Konec sezóny: trofeje sezóny, postupy a sestupy divizí, vítězové H2H lig. Idempotentní (lze spustit znovu po opravě výsledků).
+     *
+     * @return array<string, mixed>
+     */
+    public function finishSeason(int $adminId, int $seasonId): array
+    {
+        $season = $this->f->seasons->find($seasonId);
+        if (!in_array($season['status'], ['FINISHED', 'ARCHIVED'], true)) {
+            throw FantasyException::conflict('SEASON_NOT_FINISHED', 'Trofeje sezóny se udělují až po jejím ukončení.');
+        }
+        $xp = new \App\Fantasy\Club\ManagerXp($this->f->db);
+        $trophies = new \App\Fantasy\Progression\TrophyEngine($this->f->db, $xp);
+        $out = $trophies->season($seasonId);
+        $out['divisions'] = (new \App\Fantasy\Community\Divisions($this->f->db))->finish($seasonId, $trophies);
+        $h2h = (new \App\Fantasy\Community\HeadToHead($this->f->db))->champions($seasonId);
+        foreach ($h2h as $leagueId => $clubIds) {
+            $trophies->reconcile($seasonId, 'H2H_CHAMPION', 'league:' . $leagueId, $clubIds, 'Vítěz Head-to-Head ligy');
+        }
+        $out['h2h_champions'] = count($h2h);
+        $this->f->audit->record('ADMIN', $adminId, 'season.finish', 'season', $seasonId, null, $out);
+
+        return $out;
     }
 
     // ───────────────────────── Herní kola ─────────────────────────
@@ -205,8 +233,14 @@ final class GameAdmin
      *
      * @param list<int> $tournamentIds
      */
-    public function createGameweek(int $adminId, int $seasonId, string $name, array $tournamentIds, string $profile): int
+    public function createGameweek(int $adminId, int $seasonId, string $name, array $tournamentIds, string $profile, ?string $special = null): int
     {
+        // Samostatná soutěž (Premier League Fantasy): jen ověřené turnaje kategorie PREMIER_LEAGUE, vlastní řada pořadí
+        $special = $special === null || $special === '' ? null : strtoupper($special);
+        if ($special !== null && $special !== \App\Fantasy\Special\PremierLeagueFantasy::CODE) {
+            throw FantasyException::invalid('INVALID_COMPETITION', 'Neznámá samostatná soutěž.');
+        }
+        $competition = $special === null ? 'MAIN' : 'SPECIAL';
         $season = $this->f->seasons->find($seasonId);
         $name = trim($name);
         $profile = strtoupper($profile);
@@ -223,6 +257,12 @@ final class GameAdmin
             throw FantasyException::notFound('Některý turnaj neexistuje.');
         }
         foreach ($ts as $t) {
+            if ($special !== null) {
+                if ((int) $t['season'] !== (int) $season['pro_season'] || $t['category'] !== 'PREMIER_LEAGUE' || $t['verification_status'] !== 'VERIFIED') {
+                    throw FantasyException::invalid('TOURNAMENT_NOT_ELIGIBLE', $t['name'] . ': do Premier League Fantasy patří jen ověřený večer Premier League této sezóny.');
+                }
+                continue;
+            }
             if ((int) $t['season'] !== (int) $season['pro_season'] || !(int) $t['fantasy_eligible']) {
                 throw FantasyException::invalid('TOURNAMENT_NOT_ELIGIBLE', $t['name'] . ': nepatří do sezóny nebo není pro Fantasy povolený.');
             }
@@ -233,19 +273,22 @@ final class GameAdmin
         $first = min(array_map(static fn (array $t): string => (string) ($t['start_date'] ?? '9999-12-31'), $ts));
         $later = $this->f->db->fetch(
             "SELECT g.name FROM fantasy_gameweeks g JOIN fantasy_gameweek_tournaments gt ON gt.gameweek_id = g.id JOIN pro_tournaments t ON t.id = gt.tournament_id
-             WHERE g.season_id = ? AND g.status <> 'CANCELLED' AND t.start_date > ? LIMIT 1", [$seasonId, $first]
+             WHERE g.season_id = ? AND g.competition = ? AND g.status <> 'CANCELLED' AND t.start_date > ? LIMIT 1", [$seasonId, $competition, $first]
         );
         if ($later !== null) {
             throw FantasyException::conflict('OUT_OF_ORDER', 'Kolo musí navazovat na poslední kolo sezóny (' . $later['name'] . ' začíná později).');
         }
 
-        return $this->f->db->transaction(function () use ($adminId, $seasonId, $name, $profile, $ts): int {
-            $seq = (int) $this->f->db->fetch('SELECT COALESCE(MAX(sequence), 0) + 1 s FROM fantasy_gameweeks WHERE season_id = ?', [$seasonId])['s'];
-            $id = $this->f->db->insert('fantasy_gameweeks', ['season_id' => $seasonId, 'sequence' => $seq, 'name' => mb_substr($name, 0, 120), 'status' => 'DRAFT', 'scoring_profile' => $profile]);
+        return $this->f->db->transaction(function () use ($adminId, $seasonId, $name, $profile, $ts, $special, $competition): int {
+            // Hlavní kola 1, 2, 3…; samostatné soutěže od 1001 – nikdy se nemíchají do okna rotace hlavní hry
+            $base = $special === null ? 0 : \App\Fantasy\Special\PremierLeagueFantasy::SEQUENCE_BASE;
+            $seq = (int) $this->f->db->fetch('SELECT GREATEST(COALESCE(MAX(sequence), 0), ?) + 1 s FROM fantasy_gameweeks WHERE season_id = ? AND competition = ?', [$base, $seasonId, $competition])['s'];
+            $id = $this->f->db->insert('fantasy_gameweeks', ['season_id' => $seasonId, 'sequence' => $seq, 'name' => mb_substr($name, 0, 120), 'status' => 'DRAFT', 'scoring_profile' => $profile,
+                'competition' => $competition, 'special_code' => $special]);
             foreach ($ts as $t) {
                 $this->f->db->insert('fantasy_gameweek_tournaments', ['gameweek_id' => $id, 'tournament_id' => (int) $t['id'], 'is_major' => $t['category'] === 'MAJOR' ? 1 : 0]);
             }
-            $this->f->audit->record('ADMIN', $adminId, 'gameweek.create', 'gameweek', $id, null, ['name' => $name, 'sequence' => $seq, 'profile' => $profile, 'tournaments' => array_column($ts, 'id')]);
+            $this->f->audit->record('ADMIN', $adminId, 'gameweek.create', 'gameweek', $id, null, ['name' => $name, 'sequence' => $seq, 'profile' => $profile, 'competition' => $special ?? 'MAIN', 'tournaments' => array_column($ts, 'id')]);
 
             return $id;
         });

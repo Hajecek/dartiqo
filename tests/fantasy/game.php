@@ -392,8 +392,9 @@ test('karty: max jedna na kolo, zrušení jen před uzávěrkou, Triple Captain 
     $pa = json_decode((string) fantasy_db()->fetch('SELECT lp.breakdown_json FROM fantasy_gameweek_lineup_players lp JOIN fantasy_gameweek_lineups l ON l.id = lp.lineup_id WHERE l.club_season_id = ? AND lp.player_id = ?', [(int) $a['id'], $p['SUPERSTAR'][0]])['breakdown_json'], true);
     same(3.0, (float) $pa['captain_factor']);
     same(138.0, (float) $pa['total'], '(10 + 6 + 30) × 3');
-    $club = fantasy_db()->fetch('SELECT total_points, base_points_without_chips FROM fantasy_club_gameweek_points WHERE club_season_id = ?', [(int) $a['id']]);
-    same(92.0, (float) $club['base_points_without_chips'], 'tiebreak bez karet');
+    $club = fantasy_db()->fetch('SELECT total_points, base_points_without_chips, mission_points FROM fantasy_club_gameweek_points WHERE club_season_id = ?', [(int) $a['id']]);
+    // Mise kola (krok 9) nejsou karta – do tiebreaku bez karet patří
+    same(92.0 + (float) $club['mission_points'], (float) $club['base_points_without_chips'], 'tiebreak bez karet');
 });
 
 test('zrušené kolo: sestavy VOID, nasazení uvolněná, karty vrácené; oprava výsledku po uzavření = revize, přepočet a oprava odměny', function (): void {

@@ -640,6 +640,139 @@ final class FantasyController extends ApiController
         return $in;
     }
 
+    // ───────────────────────── Fáze 9: Scout, mise, XP, trofeje, divize, Premier League Fantasy ─────────────────────────
+
+    /** GET /fantasy/scout?indicator=&category=&q=&sort=&page= */
+    public function scout(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $q = $request->all();
+        $this->respond(fn (): array => ['ok' => true] + $this->fantasy()->scout()->list($this->seasonId(), $q, $this->optionalClubSeason($user)));
+    }
+
+    /** GET /fantasy/scout/players/{id} */
+    public function scoutPlayer(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true, 'player' => $this->fantasy()->scout()->detail($this->seasonId(), (int) ($params['id'] ?? 0), $this->optionalClubSeason($user), $this->fantasy()->market)]);
+    }
+
+    /** GET /fantasy/missions — mise aktuálního (otevřeného nebo běžícího) kola a můj postup */
+    public function missions(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            $sid = $this->seasonId();
+            $gw = $this->fantasy()->db->fetch(
+                "SELECT id, sequence, name, status FROM fantasy_gameweeks WHERE season_id = ? AND competition = 'MAIN' AND status IN ('OPEN', 'LOCKED', 'IN_PROGRESS', 'VERIFYING', 'COMPLETED')
+                 ORDER BY FIELD(status, 'OPEN', 'LOCKED', 'IN_PROGRESS', 'VERIFYING', 'COMPLETED'), sequence DESC LIMIT 1", [$sid]
+            );
+            $cs = $this->optionalClubSeason($user);
+
+            return ['ok' => true, 'gameweek' => $gw === null ? null : ['id' => (int) $gw['id'], 'sequence' => (int) $gw['sequence'], 'name' => (string) $gw['name'], 'status' => (string) $gw['status']],
+                'missions' => $gw === null ? [] : $this->fantasy()->missions()->forGameweek((int) $gw['id'], $cs === null ? null : (int) $cs['id'])];
+        });
+    }
+
+    /** GET /fantasy/progress — Manager XP, úroveň, kosmetika, vitrína trofejí a poslední XP */
+    public function progress(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            $f = $this->fantasy();
+            $club = $f->clubs->findByUser((int) $user['id']) ?? throw FantasyException::notFound('Fantasy klub zatím nemáš.');
+            $level = \App\Fantasy\Club\ManagerLevel::forXp((int) $club['manager_xp']);
+
+            return ['ok' => true, 'manager' => $level, 'levels' => \App\Fantasy\Club\ManagerLevel::LEVELS,
+                'cosmetics' => ['selected' => \App\Fantasy\Club\ManagerXp::selection($club), 'available' => \App\Fantasy\Club\ManagerXp::cosmetics((int) $level['level'])],
+                'cabinet' => $f->trophies()->cabinet((int) $club['id']),
+                'recent_xp' => array_map(static fn (array $r): array => ['amount' => (int) $r['amount'], 'reason' => (string) $r['reason_code'], 'at' => (string) $r['created_at']],
+                    $f->db->fetchAll('SELECT amount, reason_code, created_at FROM fantasy_xp_transactions WHERE club_id = ? ORDER BY id DESC LIMIT 20', [(int) $club['id']]))];
+        });
+    }
+
+    /** POST /fantasy/club/cosmetics {title?, frame?} */
+    public function clubCosmetics(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $input = array_intersect_key($request->all(), array_flip(['title', 'frame']));
+        $this->respond(function () use ($user, $input): array {
+            $club = $this->fantasy()->clubs->findByUser((int) $user['id']) ?? throw FantasyException::notFound('Fantasy klub zatím nemáš.');
+
+            return ['ok' => true, 'selected' => $this->fantasy()->xp()->select((int) $club['id'], $input)];
+        });
+    }
+
+    /** GET /fantasy/clubs/{id}/trophies — vitrína cizího klubu (respektuje soukromí profilu) */
+    public function clubTrophies(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user, $params): array {
+            $f = $this->fantasy();
+            $club = $f->db->fetch("SELECT * FROM fantasy_clubs WHERE id = ? AND status = 'ACTIVE'", [(int) ($params['id'] ?? 0)]) ?? throw FantasyException::notFound('Klub neexistuje.');
+            if (!$f->profiles()->canView((int) $user['id'], $club)) {
+                throw new FantasyException('PRIVATE_PROFILE', 'Manažer má fantasy profil skrytý.', 403);
+            }
+
+            return ['ok' => true, 'cabinet' => $f->trophies()->cabinet((int) $club['id'])];
+        });
+    }
+
+    /** GET /fantasy/hall-of-fame */
+    public function hallOfFame(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->fantasy()->trophies()->hallOfFame());
+    }
+
+    /** GET /fantasy/divisions — moje divize a tabulka; ?id= jiná skupina */
+    public function divisions(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $id = (int) ($request->all()['id'] ?? 0);
+        $this->respond(function () use ($user, $id): array {
+            $f = $this->fantasy();
+            $cs = $this->optionalClubSeason($user);
+            $myClub = $cs === null ? 0 : (int) $cs['club_id'];
+            $sid = $this->seasonId();
+            $division = $id > 0 ? $f->divisions()->table($id, $myClub) : ($cs === null ? null : $f->divisions()->forClub($sid, $myClub));
+            $groups = array_map(static fn (array $r): array => ['id' => (int) $r['id'], 'name' => (string) $r['name'], 'tier' => (int) $r['tier'], 'members' => (int) $r['members']],
+                $f->db->fetchAll('SELECT d.id, d.name, d.tier, (SELECT COUNT(*) FROM fantasy_division_members m WHERE m.division_id = d.id) members FROM fantasy_divisions d WHERE d.season_id = ? ORDER BY d.tier, d.group_no', [$sid]));
+
+            return ['ok' => true, 'division' => $division, 'divisions' => $groups];
+        });
+    }
+
+    /** GET /fantasy/special/premier-league */
+    public function premierLeague(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            $club = $this->fantasy()->clubs->findByUser((int) $user['id']);
+
+            return ['ok' => true] + $this->fantasy()->premierLeague()->overview($this->seasonId(), $club === null ? null : (int) $club['id']);
+        });
+    }
+
+    /** POST /fantasy/special/premier-league/{id}/entry {picks: [id×3], captain} + hlavička Idempotency-Key */
+    public function premierLeagueEntry(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $input = $request->all();
+        $key = $this->idempotencyKey($request);
+        $this->respond(function () use ($user, $input, $params, $key): array {
+            $f = $this->fantasy();
+            $club = $f->clubs->findByUser((int) $user['id']) ?? throw FantasyException::notFound('Fantasy klub zatím nemáš.');
+
+            $input = ['gameweek' => (int) ($params['id'] ?? 0)] + array_intersect_key($input, array_flip(['picks', 'captain']));
+
+            return $f->idempotency->run((int) $user['id'], 'special.entry', $key, $input, fn (): array => [200, ['ok' => true,
+                'gameweek' => $f->premierLeague()->enter($club, $input['gameweek'], $input)]])[1];
+        });
+    }
+
     private function idempotencyKey(Request $request): string
     {
         $key = $request->header('Idempotency-Key');

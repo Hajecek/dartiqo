@@ -202,7 +202,7 @@ final class PriceEngine
     {
         $rows = $this->db->fetchAll(
             "SELECT pg.normalized_points FROM fantasy_player_gameweek_points pg JOIN fantasy_gameweeks g ON g.id = pg.gameweek_id
-             WHERE pg.player_id = ? AND g.season_id = ? AND pg.data_status = 'VERIFIED' AND pg.matches_played > 0 ORDER BY g.sequence DESC LIMIT 5", [$pid, $seasonId]
+             WHERE pg.player_id = ? AND g.season_id = ? AND g.competition = 'MAIN' AND pg.data_status = 'VERIFIED' AND pg.matches_played > 0 ORDER BY g.sequence DESC LIMIT 5", [$pid, $seasonId]
         );
         if (count($rows) < 2 || !isset($stats[$cat])) {
             return 0.0;
@@ -297,7 +297,7 @@ final class PriceEngine
             return 0.0;
         }
         $prev = $this->db->fetch(
-            "SELECT gp.entry_status FROM fantasy_gameweek_players gp JOIN fantasy_gameweeks g ON g.id = gp.gameweek_id WHERE g.season_id = ? AND g.sequence < ? AND gp.player_id = ? ORDER BY g.sequence DESC LIMIT 1",
+            "SELECT gp.entry_status FROM fantasy_gameweek_players gp JOIN fantasy_gameweeks g ON g.id = gp.gameweek_id WHERE g.season_id = ? AND g.competition = 'MAIN' AND g.sequence < ? AND gp.player_id = ? ORDER BY g.sequence DESC LIMIT 1",
             [$seasonId, $sequence, $pid]
         );
 
