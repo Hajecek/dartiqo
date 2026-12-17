@@ -1287,6 +1287,8 @@ require __DIR__ . '/game.php';
 require __DIR__ . '/community.php';
 require __DIR__ . '/admin.php';
 require __DIR__ . '/logo.php';
+require __DIR__ . '/security.php';
+require __DIR__ . '/simulation.php';
 
 // ───────────────────────── Běh ─────────────────────────
 
