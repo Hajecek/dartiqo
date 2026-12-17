@@ -68,6 +68,10 @@ final class FantasySettings
 
         // Data
         'auto_verify_min_sources' => ['type' => 'int', 'default' => 2, 'min' => 1, 'max' => 5, 'label' => 'Shodných nezávislých sběrů pro VERIFIED', 'group' => 'Data'],
+        // Web PDC je JS aplikace a web search ho nenajde; VERIFIED proto stačí i shoda různých nezávislých webů.
+        // Subdomény (mail.dartsdatabase.co.uk) patří ke své doméně, nezávislost nepřidávají.
+        'corroborating_domains' => ['type' => 'list', 'default' => 'dartsdatabase.co.uk,dartsorakel.com,dartconnect.com,pdpa.co.uk', 'label' => 'Nezávislé zdroje pro ověření shodou (čárkou)', 'group' => 'Data'],
+        'corroborating_min_domains' => ['type' => 'int', 'default' => 2, 'min' => 2, 'max' => 4, 'label' => 'Kolik různých nezávislých zdrojů musí uvést stejný výsledek', 'group' => 'Data'],
         'average_min' => ['type' => 'float', 'default' => 40.0, 'min' => 0, 'max' => 100, 'label' => 'Validátor: nejnižší věrohodný průměr', 'group' => 'Data'],
         'average_max' => ['type' => 'float', 'default' => 125.0, 'min' => 100, 'max' => 167, 'label' => 'Validátor: nejvyšší věrohodný průměr', 'group' => 'Data'],
 

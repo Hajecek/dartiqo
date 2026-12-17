@@ -15,7 +15,8 @@ use App\Fantasy\Support\Text;
  * teprve potom se zapíšou do pro_* tabulek – vždy nejvýš jako PROVISIONAL.
  *
  * VERIFIED vzniká jen shodou alespoň auto_verify_min_sources nezávislých sběrů (různé importy se stejným
- * otiskem výsledku) a citací aspoň jednoho oficiálního zdroje. Rozdílné výsledky = CONFLICT + ruční kontrola;
+ * otiskem výsledku) a zároveň buď citací oficiálního hostu (official_hosts), nebo tím, že stejný výsledek
+ * uvádí aspoň corroborating_min_domains různých nezávislých webů. Rozdílné výsledky = CONFLICT + ruční kontrola;
  * nic se tiše nepřepíše. Fantasy odměny se počítají jen z VERIFIED.
  */
 final class FantasyDataCollector
@@ -239,16 +240,14 @@ final class FantasyDataCollector
                     $out['observations_changed']++;
                 }
             }
-            $min = $this->settings->int('auto_verify_min_sources');
             $rows = $this->db->fetchAll(
-                "SELECT m.id, m.verification_status, m.revision, m.content_hash, m.source_id, s.kind source_kind,
-                        (SELECT COUNT(DISTINCT o.import_id) FROM pro_match_observations o WHERE o.match_id = m.id AND o.content_hash = m.content_hash) n,
-                        (SELECT COALESCE(MAX(o.has_official_source), 0) FROM pro_match_observations o WHERE o.match_id = m.id AND o.content_hash = m.content_hash) off
+                "SELECT m.id, m.verification_status, m.revision, m.content_hash, s.kind source_kind
                  FROM pro_matches m JOIN pro_data_sources s ON s.id = m.source_id
                  WHERE m.verification_status IN ('VERIFIED', 'PROVISIONAL') FOR UPDATE"
             );
             foreach ($rows as $m) {
-                $qualifies = (int) $m['n'] >= $min && (int) $m['off'] === 1 && $m['source_kind'] !== 'FIXTURE';
+                $basis = $this->verificationBasis((int) $m['id'], (string) $m['content_hash']);
+                $qualifies = $m['source_kind'] !== 'FIXTURE' && $this->qualifies($basis);
                 $to = null;
                 if ($m['verification_status'] === 'VERIFIED' && !$qualifies) {
                     $to = 'PROVISIONAL';
@@ -265,8 +264,8 @@ final class FantasyDataCollector
                 $this->db->insert('pro_data_revisions', [
                     'entity_type' => 'MATCH', 'entity_id' => $m['id'], 'revision' => (int) $m['revision'],
                     'change_kind' => $to === 'VERIFIED' ? 'VERIFY' : 'STATUS_CHANGE',
-                    'before_json' => Text::json(['verification_status' => $m['verification_status']]), 'after_json' => Text::json(['verification_status' => $to]),
-                    'reason' => 'Přepočet oficiálních zdrojů podle official_hosts', 'actor' => 'SYSTEM',
+                    'before_json' => Text::json(['verification_status' => $m['verification_status']]), 'after_json' => Text::json(['verification_status' => $to] + $basis),
+                    'reason' => 'Přepočet zdrojů podle official_hosts a corroborating_domains', 'actor' => 'SYSTEM',
                 ]);
             }
 
@@ -274,22 +273,54 @@ final class FantasyDataCollector
         });
     }
 
+    /**
+     * Na čem stojí ověření výsledku: shodné sběry (importy se stejným otiskem), oficiální citace
+     * a různé nezávislé domény, které stejný výsledek uvádějí.
+     *
+     * @return array{observations: int, official: bool, domains: list<string>}
+     */
+    private function verificationBasis(int $matchId, string $hash): array
+    {
+        $obs = $this->db->fetchAll('SELECT import_id, has_official_source, source_urls_json FROM pro_match_observations WHERE match_id = ? AND content_hash = ?', [$matchId, $hash]);
+        $imports = [];
+        $official = false;
+        $domains = [];
+        foreach ($obs as $o) {
+            $imports[(int) $o['import_id']] = true;
+            $official = $official || (int) $o['has_official_source'] === 1;
+            foreach ((array) json_decode((string) $o['source_urls_json'], true) as $u) {
+                $d = is_string($u) ? $this->validator->corroboratingDomain($u) : null;
+                if ($d !== null) {
+                    $domains[$d] = true;
+                }
+            }
+        }
+        $domains = array_keys($domains);
+        sort($domains);
+
+        return ['observations' => count($imports), 'official' => $official, 'domains' => $domains];
+    }
+
+    /** @param array{observations: int, official: bool, domains: list<string>} $basis */
+    private function qualifies(array $basis): bool
+    {
+        return $basis['observations'] >= $this->settings->int('auto_verify_min_sources')
+            && ($basis['official'] || count($basis['domains']) >= $this->settings->int('corroborating_min_domains'));
+    }
+
     private function maybeVerify(int $matchId, string $hash, int $sourceId, int $importId): void
     {
-        $row = $this->db->fetch(
-            'SELECT COUNT(DISTINCT import_id) n, MAX(has_official_source) o FROM pro_match_observations WHERE match_id = ? AND content_hash = ?',
-            [$matchId, $hash]
-        );
+        $basis = $this->verificationBasis($matchId, $hash);
         $current = $this->db->fetch('SELECT verification_status, revision FROM pro_matches WHERE id = ?', [$matchId]);
         if ($current === null || $current['verification_status'] !== 'PROVISIONAL') {
             return;
         }
         // Testovací fixtures se nikdy nestanou ověřenými skutečnými výsledky
         $fixture = $this->db->fetch("SELECT 1 FROM pro_data_sources WHERE id = ? AND kind = 'FIXTURE'", [$sourceId]) !== null;
-        if ((int) ($row['n'] ?? 0) >= $this->settings->int('auto_verify_min_sources') && (int) ($row['o'] ?? 0) === 1 && !$fixture) {
+        if (!$fixture && $this->qualifies($basis)) {
             $this->db->update('pro_matches', ['verification_status' => 'VERIFIED'], 'id = :wid', ['wid' => $matchId]);
             $this->db->query("UPDATE pro_match_statistics SET verification_status = 'VERIFIED' WHERE match_id = ?", [$matchId]);
-            $this->revision($matchId, (int) $current['revision'], 'VERIFY', null, ['observations' => (int) $row['n']], $sourceId, $importId);
+            $this->revision($matchId, (int) $current['revision'], 'VERIFY', null, $basis, $sourceId, $importId);
         }
     }
 

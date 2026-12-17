@@ -228,7 +228,7 @@ Peněžní hodnoty se vždy vracejí jako `{"amount": 24750000, "display": "£24
   - neshodu vítěze se skóre, skóre mimo formát, remízu a nemožné checkouty (159, 162, 163, 165, 166, 168, 169, > 170),
   - víc checkoutů než legů, statistiky u walkoveru nebo bye a duplicity v dávce.
 - Neznámý nebo nejednoznačný hráč jde do `fantasy_data_review_queue` a nic se neodhaduje.
-- `FantasyDataCollector` ukládá výsledky jako PROVISIONAL. VERIFIED vzniká shodou dvou sběrů s oficiálním zdrojem, rozpor jako CONFLICT. Opakovaná synchronizace nic nezdvojí.
+- `FantasyDataCollector` ukládá výsledky jako PROVISIONAL. VERIFIED vzniká shodou dvou sběrů a k tomu oficiální citací, nebo shodou dvou různých nezávislých webů. Rozpor vede na CONFLICT. Opakovaná synchronizace nic nezdvojí.
 - Startovní listiny: neuzavřená listina nedává `CONFIRMED` a hráči, kteří ve zdroji chybí, se nedomýšlejí.
 - Rozpočet: 25 USD/měsíc, denní limit, limit web search a throttling nad 80 %. Bez klíče nejde žádné volání.
 
@@ -250,6 +250,7 @@ Zjištění:
 6. **Neexistující subdomény:** model cituje hosty jako `tv.pdc.tv`, `omg.pdc.tv`, `store.pdc.tv`, `developer.pdc.tv`, které nemají DNS záznam (existuje jen `www.pdc.tv`). Vznikají ve vyhledávacím indexu, protože filtr `pdc.tv` pouští i subdomény. Opraveno (R9): vyhledávání je omezené na `www.pdc.tv` a oficiální zdroj se uznává jen podle přesného hostu z `official_hosts`.
 7. **Po omezení na `www.pdc.tv` vyhledávání nenašlo žádnou stránku PDC** (běh 5, 0.085 USD). Data přišla jen z dartsdatabase.co.uk a dartsorakel.com, skóre se shodovalo s předchozími běhy. Web PDC je JavaScriptová aplikace, jejíž obsah vyhledávací index zřejmě nezachycuje. Dokud se nerozhodne jinak, zápasy z web searche zůstanou PROVISIONAL a k VERIFIED se nedostanou (otevřená otázka R10).
 8. Starší sběr označil `tv.pdc.tv` za oficiální podle původní volné logiky, takže 5 zápasů dostalo VERIFIED neoprávněně. `php scripts/fantasy-reverify.php` přepočte uložené citace podle aktuálního `official_hosts` a stav zápasů srovná (VERIFIED → PROVISIONAL i opačně, s revizí). Spouštět po každé změně `official_hosts`.
+9. **Ověření shodou dvou zdrojů:** výsledek je VERIFIED, když ho shodně vrátí aspoň `auto_verify_min_sources` (2) sběrů a zároveň ho cituje buď oficiální host, nebo aspoň `corroborating_min_domains` (2) různé domény z `corroborating_domains`. Subdomény patří ke své doméně (`mail.dartsdatabase.co.uk` = dartsdatabase.co.uk). Revize VERIFY ukládá, na čem ověření stojí (počet sběrů, oficiální citace, domény). Na PC 34 tak prošlo semifinále a finále (dartsdatabase + dartsorakel); čtvrtfinále mají jen dartsdatabase a zůstávají PROVISIONAL.
 
 ```
 php scripts/fantasy-data-poc.php --tournament=2026:players_championship_34                                   # suchý běh, zdarma
@@ -287,7 +288,7 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 | R7 | Duplicita OpenAI klienta (Radar × Fantasy) | Údržba | Později vytáhnout společné rozhraní. Teď oddělené kvůli samostatným rozpočtům a nastavení. |
 | R8 | Triggery v produkci s binlogem | Založení triggeru může vyžadovat `SUPER` / `log_bin_trust_function_creators` | Ověřit na produkční MariaDB před nasazením migrací. |
 | R9 | Web search s filtrem `pdc.tv` vrací neexistující subdomény (`omg.pdc.tv`, `store.pdc.tv` apod.) | Citace by vedly na neexistující hosty, případně by je validátor uznal za oficiální | **Vyřešeno:** `allowed_domains` obsahuje `www.pdc.tv` místo `pdc.tv`, oficiální zdroj = přesný host z `official_hosts` |
-| R10 | Oficiální web PDC není dostupný přes web search | Bez oficiální citace žádný výsledek nedosáhne VERIFIED a bodování nemá z čeho vycházet | Rozhodnout: důvěryhodné neoficiální zdroje (dartsdatabase), více nezávislých shod, nebo potvrzení adminem |
+| R10 | Oficiální web PDC není dostupný přes web search | Bez oficiální citace by žádný výsledek nedosáhl VERIFIED | **Vyřešeno:** VERIFIED i shodou ≥ 2 různých nezávislých webů (`corroborating_domains`: dartsdatabase.co.uk, dartsorakel.com, dartconnect.com, pdpa.co.uk) ve ≥ 2 sbězích. Wikipedie se nepočítá, data přebírá. |
 
 ---
 
