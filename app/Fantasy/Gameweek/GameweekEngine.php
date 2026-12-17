@@ -254,6 +254,45 @@ final class GameweekEngine
         if (!in_array($gw['status'], ['LOCKED', 'IN_PROGRESS', 'VERIFYING', 'COMPLETED'], true)) {
             return ['skipped' => 'Kolo ve stavu ' . $gw['status'] . ' se nebodu.'];
         }
+
+        return $this->withSeasonLock((int) $gw['season_id'], fn (): array => $this->scoreLocked($gwId));
+    }
+
+    /** @var array<string, int> držené zámky sezón (zanoření v rámci jednoho procesu) */
+    private array $held = [];
+
+    /**
+     * Vyhodnocení sezóny (body, uzavření kola, odměny, ceny, žebříčky) běží vždy jen v jednom procesu naráz –
+     * CRON, uzavření kola i oprava z administrace. Body hráčů se mažou a vkládají znovu a žebříčky se přestavují,
+     * souběh by jinak spočítal sestavy z rozpracovaných dat. Pojmenovaný zámek MariaDB se uvolní i při pádu procesu.
+     *
+     * @template T
+     * @param callable(): T $fn
+     * @return T
+     */
+    private function withSeasonLock(int $seasonId, callable $fn): mixed
+    {
+        $lock = 'fantasy:' . $this->db->fetch('SELECT DATABASE() d')['d'] . ':score:' . $seasonId;
+        if (($this->held[$lock] ?? 0) > 0) {
+            return $fn();
+        }
+        if ((int) ($this->db->fetch('SELECT GET_LOCK(?, 120) l', [$lock])['l'] ?? 0) !== 1) {
+            throw FantasyException::conflict('SCORING_BUSY', 'Body kola právě počítá jiný proces, zkus to za chvíli.');
+        }
+        $this->held[$lock] = 1;
+        try {
+            return $fn();
+        } finally {
+            unset($this->held[$lock]);
+            $this->db->query('SELECT RELEASE_LOCK(?)', [$lock]);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function scoreLocked(int $gwId): array
+    {
+        // Stav se mohl během čekání na zámek změnit (jiný proces kolo mezitím uzavřel)
+        $gw = $this->find($gwId);
         $players = $this->scoring->scorePlayers($gwId);
         $final = $players['verified'] && $this->allTournamentsComplete($gwId) && in_array($gw['status'], ['VERIFYING', 'COMPLETED'], true);
         $lineups = $this->scoring->scoreLineups($gwId, $final);
@@ -275,6 +314,13 @@ final class GameweekEngine
     /** VERIFYING → COMPLETED: finální body, rotace, odměny, ceny, žebříčky (každý krok idempotentní). */
     public function settle(int $gwId, string $actor = 'SYSTEM', ?int $userId = null): array
     {
+        return $this->withSeasonLock((int) $this->find($gwId)['season_id'], fn (): array => $this->settleLocked($gwId, $actor, $userId));
+    }
+
+    /** @return array<string, mixed> */
+    private function settleLocked(int $gwId, string $actor, ?int $userId): array
+    {
+        // Stav až po získání zámku: souběžné uzavření skončí tady, bez nového výpočtu
         $gw = $this->find($gwId);
         if ($gw['status'] !== 'VERIFYING') {
             throw FantasyException::conflict('INVALID_TRANSITION', 'Uzavřít jde jen kolo ve stavu VERIFYING.');

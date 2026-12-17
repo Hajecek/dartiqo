@@ -11,18 +11,22 @@ use App\Fantasy\Support\Money;
 use App\Fantasy\Support\Text;
 
 /**
- * Dynamic Player Price Engine v1 (deterministický; GPT ceny neurčuje).
+ * Dynamic Player Price Engine v2 (deterministický; GPT ceny neurčuje).
  *
  * price_index = forma·0,40 + fantasy·0,25 + poptávka·0,20 + žebříček·0,10 + aktivita·0,05, každý faktor −100…+100.
+ * Každý faktor je středově vyvážený (průměrný hráč kategorie = 0): forma vůči průměru kategorie z ověřených zápasů,
+ * fantasy výkon vůči průměru kategorie v kole, vlastnictví vůči průměrnému vlastnictví kategorie, účast = 0.
+ * Ceny se tak neposouvají jedním směrem bez výkonu (v1: inflace +30 % za sezónu v simulaci fáze 8).
  * Chybějící údaje = neutrální 0 (nikdy nulový výkon). Malý vzorek = 0. Odlehlé hodnoty ořízne clamp.
  * Změna: |index| < 10 → 0; < 25 → £0,25M; < 50 → £0,5M; < 75 → £0,75M; jinak £1M; mez £3–40M, krok £0,25M.
  * Ceny se mění jen mezi koly (po vyhodnocení); otevřené kolo nakupuje za svůj neměnný snapshot.
  */
 final class PriceEngine
 {
-    public const VERSION = 'v1';
+    /** v2: středově vyvážená fantasy výkonnost a aktivita (fáze 8 – simulace ukázala inflaci +30 % za sezónu). */
+    public const VERSION = 'v2';
     public const WEIGHTS = ['form' => 0.40, 'fantasy' => 0.25, 'demand' => 0.20, 'ranking' => 0.10, 'activity' => 0.05];
-    /** Očekávaná úspěšnost a průměr podle kategorie (dlouhodobé očekávání pro formu). */
+    /** Výchozí očekávání formy podle kategorie, jen když kategorie nemá dost hráčů s ověřenými zápasy. */
     private const EXPECTED = [
         'SUPERSTAR' => ['win' => 0.68, 'avg' => 98.0], 'ELITE' => ['win' => 0.60, 'avg' => 95.0], 'CHALLENGER' => ['win' => 0.52, 'avg' => 93.0],
         'CONTENDER' => ['win' => 0.46, 'avg' => 91.0], 'UNDERDOG' => ['win' => 0.40, 'avg' => 89.0],
@@ -53,7 +57,8 @@ final class PriceEngine
     {
         $gw = $this->db->fetch('SELECT * FROM fantasy_gameweeks WHERE id = ?', [$gameweekId]);
         $seasonId = (int) $gw['season_id'];
-        if ($this->db->fetch('SELECT 1 FROM fantasy_price_calculations WHERE after_gameweek_id = ? AND algorithm_version = ? LIMIT 1', [$gameweekId, self::VERSION]) !== null) {
+        // Jednou za kolo bez ohledu na verzi algoritmu (nová verze nesmí kolo přepočítat podruhé)
+        if ($this->db->fetch('SELECT 1 FROM fantasy_price_calculations WHERE after_gameweek_id = ? LIMIT 1', [$gameweekId]) !== null) {
             return ['players' => 0, 'changed' => 0, 'skipped' => true, 'alert' => null];
         }
         $end = (string) ($gw['ends_at'] ?? date('Y-m-d H:i:s'));
@@ -62,14 +67,21 @@ final class PriceEngine
         $changed = 0;
         $players = $this->db->fetchAll('SELECT player_id, price, category_code FROM fantasy_player_prices WHERE season_id = ?', [$seasonId]);
         $this->db->transaction(function () use ($players, $gw, $gameweekId, $seasonId, $end, $managers, $minDemand, &$changed): void {
-            $catMedian = $this->categoryValueMedians($gameweekId);
+            $catStats = $this->categoryValueStats($gameweekId);
+            // Forma: nejdřív surová úspěšnost a průměr všech hráčů, pak očekávání = průměr kategorie z týchž dat
+            $raw = [];
+            foreach ($players as $pp) {
+                $raw[(int) $pp['player_id']] = $this->recentForm((int) $pp['player_id'], $end);
+            }
+            $expected = $this->expectedByCategory($players, $raw);
+            $owners = $this->categoryOwnership($gameweekId);
             foreach ($players as $pp) {
                 $pid = (int) $pp['player_id'];
                 $cat = (string) $pp['category_code'];
                 $f = [
-                    'form' => $this->form($pid, $cat, $end),
-                    'fantasy' => $this->fantasy($pid, $cat, (int) $pp['price'], $seasonId, $catMedian),
-                    'demand' => $managers < $minDemand ? 0.0 : $this->demand($pid, $gameweekId, $managers),
+                    'form' => $this->form($raw[$pid], $expected[$cat] ?? self::EXPECTED[$cat] ?? self::EXPECTED['UNDERDOG']),
+                    'fantasy' => $this->fantasy($pid, $cat, (int) $pp['price'], $seasonId, $catStats),
+                    'demand' => $managers < $minDemand ? 0.0 : $this->demand($pid, $gameweekId, $managers, $owners[$cat] ?? 0.2),
                     'ranking' => $this->ranking($pid, $end),
                     'activity' => $this->activity($pid, $gameweekId, $seasonId, (int) $gw['sequence']),
                 ];
@@ -96,8 +108,12 @@ final class PriceEngine
         return ['players' => count($players), 'changed' => $changed, 'skipped' => false, 'alert' => $this->equilibrium($seasonId)];
     }
 
-    /** Forma: posledních 10 ověřených odehraných zápasů, novější váží víc; výhry a průměr vůči očekávání kategorie. Min. 3 zápasy. */
-    private function form(int $pid, string $cat, string $end): float
+    /**
+     * Surová forma: posledních 10 ověřených odehraných zápasů, novější váží víc. Méně než 3 zápasy = null (neutrální).
+     *
+     * @return array{win: float, avg: float|null}|null
+     */
+    private function recentForm(int $pid, string $end): ?array
     {
         $rows = $this->db->fetchAll(
             "SELECT m.winner, IF(m.player_a_id = ?, 'PLAYER_A', 'PLAYER_B') side, s.average FROM pro_matches m
@@ -107,9 +123,8 @@ final class PriceEngine
             [$pid, $pid, $pid, $pid, $end]
         );
         if (count($rows) < 3) {
-            return 0.0;
+            return null;
         }
-        $exp = self::EXPECTED[$cat] ?? self::EXPECTED['UNDERDOG'];
         $w = $wins = 0.0;
         $avgW = $avgSum = 0.0;
         foreach ($rows as $i => $r) {
@@ -121,32 +136,85 @@ final class PriceEngine
                 $avgSum += $weight * (float) $r['average'];
             }
         }
-        $winScore = self::clamp(($wins / $w - $exp['win']) * 200);
-        if ($avgW < $w * 0.5) {
+
+        return ['win' => $wins / $w, 'avg' => $avgW >= $w * 0.5 ? $avgSum / $avgW : null];
+    }
+
+    /**
+     * Očekávání kategorie = průměr surové formy jejích hráčů (aspoň 5 hráčů s daty, jinak výchozí tabulka).
+     * Pevná tabulka v1 se nemusela shodovat se skutečností a celé kategorie pak systematicky zdražovaly.
+     *
+     * @param list<array<string, mixed>> $players
+     * @param array<int, array{win: float, avg: float|null}|null> $raw
+     * @return array<string, array{win: float, avg: float}>
+     */
+    private function expectedByCategory(array $players, array $raw): array
+    {
+        $by = [];
+        foreach ($players as $pp) {
+            $r = $raw[(int) $pp['player_id']] ?? null;
+            if ($r !== null) {
+                $by[(string) $pp['category_code']][] = $r;
+            }
+        }
+        $out = [];
+        foreach ($by as $cat => $rows) {
+            if (count($rows) < 5) {
+                continue;
+            }
+            $avgs = array_values(array_filter(array_column($rows, 'avg'), static fn ($a): bool => $a !== null));
+            $out[$cat] = [
+                'win' => array_sum(array_column($rows, 'win')) / count($rows),
+                'avg' => count($avgs) >= 5 ? array_sum($avgs) / count($avgs) : (self::EXPECTED[$cat] ?? self::EXPECTED['UNDERDOG'])['avg'],
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Forma vůči očekávání kategorie: výhry a průměr. Bez dat = 0.
+     *
+     * @param array{win: float, avg: float|null}|null $raw
+     * @param array{win: float, avg: float} $exp
+     */
+    private function form(?array $raw, array $exp): float
+    {
+        if ($raw === null) {
+            return 0.0;
+        }
+        $winScore = self::clamp(($raw['win'] - $exp['win']) * 200);
+        if ($raw['avg'] === null) {
             return $winScore;
         }
 
-        return self::clamp(($winScore + self::clamp(($avgSum / $avgW - $exp['avg']) * 10)) / 2);
+        return self::clamp(($winScore + self::clamp(($raw['avg'] - $exp['avg']) * 10)) / 2);
     }
 
-    /** Fantasy výkonnost: body za £1M z posledních 5 kol (bez kapitánů a bonusů) vůči mediánu kategorie. Min. 2 kola. */
-    private function fantasy(int $pid, string $cat, int $price, int $seasonId, array $median): float
+    /**
+     * Fantasy výkonnost: body za £1M z posledních 5 kol (bez kapitánů a bonusů) vůči PRŮMĚRU kategorie v kole,
+     * ve směrodatných odchylkách (z·50, symetricky ±100). Min. 2 kola.
+     * v1 srovnávala s mediánem a měla dolní mez −50 (nula bodů) proti horní +100 → ceny systematicky rostly.
+     *
+     * @param array<string, array{mean: float, sd: float}> $stats
+     */
+    private function fantasy(int $pid, string $cat, int $price, int $seasonId, array $stats): float
     {
         $rows = $this->db->fetchAll(
             "SELECT pg.normalized_points FROM fantasy_player_gameweek_points pg JOIN fantasy_gameweeks g ON g.id = pg.gameweek_id
              WHERE pg.player_id = ? AND g.season_id = ? AND pg.data_status = 'VERIFIED' AND pg.matches_played > 0 ORDER BY g.sequence DESC LIMIT 5", [$pid, $seasonId]
         );
-        if (count($rows) < 2 || !isset($median[$cat])) {
+        if (count($rows) < 2 || !isset($stats[$cat])) {
             return 0.0;
         }
         $ppm = array_sum(array_map(static fn (array $r): float => (float) $r['normalized_points'], $rows)) / count($rows) / max(1.0, $price / Money::MILLION);
-        $m = $median[$cat];
+        ['mean' => $mean, 'sd' => $sd] = $stats[$cat];
 
-        return self::clamp(($ppm - $m) / max(abs($m), 0.5) * 50);
+        return self::clamp(($ppm - $mean) / max($sd, 0.1) * 50);
     }
 
-    /** @return array<string, float> medián bodů za £1M v kole podle kategorie */
-    private function categoryValueMedians(int $gameweekId): array
+    /** @return array<string, array{mean: float, sd: float}> průměr a směrodatná odchylka bodů za £1M v kole podle kategorie */
+    private function categoryValueStats(int $gameweekId): array
     {
         $by = [];
         foreach ($this->db->fetchAll(
@@ -158,16 +226,19 @@ final class PriceEngine
         }
         $out = [];
         foreach ($by as $c => $v) {
-            sort($v);
             $n = count($v);
-            $out[$c] = $n % 2 ? $v[intdiv($n, 2)] : ($v[$n / 2 - 1] + $v[$n / 2]) / 2;
+            $mean = array_sum($v) / $n;
+            $out[$c] = ['mean' => $mean, 'sd' => sqrt(array_sum(array_map(static fn (float $x): float => ($x - $mean) ** 2, $v)) / $n)];
         }
 
         return $out;
     }
 
-    /** Poptávka: čisté potvrzené nákupy − prodeje v kole vůči počtu platných sestav (manipulace = jen potvrzené přestupy aktivních klubů). */
-    private function demand(int $pid, int $gameweekId, int $managers): float
+    /**
+     * Poptávka: čisté potvrzené nákupy − prodeje v kole vůči počtu platných sestav (manipulace = jen potvrzené přestupy aktivních klubů)
+     * a vlastnictví vůči PRŮMĚRNÉMU vlastnictví v kategorii (v1 měla pevný střed 20 %, takže většina hráčů zlevňovala).
+     */
+    private function demand(int $pid, int $gameweekId, int $managers, float $avgShare): float
     {
         $r = $this->db->fetch(
             "SELECT SUM(t.bought_player_id = ?) b, SUM(t.sold_player_id = ?) s FROM fantasy_transfers t JOIN fantasy_club_seasons cs ON cs.id = t.club_season_id
@@ -176,7 +247,26 @@ final class PriceEngine
         $owned = (int) ($this->db->fetch("SELECT COUNT(*) c FROM fantasy_gameweek_lineup_players lp JOIN fantasy_gameweek_lineups l ON l.id = lp.lineup_id WHERE l.gameweek_id = ? AND l.is_valid = 1 AND lp.player_id = ?", [$gameweekId, $pid])['c'] ?? 0);
         $net = (int) ($r['b'] ?? 0) - (int) ($r['s'] ?? 0);
 
-        return self::clamp($net / $managers * 500 + ($owned / $managers - 0.2) * 50);
+        return self::clamp($net / $managers * 500 + ($owned / $managers - $avgShare) * 50);
+    }
+
+    /** @return array<string, float> průměrné vlastnictví hráče kategorie v platných sestavách kola */
+    private function categoryOwnership(int $gameweekId): array
+    {
+        $out = [];
+        $valid = (int) ($this->db->fetch('SELECT COUNT(*) c FROM fantasy_gameweek_lineups WHERE gameweek_id = ? AND is_valid = 1', [$gameweekId])['c'] ?? 0);
+        if ($valid === 0) {
+            return $out;
+        }
+        foreach ($this->db->fetchAll(
+            "SELECT gp.category_code, COUNT(DISTINCT gp.player_id) players, COUNT(lp.id) picks FROM fantasy_gameweek_players gp
+             LEFT JOIN fantasy_gameweek_lineup_players lp ON lp.player_id = gp.player_id AND lp.lineup_id IN (SELECT id FROM fantasy_gameweek_lineups WHERE gameweek_id = ? AND is_valid = 1)
+             WHERE gp.gameweek_id = ? GROUP BY gp.category_code", [$gameweekId, $gameweekId]
+        ) as $r) {
+            $out[(string) $r['category_code']] = (int) $r['players'] > 0 ? (int) $r['picks'] / (int) $r['players'] / $valid : 0.0;
+        }
+
+        return $out;
     }
 
     /** Žebříček: změna pozice v ověřeném Order of Merit mezi dvěma posledními snímky (chybí = 0). */
@@ -193,7 +283,10 @@ final class PriceEngine
         return self::clamp(((int) $rows[1]['position'] - (int) $rows[0]['position']) / max(1, (int) $rows[1]['position']) * 200);
     }
 
-    /** Aktivita: hrál = +20; odhlásil se ze dvou kol po sobě = −50; jednorázová absence = 0. */
+    /**
+     * Aktivita: hrál = 0 (běžný stav, v1 dávala +20 každému a ceny tím táhla nahoru);
+     * odhlásil se ze dvou kol po sobě = −50; jednorázová absence = 0.
+     */
     private function activity(int $pid, int $gameweekId, int $seasonId, int $sequence): float
     {
         $now = $this->db->fetch('SELECT entry_status, events_entered FROM fantasy_gameweek_players WHERE gameweek_id = ? AND player_id = ?', [$gameweekId, $pid]);
@@ -201,7 +294,7 @@ final class PriceEngine
             return 0.0;
         }
         if ((int) $now['events_entered'] > 0) {
-            return 20.0;
+            return 0.0;
         }
         $prev = $this->db->fetch(
             "SELECT gp.entry_status FROM fantasy_gameweek_players gp JOIN fantasy_gameweeks g ON g.id = gp.gameweek_id WHERE g.season_id = ? AND g.sequence < ? AND gp.player_id = ? ORDER BY g.sequence DESC LIMIT 1",
