@@ -211,7 +211,7 @@ final class ClubService
             $out['season'] = [
                 'id' => (int) $season['id'], 'code' => (string) $season['code'], 'name' => (string) $season['name'], 'status' => (string) $season['status'],
                 'joined_at' => (string) $clubSeason['joined_at'], 'joined_gameweek_id' => $clubSeason['joined_gameweek_id'] === null ? null : (int) $clubSeason['joined_gameweek_id'],
-                'total_points' => (string) $clubSeason['total_points'], 'gameweeks_played' => (int) $clubSeason['gameweeks_played'],
+                'total_points' => (float) $clubSeason['total_points'], 'gameweeks_played' => (int) $clubSeason['gameweeks_played'],
                 'global_rank' => $clubSeason['global_rank'] === null ? null : (int) $clubSeason['global_rank'],
                 'finance' => $this->valuation($clubSeason),
             ];

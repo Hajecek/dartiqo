@@ -509,3 +509,25 @@ test('API čtení: trh kola s rotací, výsledky s rozpadem bodů, historie klub
     same('£1.5M', $h[0]['reward']['display']);
     same(null, $cat->results($w['season_id'], $gw, null)['my_lineup']);
 });
+
+test('návrh sestavy: jeden hráč z každé kategorie v rozpočtu, podle formy; nic nekupuje', function (): void {
+    $w = game_world(3, 2);
+    [$gw1, $gw2] = $w['gws'];
+    $p = $w['p'];
+    game_open($gw1);
+    $a = game_club(811);
+    game_team($a, $w, 2);
+    game_lock($gw1);
+    // Elite 1 hrál dobře → v dalším kole ho návrh upřednostní před dražším Elite 0
+    game_match($w['tournaments'][0], $p['ELITE'][1], $p['ELITE'][2], 6, 0, 'FINAL');
+    game_finish($gw1);
+    Clock::freeze('2099-03-13 12:00:00');
+    game_open($gw2);
+    $cash = f()->ledger->balance((int) $a['id']);
+    $s = f()->teams->autopick(cs_fresh($a));
+    same(5, count($s['players']));
+    same(array_keys(GW_PRICES), array_column($s['players'], 'category'));
+    same($p['ELITE'][1], $s['players'][1]['player_id']);
+    ok($s['cost']['amount'] <= $s['budget']['amount']);
+    same($cash, f()->ledger->balance((int) $a['id']), 'návrh nehýbe penězi');
+});
