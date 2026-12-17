@@ -34,7 +34,7 @@ if ($t === null) {
 $month = $f->usage->month();
 fwrite(STDOUT, sprintf("Turnaj: %s (%s – %s, %s)\nModel: %s | web search domény: %s\nSpotřeba tento měsíc: %.4f USD z %.2f USD\n",
     $t['name'], $t['start_date'] ?? '?', $t['end_date'] ?? '?', $t['status'], $f->settings->string('openai_model'),
-    implode(', ', $f->settings->list('allowed_domains')), $month['cost'], $f->settings->float('monthly_budget_usd')));
+    implode(', ', $f->sources->searchDomains()), $month['cost'], $f->settings->float('monthly_budget_usd')));
 if (!isset($opts['execute'])) {
     fwrite(STDOUT, "Suchý běh: nic se nevolá. Přidej --execute pro skutečné (placené) volání.\n");
     exit(0);

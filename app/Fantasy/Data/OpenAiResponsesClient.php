@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Fantasy\Data;
 
 use App\Fantasy\FantasySettings;
+use App\Fantasy\Support\SecretStore;
 
 /**
  * OpenAI Responses API (POST /v1/responses) se strukturovaným výstupem (json_schema, strict) a nástrojem web_search.
@@ -27,8 +28,12 @@ final class OpenAiResponsesClient
     /** @var (callable(array<string, mixed>): array<string, mixed>)|null */
     private $transport = null;
 
-    public function __construct(private readonly FantasySettings $settings, private readonly UsageMeter $meter)
-    {
+    public function __construct(
+        private readonly FantasySettings $settings,
+        private readonly UsageMeter $meter,
+        private readonly ?DataCache $cache = null,
+        private readonly ?SecretStore $secrets = null,
+    ) {
     }
 
     public static function configured(): bool
@@ -38,7 +43,12 @@ final class OpenAiResponsesClient
 
     public function available(): bool
     {
-        return $this->transport !== null || self::configured();
+        return $this->transport !== null || $this->apiKey() !== null;
+    }
+
+    private function apiKey(): ?string
+    {
+        return $this->secrets?->get('openai_api_key') ?? (self::configured() ? (string) getenv('OPENAI_API_KEY') : null);
     }
 
     /** Testy: náhradní HTTP volání (dostane tělo požadavku, vrací dekódovanou odpověď API). */
@@ -49,8 +59,8 @@ final class OpenAiResponsesClient
 
     /**
      * @param array<string, mixed> $schema
-     * @param array{web_search?: bool, allowed_domains?: list<string>, priority?: bool, operation?: string, job_id?: int|null} $opt
-     * @return array{data: array<string, mixed>, citations: list<string>, web_search_calls: int, model: string}
+     * @param array{web_search?: bool, allowed_domains?: list<string>, priority?: bool, operation?: string, job_id?: int|null, cache_ttl?: int} $opt
+     * @return array{data: array<string, mixed>, citations: list<string>, web_search_calls: int, model: string, cached: bool}
      */
     public function structured(string $prompt, array $schema, string $schemaName, array $opt = []): array
     {
@@ -58,7 +68,6 @@ final class OpenAiResponsesClient
             throw new ProviderUnavailable('OPENAI_API_KEY není nastavený.', false);
         }
         $web = (bool) ($opt['web_search'] ?? true);
-        $this->meter->assertCanSpend($web, (bool) ($opt['priority'] ?? false));
         $model = $this->settings->string('openai_model');
         $body = [
             'model' => $model,
@@ -77,10 +86,12 @@ final class OpenAiResponsesClient
         }
         if ($web) {
             $tool = ['type' => 'web_search', 'search_context_size' => $this->settings->string('openai_search_context')];
-            $domains = $opt['allowed_domains'] ?? $this->settings->list('allowed_domains');
+            $domains = array_slice(array_values($opt['allowed_domains'] ?? []), 0, 100);
             if ($domains !== []) {
-                $tool['filters'] = ['allowed_domains' => array_values($domains)];
+                $tool['filters'] = ['allowed_domains' => $domains];
             }
+            // Bez polohy web search předpokládá USA; profesionální šipky jsou hlavně britské a evropské
+            $tool['user_location'] = ['type' => 'approximate', 'country' => 'GB'];
             $body['tools'] = [$tool];
             $body['tool_choice'] = 'auto';
             // Bez include API nevrací seznam zdrojů vyhledávání a strukturovaný výstup nemá anotace url_citation;
@@ -89,6 +100,13 @@ final class OpenAiResponsesClient
         }
         $operation = (string) ($opt['operation'] ?? $schemaName);
         $jobId = $opt['job_id'] ?? null;
+        // Cache / deduplikace: stejný dotaz v okně TTL se nezaplatí znovu (a funguje i po vyčerpání rozpočtu)
+        $ttl = (int) ($opt['cache_ttl'] ?? 0);
+        $cacheKey = DataCache::key($body);
+        if ($ttl > 0 && $this->cache !== null && ($hit = $this->cache->get($cacheKey)) !== null) {
+            return ['data' => $hit['data'], 'citations' => $hit['citations'], 'web_search_calls' => 0, 'model' => (string) ($hit['model'] ?? $model), 'cached' => true];
+        }
+        $this->meter->assertCanSpend($web, (bool) ($opt['priority'] ?? false));
 
         $attempt = 0;
         while (true) {
@@ -149,7 +167,12 @@ final class OpenAiResponsesClient
             throw new ProviderUnavailable('Neplatná odpověď modelu (' . $status . ').', $status !== 'incomplete');
         }
 
-        return ['data' => $data, 'citations' => array_values(array_unique($citations)), 'web_search_calls' => $webCalls, 'model' => $model];
+        $citations = array_values(array_unique($citations));
+        if ($ttl > 0 && $this->cache !== null) {
+            $this->cache->put($cacheKey, $operation, $model, $data, $citations, $ttl);
+        }
+
+        return ['data' => $data, 'citations' => $citations, 'web_search_calls' => $webCalls, 'model' => $model, 'cached' => false];
     }
 
     /** @param array<string, mixed> $body @return array<string, mixed> */
@@ -159,7 +182,7 @@ final class OpenAiResponsesClient
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . (string) getenv('OPENAI_API_KEY')],
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . (string) $this->apiKey()],
             CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => $this->settings->int('openai_timeout_seconds'),

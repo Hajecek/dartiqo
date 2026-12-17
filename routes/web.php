@@ -23,6 +23,7 @@ use App\Controllers\Web\AuthController;
 use App\Controllers\Web\CareerController;
 use App\Controllers\Web\SafetyAdminController;
 use App\Controllers\Web\TournamentAdminController;
+use App\Controllers\Web\FantasyAdminController;
 use App\Controllers\Web\TournamentPublicController;
 use App\Controllers\Web\FriendController as WebFriendController;
 use App\Controllers\Web\GameController;
@@ -82,6 +83,11 @@ $router->get('/app/admin/tournaments/export', [TournamentAdminController::class,
 $router->get('/app/admin/tournaments/t/{id}', [TournamentAdminController::class, 'show']);
 $router->post('/app/admin/tournaments/action/{op}', [TournamentAdminController::class, 'action']);
 $router->get('/app/admin/tournaments/{tab}', [TournamentAdminController::class, 'tab']);
+// Fantasy › Datové zdroje (automatický datový engine). Jen admin, CSRF u každého POST.
+$router->get('/app/admin/fantasy', [FantasyAdminController::class, 'index']);
+$router->get('/app/admin/fantasy/match/{id}', [FantasyAdminController::class, 'matchJson']);
+$router->post('/app/admin/fantasy/action/{op}', [FantasyAdminController::class, 'action']);
+$router->get('/app/admin/fantasy/{tab}', [FantasyAdminController::class, 'tab']);
 // Trust & Safety Center (Safety Shield). Jen admin (ostatním 404), CSRF u každého POST.
 $router->get('/app/admin/safety', [SafetyAdminController::class, 'index']);
 $router->get('/app/admin/safety/media/{job}/{index}', [SafetyAdminController::class, 'media']);

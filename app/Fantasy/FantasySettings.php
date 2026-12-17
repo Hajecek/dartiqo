@@ -27,8 +27,7 @@ final class FantasySettings
         'openai_search_context' => ['type' => 'enum', 'default' => 'low', 'options' => ['low', 'medium', 'high'], 'label' => 'Web search context size', 'group' => 'OpenAI'],
         'openai_max_output_tokens' => ['type' => 'int', 'default' => 16000, 'min' => 1000, 'max' => 64000, 'label' => 'Max. výstupních tokenů na volání', 'group' => 'OpenAI'],
         'openai_timeout_seconds' => ['type' => 'int', 'default' => 180, 'min' => 10, 'max' => 600, 'label' => 'Timeout volání (s)', 'group' => 'OpenAI'],
-        // www.pdc.tv, ne pdc.tv: filtr web searche bere i subdomény a index pak vrací neexistující hosty (tv.pdc.tv, omg.pdc.tv…).
-        'allowed_domains' => ['type' => 'list', 'default' => 'www.pdc.tv,pdpa.co.uk,dartconnect.com,tv.dartconnect.com,dartsorakel.com,dartsdatabase.co.uk,en.wikipedia.org', 'label' => 'Povolené domény pro web search (čárkou)', 'group' => 'OpenAI'],
+        // Domény pro web search, feed skupiny a nezávislost zdrojů jsou v registru zdrojů (Administrace › Fantasy › Datové zdroje).
         // Přesné hosty, žádné subdomény: web search vrací i hosty jako omg.pdc.tv nebo store.pdc.tv, které nejsou oficiální stránkou PDC.
         'official_hosts' => ['type' => 'list', 'default' => 'www.pdc.tv,pdc.tv,www.pdpa.co.uk,pdpa.co.uk,tv.dartconnect.com', 'label' => 'Oficiální hosty, přesná shoda bez subdomén (jen ty umožní VERIFIED)', 'group' => 'OpenAI'],
 
@@ -68,10 +67,10 @@ final class FantasySettings
 
         // Data
         'auto_verify_min_sources' => ['type' => 'int', 'default' => 2, 'min' => 1, 'max' => 5, 'label' => 'Shodných nezávislých sběrů pro VERIFIED', 'group' => 'Data'],
-        // Web PDC je JS aplikace a web search ho nenajde; VERIFIED proto stačí i shoda různých nezávislých webů.
-        // Subdomény (mail.dartsdatabase.co.uk) patří ke své doméně, nezávislost nepřidávají.
-        'corroborating_domains' => ['type' => 'list', 'default' => 'dartsdatabase.co.uk,dartsorakel.com,dartconnect.com,pdpa.co.uk', 'label' => 'Nezávislé zdroje pro ověření shodou (čárkou)', 'group' => 'Data'],
-        'corroborating_min_domains' => ['type' => 'int', 'default' => 2, 'min' => 2, 'max' => 4, 'label' => 'Kolik různých nezávislých zdrojů musí uvést stejný výsledek', 'group' => 'Data'],
+        // Web PDC je JS aplikace a web search ho nenajde; VERIFIED proto stačí i shoda různých nezávislých feed skupin.
+        // Weby se stejným feedem (Flashscore, Livesport, Darts24) jsou jedna skupina.
+        'source_cooldown_hours' => ['type' => 'int', 'default' => 12, 'min' => 0, 'max' => 168, 'label' => 'Kolik hodin vynechat zdroj, který opakovaně nevrací data (0 = nikdy)', 'group' => 'Data'],
+        'corroborating_min_domains' => ['type' => 'int', 'default' => 2, 'min' => 2, 'max' => 4, 'label' => 'Kolik různých nezávislých feed skupin musí uvést stejný výsledek', 'group' => 'Data'],
         'average_min' => ['type' => 'float', 'default' => 40.0, 'min' => 0, 'max' => 100, 'label' => 'Validátor: nejnižší věrohodný průměr', 'group' => 'Data'],
         'average_max' => ['type' => 'float', 'default' => 125.0, 'min' => 100, 'max' => 167, 'label' => 'Validátor: nejvyšší věrohodný průměr', 'group' => 'Data'],
 

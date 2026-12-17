@@ -26,6 +26,9 @@ use App\Career\Support\CareerMigrator;
 use App\Core\Application;
 use App\Core\Database;
 use App\Fantasy\Data\BudgetExceeded;
+use App\Fantasy\Data\ConflictResolver;
+use App\Fantasy\Data\DataProvider;
+use App\Fantasy\Support\SecretStore;
 use App\Fantasy\Data\FixtureProvider;
 use App\Fantasy\Data\ProviderUnavailable;
 use App\Fantasy\Data\Schemas;
@@ -543,15 +546,13 @@ test('sběr: opakovaná synchronizace nic nezdvojí; shoda dvou sběrů s ofici�
     same('CONFLICT', $m['verification_status']);
     same(3, (int) $m['legs_b'] + (int) $m['legs_a'] - 6, 'původní skóre zůstalo');
     same('RESULT_CONFLICT', $db->fetch("SELECT reason_code FROM fantasy_data_review_queue ORDER BY id DESC LIMIT 1")['reason_code']);
-    // Subdoména oficiální domény (omg.pdc.tv) je povolený zdroj, ale ne oficiální: dva shodné sběry z ní nedají VERIFIED
+    // Subdoména www.pdc.tv (omg.pdc.tv) není zdroj vůbec: zápas jen s touto citací se odmítne
     $t2 = fixture_tournament('2099:test_open_9', 'Test Open 9');
     $sub = fx_match(fx_player('Testa Alpha', 6), fx_player('Dirk Delta', 1), 'PLAYER_A', ['https://omg.pdc.tv/news/test-9']);
     $provider->set('results:' . $t2['external_code'], fx_results([$sub], 'Test Open 9'), ['https://omg.pdc.tv/news/test-9']);
-    same(1, $c->collectMatchResults((int) $t2['id'], $provider)['created']);
     $r = $c->collectMatchResults((int) $t2['id'], $provider);
-    same(1, $r['confirmed']);
-    same(0, $r['verified']);
-    same('PROVISIONAL', $db->fetch('SELECT verification_status v FROM pro_matches WHERE tournament_id = ?', [$t2['id']])['v'], 'neoficiální subdoména nestačí');
+    same(0, $r['created']);
+    same(['NO_VALID_SOURCE'], $r['rejections'][0]['reasons'], 'neexistující subdoména není zdroj');
 });
 
 test('sběr: testovací fixtures se nikdy nestanou ověřenými výsledky', function (): void {
@@ -596,6 +597,19 @@ test('startovní listina: neuzavřená listina nedává CONFIRMED, nikdo se nedo
     $provider->set('entries:' . $t['external_code'], ['schema_version' => Schemas::VERSION, 'tournament_name' => 'Test Open 1', 'list_status' => 'FINAL',
         'players' => [['name' => 'Tomáš Cihla', 'country' => 'CZE', 'status' => 'CONFIRMED', 'seed' => null]], 'source_urls' => ['https://pdpa.co.uk/fake'], 'notes' => ''], []);
     same(['NO_VALID_SOURCE'], f()->collector()->collectEntryList((int) $t['id'], $provider)['batch_reasons']);
+});
+
+test('validátor: skóre jen jednoho hráče se odmítne (PARTIAL_SCORE), samotný vítěz bez skóre projde', function (): void {
+    seed_world();
+    $t = fixture_tournament();
+    $provider = new FixtureProvider([], 'openai_web_search');
+    $provider->set('results:' . $t['external_code'], fx_results([
+        fx_match(fx_player('Testa Alpha', null), fx_player('Testo Bravo', 4), 'PLAYER_B'),
+        fx_match(fx_player('Testa Alpha', null), fx_player('Tomáš Cihla', null), 'PLAYER_A', round: 'LAST_32'),
+    ]), ['https://www.pdc.tv/news/test-1']);
+    $r = f()->collector()->collectMatchResults((int) $t['id'], $provider);
+    same(1, $r['created']);
+    same(['PARTIAL_SCORE'], $r['rejections'][0]['reasons']);
 });
 
 test('OpenAI klient: strict JSON schema, web search s doménami, citace a měření spotřeby', function (): void {
@@ -665,7 +679,7 @@ test('Ověření shodou dvou nezávislých webů: dartsdatabase + dartsorakel st
     same(1, $run($t, 'Corr Open 1', ['https://dartsorakel.com/player/profile/matches/testa-alpha'])['verified']);
     same('VERIFIED', $status($t));
     $rev = json_decode((string) $db->fetch("SELECT after_json FROM pro_data_revisions WHERE change_kind = 'VERIFY' ORDER BY id DESC LIMIT 1")['after_json'], true);
-    same(['dartsdatabase.co.uk', 'dartsorakel.com'], $rev['domains'], 'revize zaznamená, na čem ověření stojí');
+    same(['dartsdatabase', 'dartsorakel'], $rev['domains'], 'revize zaznamená feed skupiny, na kterých ověření stojí');
     same(false, $rev['official']);
     // Jeden web přes www a mail subdoménu → pořád jen jeden zdroj
     $t = fixture_tournament('2099:corr_2', 'Corr Open 2');
@@ -693,16 +707,16 @@ test('Přepočet oficiálních zdrojů: po změně official_hosts se neoprávně
     $c->collectMatchResults((int) $t['id'], $provider);
     $c->collectMatchResults((int) $t['id'], $provider);
     same('VERIFIED', $db->fetch('SELECT verification_status v FROM pro_matches')['v']);
-    same(['observations_changed' => 0, 'downgraded' => 0, 'verified' => 0], f()->collector()->reassessOfficialSources(), 'beze změny nastavení nic');
+    same(['observations_changed' => 0, 'rehashed' => 0, 'downgraded' => 0, 'verified' => 0], f()->collector()->reassessOfficialSources(), 'beze změny nastavení nic');
     // www.pdc.tv přestane být oficiální → zápas ztratí ověření, statistiky taky, a zůstane revize
     f()->settings->set('official_hosts', 'pdpa.co.uk', null);
-    same(['observations_changed' => 2, 'downgraded' => 1, 'verified' => 0], f()->collector()->reassessOfficialSources());
+    same(['observations_changed' => 2, 'rehashed' => 0, 'downgraded' => 1, 'verified' => 0], f()->collector()->reassessOfficialSources());
     same('PROVISIONAL', $db->fetch('SELECT verification_status v FROM pro_matches')['v']);
     same(0, (int) $db->fetch("SELECT COUNT(*) c FROM pro_match_statistics WHERE verification_status = 'VERIFIED'")['c']);
     same('STATUS_CHANGE', $db->fetch("SELECT change_kind k FROM pro_data_revisions WHERE entity_type = 'MATCH' ORDER BY id DESC LIMIT 1")['k']);
     // Vrácení nastavení → znovu ověřeno
     f()->settings->set('official_hosts', 'www.pdc.tv', null);
-    same(['observations_changed' => 2, 'downgraded' => 0, 'verified' => 1], f()->collector()->reassessOfficialSources());
+    same(['observations_changed' => 2, 'rehashed' => 0, 'downgraded' => 0, 'verified' => 1], f()->collector()->reassessOfficialSources());
     same('VERIFIED', $db->fetch('SELECT verification_status v FROM pro_matches')['v']);
 });
 
@@ -779,6 +793,433 @@ test('trh: hledání, filtry, stránkování a detail se zdrojem ceny', function
     same(1, $d['world_rank']);
     same('INITIAL', $d['price_history'][0]['kind']);
     throws(fn () => $m->detail((int) $season['id'], 999999), FantasyException::class, 'NOT_FOUND');
+});
+
+// ───────────────────────── Datové zdroje a automatický engine ─────────────────────────
+
+/** Kalendář sezóny 2099 ve schématu 1.1 (SMYŠLENÝ). @param list<array<string, mixed>> $tournaments */
+function fx_calendar(array $tournaments, int $season = 2099): array
+{
+    return ['schema_version' => Schemas::VERSION, 'season' => $season, 'tournaments' => $tournaments, 'notes' => 'SMYŠLENÁ testovací data'];
+}
+
+/** @return array<string, mixed> */
+function fx_event(string $name, string $category, ?string $start, ?string $end, array $urls, string $dateStatus = 'CONFIRMED', ?string $venue = 'Test Arena'): array
+{
+    return ['name' => $name, 'category' => $category, 'start_date' => $start, 'end_date' => $end, 'date_status' => $dateStatus, 'venue' => $venue, 'city' => 'Testov',
+        'country' => 'ENG', 'format' => 'LEGS', 'registration_deadline' => null, 'prize_fund_gbp' => 100000, 'status' => 'SCHEDULED', 'source_urls' => $urls];
+}
+
+test('registr zdrojů: whitelist z administrace, validace a audit; vypnutý zdroj se nehledá', function (): void {
+    $f = f();
+    ok(in_array('www.pdc.tv', $f->sources->searchDomains(), true));
+    ok(!in_array('flashscore.com', $f->sources->searchDomains(), true), 'zdroj bez povoleného web search se nehledá');
+    throws(fn () => $f->sources->update('pdc', ['domains' => 'not a domain!'], 7), FantasyException::class);
+    throws(fn () => $f->sources->update('pdc', ['kind' => 'FIXTURE'], 7), FantasyException::class);
+    $f->sources->update('dartsorakel', ['search_enabled' => 0], 7);
+    ok(!in_array('dartsorakel.com', f()->sources->searchDomains(), true));
+    same('source.update', fantasy_db()->fetch("SELECT action FROM fantasy_audit_logs ORDER BY id DESC LIMIT 1")['action']);
+    // Blog nebo neznámý web není v registru → jeho URL není platný zdroj
+    same(null, f()->sources->forUrl('https://some-darts-blog.example/post'));
+    same('dartsdatabase', f()->sources->feedGroupForUrl('https://mail.dartsdatabase.co.uk/x'), 'subdoména patří ke své doméně');
+    same('pdc', f()->sources->feedGroupForUrl('https://pdc.tv/news/x'));
+    same(null, f()->sources->forUrl('https://tv.pdc.tv/news/x'), 'www.pdc.tv nezahrnuje vymyšlené subdomény (tv.pdc.tv)');
+    same(false, f()->sources->isSearchAllowedUrl('https://omg.pdc.tv/x'));
+    same(null, f()->sources->feedGroupForUrl('https://en.wikipedia.org/wiki/X'), 'Wikipedie nepotvrzuje');
+    $plan = f()->sources->plan('results');
+    same(['dartconnect', 'pdc'], $plan['primary'], 'primární zdroje výsledků podle matice');
+});
+
+test('feed skupiny: Flashscore + Darts24 (stejný feed) neověří, Flashscore + Darts Orakel ano', function (): void {
+    seed_world();
+    $db = fantasy_db();
+    foreach (['flashscore', 'darts24'] as $code) {
+        f()->sources->update($code, ['search_enabled' => 1], null);
+    }
+    $provider = new FixtureProvider([], 'openai_web_search');
+    $c = f()->collector();
+    $run = static function (array $t, string $name, string $url) use ($provider, $c): array {
+        $provider->set('results:' . $t['external_code'], fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 2), 'PLAYER_A', [$url])], $name), [$url]);
+
+        return $c->collectMatchResults((int) $t['id'], $provider);
+    };
+    $t = fixture_tournament('2099:feed_1', 'Feed Open 1');
+    $run($t, 'Feed Open 1', 'https://www.flashscore.com/match/abc');
+    same(0, $run($t, 'Feed Open 1', 'https://www.darts24.com/match/abc')['verified'], 'dva weby jednoho feedu nejsou dva zdroje');
+    $t = fixture_tournament('2099:feed_2', 'Feed Open 2');
+    $run($t, 'Feed Open 2', 'https://www.flashscore.com/match/def');
+    same(1, $run($t, 'Feed Open 2', 'https://dartsorakel.com/match/def')['verified']);
+    $m = $db->fetch('SELECT verification_method, verified_at FROM pro_matches WHERE tournament_id = ?', [$t['id']]);
+    same('CORROBORATED', $m['verification_method']);
+    ok($m['verified_at'] !== null);
+    same(2, (int) $db->fetch("SELECT COUNT(DISTINCT domain) c FROM pro_source_citations WHERE entity_type = 'MATCH'")['c'] >= 2 ? 2 : 0, 'citace uložené s doménou');
+});
+
+test('resolver konfliktů: sekundární zdroj nepřepíše ověřený výsledek; oficiální oprava = revize a přepočet bodů', function (): void {
+    same(ConflictResolver::PROGRESS, ConflictResolver::decide(['status' => 'IN_PROGRESS', 'verification_status' => 'PROVISIONAL'], ['qualifies' => false, 'official' => false], ['qualifies' => false, 'official' => false]));
+    same(ConflictResolver::KEEP, ConflictResolver::decide(['status' => 'FINISHED', 'verification_status' => 'VERIFIED'], ['qualifies' => true, 'official' => true], ['qualifies' => true, 'official' => false]));
+    seed_world();
+    $db = fantasy_db();
+    $t = fixture_tournament();
+    $provider = new FixtureProvider([], 'openai_web_search');
+    $c = f()->collector();
+    $key = 'results:' . $t['external_code'];
+    $provider->set($key, fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 3), 'PLAYER_A')]), ['https://www.pdc.tv/news/test-1']);
+    $c->collectMatchResults((int) $t['id'], $provider);
+    $c->collectMatchResults((int) $t['id'], $provider);
+    same('VERIFIED', $db->fetch('SELECT verification_status v FROM pro_matches')['v']);
+    // Sekundární web uvádí jiné skóre → ověřený údaj zůstane, jen kontrola
+    $provider->set($key, fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 4), 'PLAYER_A', ['https://dartsdatabase.co.uk/x'])]), ['https://dartsdatabase.co.uk/x']);
+    same(1, $c->collectMatchResults((int) $t['id'], $provider)['kept']);
+    $m = $db->fetch('SELECT * FROM pro_matches');
+    same('VERIFIED', $m['verification_status']);
+    same(3, (int) $m['legs_b']);
+    same('SECONDARY_DISAGREES', $db->fetch('SELECT reason_code FROM fantasy_data_review_queue ORDER BY id DESC LIMIT 1')['reason_code']);
+    // Oficiální oprava: první sběr = rozpor, druhý shodný oficiální sběr = CORRECTION, nová revize, přepočet bodů ve frontě
+    $provider->set($key, fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 5), 'PLAYER_A')]), ['https://www.pdc.tv/news/test-1']);
+    same(1, $c->collectMatchResults((int) $t['id'], $provider)['conflicts']);
+    same(1, $c->collectMatchResults((int) $t['id'], $provider)['corrected']);
+    $m = $db->fetch('SELECT * FROM pro_matches');
+    same(5, (int) $m['legs_b']);
+    same('VERIFIED', $m['verification_status'], 'opravený výsledek je znovu ověřený');
+    same(2, (int) $m['revision']);
+    same(1, (int) $db->fetch("SELECT COUNT(*) c FROM pro_data_revisions WHERE change_kind = 'CORRECTION'")['c']);
+    ok($db->fetch("SELECT 1 FROM fantasy_sync_jobs WHERE job_type = 'calculate_fantasy_points' AND status = 'QUEUED'") !== null, 'bezpečný přepočet bodů zařazen');
+});
+
+test('statistiky: rozšířený kontrakt (first 9, 140+, 100+, checkout %), NULL ≠ 0, missing_fields a pokrytí', function (): void {
+    seed_world();
+    $t = fixture_tournament();
+    $provider = new FixtureProvider([], 'openai_web_search');
+    $a = fx_player('Testa Alpha', 6, ['average' => 101.2, '180' => 0]) + ['first_nine_average' => 110.5, 'scores_140_plus' => 7, 'scores_100_plus' => 12, 'checkout_percentage' => 46.15];
+    $provider->set('results:' . $t['external_code'], fx_results([fx_match($a, fx_player('Testo Bravo', 3), 'PLAYER_A') + ['external_id' => 'dc-123', 'scheduled_start' => '2099-02-20T13:00:00Z', 'finished_at' => '2099-02-20T13:40:00+01:00']]), ['https://www.pdc.tv/news/test-1']);
+    $r = f()->collector()->collectMatchResults((int) $t['id'], $provider);
+    same(1, $r['created']);
+    $id = (int) fantasy_db()->fetch('SELECT id FROM pro_matches')['id'];
+    $contract = f()->matchContract()->match($id);
+    $pa = $contract['player_a']['name'] === 'Testa Alpha' ? $contract['player_a'] : $contract['player_b'];
+    $pb = $contract['player_a']['name'] === 'Testa Alpha' ? $contract['player_b'] : $contract['player_a'];
+    same(110.5, $pa['first_nine_average']);
+    same(7, $pa['scores_140_plus']);
+    same(46.15, $pa['checkout_percentage']);
+    same(0, $pa['maximums_180'], 'uvedená nula zůstane nulou');
+    same(null, $pb['maximums_180'], 'neuvedená hodnota zůstane NULL');
+    ok(in_array('maximums_180', $pb['missing_fields'], true));
+    ok(!in_array('sets_won', $pb['missing_fields'], true), 'sety v legovém zápase nechybí');
+    same('dc-123', $contract['external_id']);
+    same('2099-02-20 13:00:00', $contract['scheduled_at']);
+    same('2099-02-20 12:40:00', $contract['finished_at'], 'čas v UTC');
+    same('www.pdc.tv', $contract['sources'][0]['domain']);
+    same(true, $contract['sources'][0]['official']);
+    $cov = f()->collector()->statCoverage((int) $t['id']);
+    same(1, $cov['matches']);
+    same(100.0, $cov['fields']['legs_won']);
+    same(50.0, $cov['fields']['first9_average'], 'pokrytí ukáže, co nejde bodovat u všech');
+});
+
+test('startovní listina: nové stavy, odhlášení jen jako změna, ověření z oficiální finální listiny', function (): void {
+    seed_world();
+    $t = fixture_tournament();
+    $provider = new FixtureProvider([], 'openai_web_search');
+    $doc = static fn (string $status, array $players): array => ['schema_version' => Schemas::VERSION, 'tournament_name' => 'Test Open 1', 'list_status' => $status,
+        'players' => $players, 'source_urls' => ['https://www.pdc.tv/entries/test'], 'notes' => ''];
+    $provider->set('entries:' . $t['external_code'], $doc('FINAL', [
+        ['name' => 'Testa Alpha', 'country' => 'ENG', 'status' => 'CONFIRMED', 'seed' => 1, 'entry_route' => 'Tour Card'],
+        ['name' => 'Testo Bravo', 'country' => 'NED', 'status' => 'NOT_QUALIFIED', 'seed' => null],
+        ['name' => 'Tomáš Cihla', 'country' => 'CZE', 'status' => 'CONFIRMED', 'seed' => null],
+    ]), ['https://www.pdc.tv/entries/test']);
+    $c = f()->collector();
+    same(3, $c->collectEntryList((int) $t['id'], $provider)['upserted']);
+    $db = fantasy_db();
+    $e = $db->fetch('SELECT * FROM pro_tournament_entries WHERE player_id = ?', [pid('testa-alpha')]);
+    same('VERIFIED', $e['verification_status']);
+    same('Tour Card', $e['entry_route']);
+    ok($e['last_verified_at'] !== null);
+    same('NOT_QUALIFIED', $db->fetch('SELECT status FROM pro_tournament_entries WHERE player_id = ?', [pid('testo-bravo')])['status']);
+    // Odhlášení: zdroj hlásí jen změnu; ostatní hráči zůstanou
+    $provider->set('withdrawals:' . $t['external_code'], $doc('FINAL', [['name' => 'Tomáš Cihla', 'country' => 'CZE', 'status' => 'WITHDRAWN', 'seed' => null]]), ['https://www.pdc.tv/entries/test']);
+    same(1, $c->collectEntryList((int) $t['id'], $provider, null, false, true)['changed']);
+    same('WITHDRAWN', $db->fetch('SELECT status FROM pro_tournament_entries WHERE player_id = ?', [pid('tomas-cihla')])['status']);
+    same('CONFIRMED', $db->fetch('SELECT status FROM pro_tournament_entries WHERE player_id = ?', [pid('testa-alpha')])['status']);
+    same(3, (int) $db->fetch('SELECT COUNT(*) c FROM pro_tournament_entries')['c']);
+    ok((int) $db->fetch("SELECT COUNT(*) c FROM pro_source_citations WHERE entity_type = 'ENTRY'")['c'] >= 3);
+});
+
+test('kalendář: PDPA → kontrola PDC = VERIFIED, TBC bez data, mimo sezónu odmítnuto, změna termínu přes revizi', function (): void {
+    seed_world();
+    $db = fantasy_db();
+    $fx = new FixtureProvider([], 'openai_web_search');
+    $pdpa = ['https://pdpa.co.uk/tournament-calendar-2099'];
+    $pdc = ['https://www.pdc.tv/calendar-2099'];
+    $events = static fn (array $u, string $pc2 = '2099-03-02'): array => [
+        fx_event('Test PC 1', 'PLAYERS_CHAMPIONSHIP', '2099-03-01', '2099-03-01', $u),
+        fx_event('Test PC 2', 'PLAYERS_CHAMPIONSHIP', $pc2, $pc2, $u),
+        fx_event('Test ET Open', 'EUROPEAN_TOUR', '2099-03-06', '2099-03-08', $u, venue: 'Halle'),
+        fx_event('Test Masters', 'MAJOR', '2099-03-08', '2099-03-10', $u, venue: 'Big Hall'),
+        fx_event('Test Mystery Cup', 'MAJOR', null, null, $u, 'TBC'),
+        fx_event('Old Year Open', 'EUROPEAN_TOUR', '2097-05-01', '2097-05-02', $u),
+        fx_event('Women Test', 'WOMEN', '2099-04-01', '2099-04-01', $u),
+    ];
+    $fx->set('calendar:2099@pdpa', fx_calendar($events($pdpa)), $pdpa);
+    $fx->set('calendar:2099@pdc', fx_calendar($events($pdc)), $pdc);
+    $r = f()->orchestrator($fx)->seasonCalendar(2099);
+    same(['calendar:2099@pdpa', 'calendar:2099@pdc'], $fx->asked, 'nejdřív PDPA, potom kontrola proti PDC');
+    same(6, $r['total']['created']);
+    same(6, $r['total']['confirmed']);
+    same(2, $r['total']['rejected'], 'termín mimo sezónu se odmítne (v obou bězích)');
+    $pc1 = $db->fetch("SELECT * FROM pro_tournaments WHERE name = 'Test PC 1'");
+    same('VERIFIED', $pc1['verification_status']);
+    same('2099:test_pc_1', $pc1['external_code']);
+    same(1, (int) $pc1['fantasy_eligible']);
+    same(0, (int) $db->fetch("SELECT fantasy_eligible f FROM pro_tournaments WHERE name = 'Women Test'")['f']);
+    $tbc = $db->fetch("SELECT * FROM pro_tournaments WHERE name = 'Test Mystery Cup'");
+    same(null, $tbc['start_date'], 'TBC se nikdy nedomýšlí');
+    same('PROVISIONAL', $tbc['verification_status']);
+    // Návrh kol: PC 1 + PC 2 (po sobě, stejné místo) = jedno kolo; ET a Major se překrývají
+    $p = f()->calendarImporter()->proposeGameweeks(2099);
+    same(3, count($p['gameweeks']));
+    same(['Test PC 1', 'Test PC 2'], array_column($p['gameweeks'][0]['tournaments'], 'name'));
+    same('BASIC', $p['gameweeks'][0]['scoring_profile']);
+    same(true, $p['gameweeks'][2]['is_major']);
+    same([['a' => 'Test ET Open', 'b' => 'Test Masters']], $p['overlaps']);
+    same(['Test Mystery Cup'], $p['missing_dates']);
+    $season = $db->fetch("SELECT id FROM fantasy_seasons WHERE code = '2099'");
+    same(['created' => 3, 'skipped' => 0], f()->calendarImporter()->applyProposal((int) $season['id'], 2099));
+    same(['created' => 0, 'skipped' => 3], f()->calendarImporter()->applyProposal((int) $season['id'], 2099), 'idempotentní');
+    same('DRAFT', $db->fetch('SELECT status FROM fantasy_gameweeks ORDER BY id LIMIT 1')['status']);
+    // PDC přesune PC 2: první sběr = rozpor, druhý shodný = oprava, RESCHEDULED, revize a upozornění
+    $fx->set('calendar:2099@pdc', fx_calendar($events($pdc, '2099-03-03')), $pdc);
+    $fx->set('calendar:2099@pdpa', fx_calendar($events($pdpa, '2099-03-03')), $pdpa);
+    f()->orchestrator($fx)->seasonCalendar(2099);
+    $pc2 = $db->fetch("SELECT * FROM pro_tournaments WHERE name = 'Test PC 2'");
+    same('2099-03-03', $pc2['start_date']);
+    same('RESCHEDULED', $pc2['status']);
+    same('VERIFIED', $pc2['verification_status']);
+    ok($db->fetch("SELECT 1 FROM pro_data_revisions WHERE entity_type = 'TOURNAMENT' AND entity_id = ? AND change_kind = 'CORRECTION'", [$pc2['id']]) !== null);
+    ok($db->fetch("SELECT 1 FROM fantasy_admin_alerts WHERE code = 'SCHEDULE_CHANGED'") !== null);
+});
+
+test('žebříčky: snímek, ověření dvěma sběry, neznámý hráč do kontroly (nikdy se nezaloží sám)', function (): void {
+    seed_world();
+    $db = fantasy_db();
+    $fx = new FixtureProvider([], 'openai_web_search');
+    $doc = ['schema_version' => Schemas::VERSION, 'ranking_system' => 'pdc_order_of_merit', 'as_of' => '2026-12-15', 'complete' => true,
+        'entries' => [['position' => 1, 'name' => 'Testo Bravo', 'country' => 'NED', 'prize_money_gbp' => 2000], ['position' => 2, 'name' => 'Testa Alpha', 'country' => 'ENG', 'prize_money_gbp' => 1500],
+            ['position' => 3, 'name' => 'Ghost Player', 'country' => 'ENG', 'prize_money_gbp' => 900]],
+        'source_urls' => ['https://www.pdc.tv/order-of-merit'], 'notes' => ''];
+    $fx->set('rankings:pdc_order_of_merit', $doc, ['https://www.pdc.tv/order-of-merit']);
+    $r1 = f()->orchestrator($fx)->rankings('pdc_order_of_merit');
+    same(2, $r1['total']['stored']);
+    same(1, $r1['total']['review']);
+    same('PROVISIONAL', $db->fetch("SELECT verification_status v FROM pro_player_rankings WHERE as_of = '2026-12-15' LIMIT 1")['v']);
+    f()->orchestrator($fx)->rankings('pdc_order_of_merit');
+    same(1, (int) $db->fetch("SELECT position FROM pro_player_rankings WHERE as_of = '2026-12-15' AND player_id = ?", [pid('testo-bravo')])['position']);
+    same('VERIFIED', $db->fetch("SELECT verification_status v FROM pro_player_rankings WHERE as_of = '2026-12-15' AND player_id = ?", [pid('testo-bravo')])['v']);
+    same(2, (int) $db->fetch("SELECT COUNT(*) c FROM pro_ranking_snapshots")['c']);
+    same(null, $db->fetch("SELECT id FROM pro_players WHERE slug = 'ghost-player'"), 'GPT nezakládá hráče');
+    same('UNKNOWN_PLAYER', $db->fetch("SELECT reason_code FROM fantasy_data_review_queue WHERE entity_type = 'PLAYER' LIMIT 1")['reason_code']);
+    // Neověřený sběr s jiným pořadím nepřepíše ověřené pořadí
+    $doc['entries'][0]['position'] = 5;
+    $fx->set('rankings:pdc_order_of_merit', $doc, ['https://www.pdc.tv/order-of-merit']);
+    f()->orchestrator($fx)->rankings('pdc_order_of_merit');
+    same(1, (int) $db->fetch("SELECT position FROM pro_player_rankings WHERE as_of = '2026-12-15' AND player_id = ?", [pid('testo-bravo')])['position']);
+});
+
+test('orchestrátor: primární zdroje první, sekundární jen jako fallback nebo nezávislé potvrzení', function (): void {
+    seed_world();
+    $t = fixture_tournament();
+    $f = f();
+    $plan = $f->sources->plan('results');
+    $primary = 'results:' . $t['external_code'] . '@' . implode('+', $plan['primary']);
+    $secondary = 'results:' . $t['external_code'] . '@' . implode('+', $plan['secondary']);
+    $fx = new FixtureProvider([], 'openai_web_search');
+    $fx->fail($primary, new ProviderUnavailable('Primární web nedostupný', true));
+    $url = ['https://dartsdatabase.co.uk/x'];
+    $fx->set($secondary, fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 2), 'PLAYER_A', $url)]), $url);
+    $r = $f->orchestrator($fx)->results((int) $t['id']);
+    same([$primary, $secondary], $fx->asked);
+    same(false, $r['runs'][0]['ok']);
+    same(1, $r['total']['created']);
+    same('OK', f()->sources->byCode('dartsdatabase')['availability'], 'zdroj s použitelnými daty');
+    $fx3 = new FixtureProvider([], 'openai_web_search');
+    $fx3->set('results:' . $t['external_code'], fx_results([]), ['https://www.pdc.tv/x']);
+    f()->orchestrator($fx3)->results((int) $t['id']);
+    same(1, (int) f()->sources->byCode('pdc')['failure_count'], 'citovaný zdroj bez dat se počítá jako neúspěch');
+    fantasy_db()->query("UPDATE pro_data_sources SET availability = 'DOWN', last_success_at = NULL WHERE code = 'pdc'");
+    f()->sources->recordResult('pdc', false, 'x');
+    same([], f()->sources->awake(['pdc'], 12), 'zdroj bez dat se 12 h vynechá');
+    same(['pdc'], f()->sources->awake(['pdc'], 0));
+    fantasy_db()->query("UPDATE pro_data_sources SET availability = 'OK', last_failure_at = NULL WHERE code = 'pdc'");
+    // Primární úspěch → sekundární se nevolá; corroborate → volá se i tak
+    $pdcUrl = ['https://www.pdc.tv/x'];
+    $fx2 = new FixtureProvider([], 'openai_web_search');
+    $fx2->set('results:' . $t['external_code'], fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 2), 'PLAYER_A', $pdcUrl)]), $pdcUrl);
+    f()->orchestrator($fx2)->results((int) $t['id']);
+    same(1, count($fx2->asked));
+    f()->orchestrator($fx2)->results((int) $t['id'], null, false, [], DataProvider::MODE_RESULTS, true);
+    same(3, count($fx2->asked));
+    // Žádný povolený zdroj → chyba, ne tichý úspěch
+    foreach (array_merge($plan['primary'], $plan['secondary']) as $code) {
+        f()->sources->update($code, ['search_enabled' => 0], null);
+    }
+    throws(fn () => f()->orchestrator($fx2)->results((int) $t['id']), ProviderUnavailable::class);
+});
+
+test('CRON: plánovač podle kalendáře, deduplikace, runner (úspěch, rozpočet, opakování, DEAD, další fáze)', function (): void {
+    seed_world();
+    $db = fantasy_db();
+    Clock::freeze('2099-02-20 12:00:00');
+    $t = fixture_tournament();
+    $db->query("UPDATE pro_tournaments SET status = 'IN_PROGRESS', fantasy_eligible = 1 WHERE id = ?", [$t['id']]);
+    $f = f();
+    $tick = $f->scheduler()->tick();
+    ok(in_array('sync_active_matches t:' . $t['id'], $tick['jobs'], true), 'běžící turnaj → živé výsledky');
+    ok(in_array('sync_tournament_draws t:' . $t['id'], $tick['jobs'], true));
+    same(0, f()->scheduler()->tick()['enqueued'], 'interval neuplynul → nic nového');
+    same(1, (int) $db->fetch("SELECT COUNT(*) c FROM fantasy_sync_jobs WHERE job_type = 'sync_active_matches'")['c']);
+    $fx = new FixtureProvider([], 'openai_web_search');
+    $fx->set('results:' . $t['external_code'], fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 2), 'PLAYER_A')]), ['https://www.pdc.tv/news/test-1']);
+    $job = (int) $db->fetch("SELECT id FROM fantasy_sync_jobs WHERE job_type = 'sync_active_matches'")['id'];
+    same('SUCCEEDED', f()->runner($fx)->runNow($job));
+    same(1, (int) $db->fetch('SELECT COUNT(*) c FROM pro_matches')['c']);
+    ok($db->fetch("SELECT 1 FROM fantasy_sync_jobs WHERE job_type = 'sync_match_statistics' AND status = 'QUEUED'") !== null, 'dokončený zápas → událost statistik');
+    same('SUCCEEDED', $db->fetch("SELECT last_status s FROM fantasy_sync_schedule WHERE job_type = 'sync_active_matches'")['s']);
+    // Rozpočet: úloha se přeskočí, data označí jako neaktuální, admin dostane upozornění
+    $fx->fail('results:' . $t['external_code'], new BudgetExceeded('Denní rozpočet vyčerpán.'));
+    $j2 = f()->queue->enqueue('sync_active_matches', 'manual', ['tournament_id' => (int) $t['id']])['id'];
+    same('SKIPPED', f()->runner($fx)->runNow($j2));
+    same(1, (int) $db->fetch('SELECT data_stale s FROM pro_tournaments WHERE id = ?', [$t['id']])['s']);
+    ok($db->fetch("SELECT 1 FROM fantasy_admin_alerts WHERE code = 'BUDGET_EXCEEDED'") !== null);
+    // Dočasná chyba → znovu později s odstupem; trvalá → DEAD
+    $fx->fail('results:' . $t['external_code'], new ProviderUnavailable('HTTP 503', true));
+    $j3 = f()->queue->enqueue('sync_active_matches', 'retry', ['tournament_id' => (int) $t['id']])['id'];
+    same('FAILED', f()->runner($fx)->runNow($j3));
+    $row = $db->fetch('SELECT status, run_after FROM fantasy_sync_jobs WHERE id = ?', [$j3]);
+    same('QUEUED', $row['status']);
+    same('2099-02-20 12:05:00', $row['run_after']);
+    $fx->fail('results:' . $t['external_code'], new ProviderUnavailable('Chybí licence', false));
+    $j4 = f()->queue->enqueue('sync_active_matches', 'dead', ['tournament_id' => (int) $t['id']])['id'];
+    same('DEAD', f()->runner($fx)->runNow($j4));
+    ok($db->fetch("SELECT 1 FROM fantasy_admin_alerts WHERE code = 'JOB_DEAD'") !== null);
+    // Úlohy dalších fází se nepředstírají
+    $j5 = f()->queue->enqueue('calculate_fantasy_points', 'x', ['tournament_id' => (int) $t['id']])['id'];
+    same('SKIPPED', f()->runner($fx)->runNow($j5));
+    // Pozastavená automatizace
+    f()->settings->set('automation_paused', '1', null);
+    same(true, f()->scheduler()->tick()['paused']);
+    same(true, f()->runner($fx)->run()['paused']);
+    Clock::freeze(null);
+});
+
+test('připravenost kola: bez ověřené listiny a termínu se kolo neotevře', function (): void {
+    $season = seed_world();
+    $db = fantasy_db();
+    $t = fixture_tournament();
+    $db->query("UPDATE pro_tournaments SET fantasy_eligible = 1, status = 'SCHEDULED' WHERE id = ?", [$t['id']]);
+    $gw = $db->insert('fantasy_gameweeks', ['season_id' => $season['id'], 'sequence' => 1, 'name' => 'GW1', 'status' => 'DRAFT']);
+    $db->insert('fantasy_gameweek_tournaments', ['gameweek_id' => $gw, 'tournament_id' => $t['id'], 'is_major' => 0]);
+    $r = f()->readiness()->check($gw);
+    same(false, $r['ready']);
+    ok(in_array('Test Open 1: startovní listina není zveřejněná.', $r['reasons'], true));
+    ok(in_array('Test Open 1: termín není ověřený.', $r['reasons'], true));
+    $src = (int) $db->fetch("SELECT id FROM pro_data_sources WHERE code = 'openai_web_search'")['id'];
+    foreach ($db->fetchAll('SELECT player_id FROM fantasy_player_prices WHERE season_id = ?', [$season['id']]) as $p) {
+        $db->insert('pro_tournament_entries', ['tournament_id' => $t['id'], 'player_id' => $p['player_id'], 'status' => 'CONFIRMED', 'source_id' => $src, 'verification_status' => 'PROVISIONAL']);
+    }
+    $r = f()->readiness()->check($gw);
+    ok((bool) array_filter($r['reasons'], static fn (string $x): bool => str_contains($x, 'není ověřená')), 'neověřená listina blokuje');
+    $db->query("UPDATE pro_tournament_entries SET verification_status = 'VERIFIED'");
+    $db->query("UPDATE pro_tournaments SET verification_status = 'VERIFIED' WHERE id = ?", [$t['id']]);
+    $r = f()->readiness()->check($gw);
+    ok(!array_filter($r['reasons'], static fn (string $x): bool => str_contains($x, 'listina') || str_contains($x, 'termín')), 'listina a termín v pořádku');
+    ok($r['eligible_players'] > 0);
+});
+
+test('tajné klíče: AES-256-GCM jen na serveru, admin vidí jen konec, bez FANTASY_SECRETS_KEY nejde uložit', function (): void {
+    $db = fantasy_db();
+    putenv('FANTASY_SECRETS_KEY');
+    $s = new SecretStore($db);
+    throws(fn () => $s->set('openai_api_key', 'sk-test-abcd1234', 1), FantasyException::class, 'SECRETS_KEY_MISSING');
+    putenv('FANTASY_SECRETS_KEY=' . str_repeat('ab', 32));
+    $s->set('openai_api_key', 'sk-test-abcd1234', 1);
+    same('sk-test-abcd1234', $s->get('openai_api_key'));
+    $row = $db->fetch("SELECT * FROM fantasy_secrets WHERE name = 'openai_api_key'");
+    ok(!str_contains((string) $row['ciphertext'], 'abcd1234'), 'v DB jen šifra');
+    same(['set' => true, 'origin' => 'administrace', 'hint' => '…1234'], array_intersect_key($s->status('openai_api_key'), ['set' => 1, 'origin' => 1, 'hint' => 1]));
+    // Jiný klíč serveru → hodnota nejde dešifrovat (a nespadne)
+    putenv('FANTASY_SECRETS_KEY=' . str_repeat('cd', 32));
+    same(null, $s->get('openai_api_key'));
+    putenv('FANTASY_SECRETS_KEY');
+    throws(fn () => $s->set('unknown', 'x', 1), InvalidArgumentException::class);
+});
+
+test('cache a deduplikace: stejný dotaz v okně TTL se nezaplatí podruhé', function (): void {
+    seed_world();
+    $t = fixture_tournament();
+    $f = f();
+    $client = $f->openAiClient();
+    $calls = 0;
+    $client->setTransport(function (array $body) use (&$calls): array {
+        $calls++;
+        ok($body['tools'][0]['user_location']['country'] === 'GB', 'poloha web searche GB');
+
+        return ['status' => 'completed', 'usage' => ['input_tokens' => 1000, 'output_tokens' => 100],
+            'output' => [['type' => 'web_search_call', 'action' => ['sources' => [['url' => 'https://www.pdc.tv/news/test-1']]]],
+                ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode(fx_results([]), JSON_UNESCAPED_UNICODE), 'annotations' => []]]]]];
+    });
+    $p = $f->openAiProvider($client)->withSources(['pdc']);
+    $p->matchResults($t);
+    $p->matchResults($t);
+    same(1, $calls);
+    same(1, (int) fantasy_db()->fetch('SELECT COUNT(*) c FROM fantasy_api_usage')['c']);
+    same(1, (int) fantasy_db()->fetch('SELECT hits FROM fantasy_data_cache')['hits']);
+    // Jiný rozsah zdrojů = jiný dotaz
+    $f->openAiProvider($client)->withSources(['pdpa'])->matchResults($t);
+    same(2, $calls);
+});
+
+test('DartConnect API: bez licence a tokenu nedostupné, orchestrátor ho přeskočí', function (): void {
+    $f = f();
+    $api = new \App\Fantasy\Data\DartConnectApiProvider($f->sources, $f->secrets);
+    same(false, $api->available());
+    ok(str_contains((string) $api->unavailableReason(), 'licenc'));
+    throws(fn () => $api->entryList(['id' => 1]), ProviderUnavailable::class);
+});
+
+test('administrace dat: licence hlídá automatizaci, ruční ověření s poznámkou, hráče zakládá admin, nastavení a audit', function (): void {
+    seed_world();
+    $f = f();
+    $a = new \App\Fantasy\Admin\DataAdmin($f);
+    throws(fn () => $a->updateSource(9, 'dartsorakel', ['license_status' => 'UNKNOWN', '__present_automation_allowed' => '1', 'automation_allowed' => '1']), FantasyException::class, 'LICENSE_NOT_ALLOWED');
+    $a->updateSource(9, 'dartsorakel', ['license_status' => 'UNKNOWN', 'priority' => '41', '__present_search_enabled' => '1']);
+    same(0, (int) f()->sources->byCode('dartsorakel')['search_enabled'], 'nezaškrtnuté = vypnuto');
+    same(41, (int) f()->sources->byCode('dartsorakel')['priority']);
+    // Ruční ověření vyžaduje poznámku se zdrojem a zapíše revizi s autorem
+    $t = fixture_tournament();
+    $fx = new FixtureProvider([], 'openai_web_search');
+    $fx->set('results:' . $t['external_code'], fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 2), 'PLAYER_A')]), ['https://www.pdc.tv/news/test-1']);
+    f()->collector()->collectMatchResults((int) $t['id'], $fx);
+    $mid = (int) fantasy_db()->fetch('SELECT id FROM pro_matches')['id'];
+    throws(fn () => $a->verifyMatch(9, $mid, ''), FantasyException::class, 'NOTE_REQUIRED');
+    $a->verifyMatch(9, $mid, 'Ověřeno podle https://www.pdc.tv/news/test-1');
+    $m = fantasy_db()->fetch('SELECT verification_status, verification_method FROM pro_matches WHERE id = ?', [$mid]);
+    same(['verification_status' => 'VERIFIED', 'verification_method' => 'ADMIN'], $m);
+    same('ADMIN', fantasy_db()->fetch("SELECT actor FROM pro_data_revisions WHERE entity_id = ? AND change_kind = 'VERIFY'", [$mid])['actor']);
+    // Přepočet ověření nesahá na ruční ověření
+    f()->collector()->reassessOfficialSources();
+    same('VERIFIED', fantasy_db()->fetch('SELECT verification_status v FROM pro_matches WHERE id = ?', [$mid])['v']);
+    // Neznámý hráč: založí ho admin z fronty
+    $src = (int) fantasy_db()->fetch("SELECT id FROM pro_data_sources WHERE code = 'openai_web_search'")['id'];
+    $rid = fantasy_db()->insert('fantasy_data_review_queue', ['entity_type' => 'PLAYER', 'reason_code' => 'UNKNOWN_PLAYER', 'reason' => 'x', 'payload_json' => json_encode(['name' => 'Nova Hráčka', 'country' => 'CZE']), 'source_id' => $src]);
+    $pid = $a->createPlayer(9, $rid);
+    same('Nova Hráčka', fantasy_db()->fetch('SELECT display_name FROM pro_players WHERE id = ?', [$pid])['display_name']);
+    same('RESOLVED', fantasy_db()->fetch('SELECT status FROM fantasy_data_review_queue WHERE id = ?', [$rid])['status']);
+    // Nastavení: jen datová část, herní přepínač game_open se tu nemění
+    same(1, $a->saveSettings(9, ['daily_budget_usd' => '3', 'game_open' => '1', '__present_game_open' => '1']));
+    same(3.0, f()->settings->float('daily_budget_usd'));
+    same(false, f()->settings->bool('game_open'));
+    ok(!array_key_exists('game_open', $a->settings()['schema']));
+    same(1, (int) fantasy_db()->fetch("SELECT COUNT(*) c FROM fantasy_audit_logs WHERE action = 'match.verify' AND actor_user_id = 9")['c']);
 });
 
 // ───────────────────────── Běh ─────────────────────────

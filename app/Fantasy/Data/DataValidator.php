@@ -33,10 +33,22 @@ final class DataValidator
     /** Neexistující zavření (bogey numbers) a horní mez. */
     private const IMPOSSIBLE_CHECKOUTS = [159, 162, 163, 165, 166, 168, 169];
 
-    private const STAT_KEYS = ['legs_won', 'sets_won', 'average', 'maximums_180', 'checkouts_100_169', 'checkouts_170', 'highest_checkout', 'nine_darters'];
+    public const STAT_KEYS = ['legs_won', 'sets_won', 'average', 'first_nine_average', 'maximums_180', 'scores_140_plus', 'scores_100_plus',
+        'checkouts_100_169', 'checkouts_170', 'highest_checkout', 'checkout_percentage', 'nine_darters'];
 
-    public function __construct(private readonly PlayerMatcher $matcher, private readonly FantasySettings $settings)
+    /** Statistiky s desetinnou hodnotou a jejich věrohodný rozsah (nastavení / pevná mez). */
+    private const FLOAT_STATS = ['average', 'first_nine_average', 'checkout_percentage'];
+
+    public function __construct(
+        private readonly PlayerMatcher $matcher,
+        private readonly FantasySettings $settings,
+        private readonly SourceRegistry $registry,
+    ) {
+    }
+
+    public function registry(): SourceRegistry
     {
+        return $this->registry;
     }
 
     /**
@@ -121,17 +133,178 @@ final class DataValidator
             }
             $players[] = [
                 'status' => $status, 'reasons' => $reasons, 'player_id' => $m['player_id'],
-                'entry_status' => in_array($entry, ['CONFIRMED', 'WITHDRAWN', 'UNCONFIRMED'], true) ? $entry : null,
-                'seed' => isset($p['seed']) && is_int($p['seed']) && $p['seed'] > 0 ? $p['seed'] : null, 'raw' => $p,
+                'entry_status' => in_array($entry, Schemas::ENTRY_STATUSES, true) ? $entry : null,
+                'seed' => isset($p['seed']) && is_int($p['seed']) && $p['seed'] > 0 ? $p['seed'] : null,
+                'entry_route' => is_string($p['entry_route'] ?? null) ? mb_substr(trim($p['entry_route']), 0, 48) : null, 'raw' => $p,
             ];
         }
 
         return ['batch_ok' => true, 'batch_reasons' => [], 'list_status' => $listStatus, 'players' => $players, 'sources' => $sources];
     }
 
+    /**
+     * Kalendář sezóny. Termín se přijme jen jako CONFIRMED se zdrojem; odhad nebo „TBC“ se uloží bez data.
+     *
+     * @param array{data: array<string, mixed>, citations: list<string>} $result
+     * @return array{batch_ok: bool, batch_reasons: list<string>, items: list<array{status: string, reasons: list<string>, row: array<string, mixed>|null, sources: list<string>, has_official: bool, raw: array<string, mixed>}>}
+     */
+    public function seasonCalendar(int $season, array $result): array
+    {
+        $data = $result['data'];
+        if (($data['schema_version'] ?? null) !== Schemas::VERSION || !is_array($data['tournaments'] ?? null)) {
+            return ['batch_ok' => false, 'batch_reasons' => ['INVALID_STRUCTURE'], 'items' => []];
+        }
+        if ((int) ($data['season'] ?? 0) !== $season) {
+            return ['batch_ok' => false, 'batch_reasons' => ['SEASON_MISMATCH'], 'items' => []];
+        }
+        // Sezóna PDC začíná MS v prosinci předchozího roku
+        $from = ($season - 1) . '-11-01';
+        $to = $season . '-12-31';
+        $items = [];
+        $seen = [];
+        foreach ($data['tournaments'] as $t) {
+            if (!is_array($t)) {
+                $items[] = ['status' => self::REJECTED, 'reasons' => ['INVALID_STRUCTURE'], 'row' => null, 'sources' => [], 'has_official' => false, 'raw' => []];
+                continue;
+            }
+            $reasons = [];
+            [$sources, $official] = $this->sources((array) ($t['source_urls'] ?? []), $result['citations']);
+            if ($sources === []) {
+                $reasons[] = 'NO_VALID_SOURCE';
+            }
+            $name = trim((string) ($t['name'] ?? ''));
+            if ($name === '' || mb_strlen($name) > 160) {
+                $reasons[] = 'INVALID_NAME';
+            }
+            $category = (string) ($t['category'] ?? '');
+            if (!in_array($category, Schemas::CALENDAR_CATEGORIES, true)) {
+                $reasons[] = 'INVALID_CATEGORY';
+            }
+            $dateStatus = (string) ($t['date_status'] ?? 'TBC');
+            $start = $this->isoDate($t['start_date'] ?? null);
+            $end = $this->isoDate($t['end_date'] ?? null) ?? $start;
+            if ($dateStatus === 'CONFIRMED') {
+                if ($start === null) {
+                    $reasons[] = 'MISSING_DATE';
+                } elseif ($start < $from || $start > $to) {
+                    $reasons[] = 'DATE_OUTSIDE_SEASON';
+                } elseif ($end < $start || (new \DateTimeImmutable($start))->diff(new \DateTimeImmutable((string) $end))->days > 24) {
+                    $reasons[] = 'INVALID_DATE_RANGE';
+                }
+            } else {
+                // Nepotvrzený termín se nikdy neuloží jako datum
+                $start = null;
+                $end = null;
+            }
+            $deadline = $this->isoDate($t['registration_deadline'] ?? null);
+            if ($deadline !== null && $start !== null && $deadline > $start) {
+                $deadline = null;
+            }
+            $prize = $t['prize_fund_gbp'] ?? null;
+            $prize = is_int($prize) && $prize > 0 && $prize <= 50_000_000 ? $prize : null;
+            $key = Text::normalizeName($name);
+            if ($key !== '' && isset($seen[$key])) {
+                $reasons[] = 'DUPLICATE_IN_BATCH';
+            }
+            $seen[$key] = true;
+            $format = (string) ($t['format'] ?? 'UNKNOWN');
+            $status = (string) ($t['status'] ?? 'SCHEDULED');
+            $row = $reasons !== [] ? null : [
+                'name' => $name, 'category' => $category, 'start_date' => $start, 'end_date' => $end, 'date_status' => $dateStatus,
+                'venue' => $this->shortText($t['venue'] ?? null, 160), 'city' => $this->shortText($t['city'] ?? null, 120),
+                'country_code' => $this->iso3($t['country'] ?? null), 'format_type' => in_array($format, ['LEGS', 'SETS', 'MIXED', 'UNKNOWN'], true) ? $format : 'UNKNOWN',
+                'registration_deadline' => $deadline, 'prize_fund_gbp' => $prize,
+                'status' => in_array($status, ['SCHEDULED', 'RESCHEDULED', 'POSTPONED', 'CANCELLED', 'IN_PROGRESS', 'COMPLETED'], true) ? $status : 'SCHEDULED',
+            ];
+            $items[] = ['status' => $reasons === [] ? self::ACCEPTED : self::REJECTED, 'reasons' => $reasons, 'row' => $row, 'sources' => $sources, 'has_official' => $official, 'raw' => $t];
+        }
+
+        return ['batch_ok' => true, 'batch_reasons' => [], 'items' => $items];
+    }
+
+    /**
+     * Žebříček / seznam Tour Card. Neznámý hráč se nikdy nepřiřadí odhadem.
+     *
+     * @param array{data: array<string, mixed>, citations: list<string>} $result
+     * @return array{batch_ok: bool, batch_reasons: list<string>, as_of: string|null, complete: bool, sources: list<string>, has_official: bool, entries: list<array{status: string, reasons: list<string>, player_id: int|null, position: int, amount: int|null, name: string, country: string|null}>}
+     */
+    public function rankings(string $system, array $result): array
+    {
+        $data = $result['data'];
+        $empty = ['as_of' => null, 'complete' => false, 'sources' => [], 'has_official' => false, 'entries' => []];
+        if (($data['schema_version'] ?? null) !== Schemas::VERSION || !is_array($data['entries'] ?? null)) {
+            return ['batch_ok' => false, 'batch_reasons' => ['INVALID_STRUCTURE']] + $empty;
+        }
+        if (($data['ranking_system'] ?? null) !== $system) {
+            return ['batch_ok' => false, 'batch_reasons' => ['RANKING_SYSTEM_MISMATCH']] + $empty;
+        }
+        [$sources, $official] = $this->sources((array) ($data['source_urls'] ?? []), $result['citations']);
+        $asOf = $this->isoDate($data['as_of'] ?? null);
+        $batch = [];
+        if ($sources === []) {
+            $batch[] = 'NO_VALID_SOURCE';
+        }
+        if ($asOf === null || $asOf > \App\Fantasy\Support\Clock::now()->modify('+1 day')->format('Y-m-d')) {
+            $batch[] = 'INVALID_AS_OF';
+        }
+        if ($batch !== []) {
+            return ['batch_ok' => false, 'batch_reasons' => $batch] + $empty;
+        }
+        $isList = $system === 'tour_card_holders';
+        $entries = [];
+        $positions = [];
+        $players = [];
+        foreach ($data['entries'] as $i => $e) {
+            $name = trim((string) ($e['name'] ?? ''));
+            $pos = $isList ? $i + 1 : ($e['position'] ?? null);
+            $reasons = [];
+            if (!is_int($pos) || $pos < 1 || $pos > 5000) {
+                $reasons[] = 'INVALID_POSITION';
+                $pos = 0;
+            } elseif (!$isList && isset($positions[$pos])) {
+                // Dělené pořadí je v Order of Merit možné jen při stejné částce
+                $prev = $entries[$positions[$pos]];
+                if ($prev['amount'] === null || $prev['amount'] !== ($e['prize_money_gbp'] ?? null)) {
+                    $reasons[] = 'DUPLICATE_POSITION';
+                }
+            }
+            $amount = $e['prize_money_gbp'] ?? null;
+            $amount = is_int($amount) && $amount >= 0 ? $amount : null;
+            $country = $this->iso3($e['country'] ?? null);
+            $m = $this->matcher->match($name, $country);
+            $status = $m['status'] === PlayerMatcher::MATCHED ? self::ACCEPTED : self::MANUAL_REVIEW;
+            if ($m['status'] !== PlayerMatcher::MATCHED) {
+                $reasons[] = $m['status'] . '_PLAYER';
+            }
+            if ($m['player_id'] !== null && isset($players[$m['player_id']])) {
+                $reasons[] = 'DUPLICATE_PLAYER';
+            }
+            if (array_intersect($reasons, ['INVALID_POSITION', 'DUPLICATE_POSITION', 'DUPLICATE_PLAYER']) !== []) {
+                $status = self::REJECTED;
+            }
+            if ($m['player_id'] !== null) {
+                $players[$m['player_id']] = true;
+            }
+            $positions[$pos] = count($entries);
+            $entries[] = ['status' => $status, 'reasons' => $reasons, 'player_id' => $m['player_id'], 'position' => $pos, 'amount' => $amount, 'name' => $name, 'country' => $country, 'match' => $m['status']];
+        }
+
+        return ['batch_ok' => true, 'batch_reasons' => [], 'as_of' => $asOf, 'complete' => (bool) ($data['complete'] ?? false), 'sources' => $sources, 'has_official' => $official, 'entries' => $entries];
+    }
+
     /** Kanonický otisk výsledku (nezávislý na pořadí hráčů ve zdroji). @param array<string, mixed> $m */
     public static function contentHash(array $m): string
     {
+        // Chybějící statistika (NULL) se do otisku nepočítá: nové pole ve schématu tak nezmění otisk starších pozorování
+        $strip = static fn (?array $s): ?array => $s === null ? null : array_filter($s, static fn ($v): bool => $v !== null);
+        $m['stats_a'] = $strip($m['stats_a'] ?? null);
+        $m['stats_b'] = $strip($m['stats_b'] ?? null);
+        if (is_array($m['stats_a'])) {
+            ksort($m['stats_a']);
+        }
+        if (is_array($m['stats_b'])) {
+            ksort($m['stats_b']);
+        }
         $canon = [
             'r' => $m['round_code'], 's' => $m['status'], 't' => $m['result_type'], 'f' => $m['format'],
             'bl' => $m['best_of_legs'], 'bs' => $m['best_of_sets'],
@@ -260,6 +433,10 @@ final class DataValidator
             'stats_a' => $a['stats'],
             'stats_b' => $b['stats'] ?? null,
             'winner' => $winner,
+            // Metadata mimo otisk výsledku
+            'external_id' => is_string($raw['external_id'] ?? null) && preg_match('/^[A-Za-z0-9_\-:.]{1,128}$/', $raw['external_id']) === 1 ? $raw['external_id'] : null,
+            'scheduled_at' => $this->dateTimeIn($raw['scheduled_start'] ?? null, $tournament),
+            'finished_at' => $status === 'FINISHED' ? $this->dateTimeIn($raw['finished_at'] ?? null, $tournament) : null,
         ];
         $match['match_key'] = self::matchKey((int) $tournament['id'], $round, $a['id'], $b['id'] ?? null);
         $match['content_hash'] = self::contentHash($match);
@@ -281,15 +458,21 @@ final class DataValidator
                 $out[$k] = null;
                 continue;
             }
-            if ($k === 'average') {
+            if (in_array($k, self::FLOAT_STATS, true)) {
                 if (!is_int($v) && !is_float($v)) {
-                    $reasons[] = 'INVALID_AVERAGE';
+                    $reasons[] = 'INVALID_' . strtoupper($k);
                     $out[$k] = null;
                     continue;
                 }
                 $v = round((float) $v, 2);
-                if ($v < $this->settings->float('average_min') || $v > $this->settings->float('average_max')) {
-                    $reasons[] = 'AVERAGE_OUT_OF_RANGE';
+                [$min, $max] = match ($k) {
+                    'average' => [$this->settings->float('average_min'), $this->settings->float('average_max')],
+                    // First 9 bývá vyšší než průměr zápasu; 180 = devět šipek za 180
+                    'first_nine_average' => [$this->settings->float('average_min'), 180.0],
+                    default => [0.0, 100.0],
+                };
+                if ($v < $min || $v > $max) {
+                    $reasons[] = strtoupper($k) . '_OUT_OF_RANGE';
                 }
                 $out[$k] = $v;
                 continue;
@@ -333,8 +516,14 @@ final class DataValidator
         $best = $format === 'SETS' ? $bestSets : $bestLegs;
         $wa = $a[$key];
         $wb = $b[$key];
-        if ($wa === null || $wb === null) {
+        if ($wa === null && $wb === null) {
             // Vítěz je známý, skóre ne: BASIC bez legů (statistiky zůstanou NULL)
+            return;
+        }
+        if ($wa === null || $wb === null) {
+            // Skóre jen jednoho hráče = neúplný nebo špatně přečtený výsledek
+            $reasons[] = 'PARTIAL_SCORE';
+
             return;
         }
         if ($wa === $wb) {
@@ -359,13 +548,6 @@ final class DataValidator
         }
     }
 
-    /**
-     * Povolené jen URL, které: jsou http(s), z povolené domény a poskytovatel je opravdu otevřel / citoval.
-     *
-     * @param list<mixed> $urls
-     * @param list<string> $citations
-     * @return array{0: list<string>, 1: bool}
-     */
     /** Oficiální zdroj = přesný host z official_hosts; subdomény (omg.pdc.tv…) se nepočítají. */
     public function isOfficialUrl(string $url): bool
     {
@@ -375,26 +557,25 @@ final class DataValidator
         return $host !== '' && in_array($host, $hosts, true);
     }
 
-    /** Do které nezávislé domény z corroborating_domains URL patří (subdoména = stejná doména), jinak null. */
-    public function corroboratingDomain(string $url): ?string
+    /**
+     * Nezávislý zdroj pro ověření shodou = feed skupina z registru (Flashscore, Livesport a Darts24 jsou jedna skupina).
+     * Null, když se zdroj do shody nepočítá (Wikipedie, odvozené žebříčky, vypnutý zdroj).
+     */
+    public function corroboratingGroup(string $url): ?string
     {
-        $host = (string) preg_replace('/^www\./', '', strtolower((string) parse_url(trim($url), PHP_URL_HOST)));
-        if ($host === '') {
-            return null;
-        }
-        foreach ($this->settings->list('corroborating_domains') as $d) {
-            $d = (string) preg_replace('/^www\./', '', strtolower(trim($d)));
-            if ($d !== '' && ($host === $d || str_ends_with($host, '.' . $d))) {
-                return $d;
-            }
-        }
-
-        return null;
+        return $this->registry->feedGroupForUrl($url);
     }
 
-    private function sources(array $urls, array $citations): array
+    /**
+     * Povolené jen URL, které: jsou http(s), patří aktivnímu zdroji povolenému pro web search
+     * a poskytovatel je opravdu otevřel / citoval.
+     *
+     * @param list<mixed> $urls
+     * @param list<string> $citations
+     * @return array{0: list<string>, 1: bool}
+     */
+    public function sources(array $urls, array $citations): array
     {
-        $allowed = $this->settings->list('allowed_domains');
         $cited = [];
         foreach ($citations as $c) {
             $cited[$this->canonUrl($c)] = true;
@@ -405,8 +586,7 @@ final class DataValidator
             if (!is_string($u) || !preg_match('#^https?://#i', $u)) {
                 continue;
             }
-            $host = strtolower((string) parse_url($u, PHP_URL_HOST));
-            if (!$this->domainIn($host, $allowed) || !isset($cited[$this->canonUrl($u)])) {
+            if (!$this->registry->isSearchAllowedUrl($u) || !isset($cited[$this->canonUrl($u)])) {
                 continue;
             }
             $ok[] = $u;
@@ -432,20 +612,6 @@ final class DataValidator
         }
 
         return strtolower((string) preg_replace('/^www\./', '', $p['host'])) . rtrim((string) ($p['path'] ?? ''), '/') . $query;
-    }
-
-    /** @param list<string> $domains */
-    private function domainIn(string $host, array $domains): bool
-    {
-        $host = (string) preg_replace('/^www\./', '', $host);
-        foreach ($domains as $d) {
-            $d = (string) preg_replace('/^www\./', '', strtolower(trim($d)));
-            if ($host === $d || str_ends_with($host, '.' . $d)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function sameTournament(string $expected, string $got): bool
@@ -484,6 +650,43 @@ final class DataValidator
         $to = (new \DateTimeImmutable((string) $end))->modify('+1 day')->format('Y-m-d');
 
         return $date >= $from && $date <= $to;
+    }
+
+    /** ISO 8601 čas převedený na UTC; jen v okně turnaje ±2 dny, jinak null (čas se nikdy nedomýšlí). */
+    private function dateTimeIn(mixed $v, array $tournament): ?string
+    {
+        if (!is_string($v) || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})?$/', $v) !== 1) {
+            return null;
+        }
+        try {
+            $t = (new \DateTimeImmutable($v, new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone('UTC'));
+        } catch (\Exception) {
+            return null;
+        }
+        $day = $t->format('Y-m-d');
+        $from = isset($tournament['start_date']) ? (new \DateTimeImmutable((string) $tournament['start_date']))->modify('-2 days')->format('Y-m-d') : null;
+        $to = isset($tournament['end_date']) ? (new \DateTimeImmutable((string) $tournament['end_date']))->modify('+2 days')->format('Y-m-d') : null;
+        if (($from !== null && $day < $from) || ($to !== null && $day > $to)) {
+            return null;
+        }
+
+        return $t->format('Y-m-d H:i:s');
+    }
+
+    private function isoDate(mixed $v): ?string
+    {
+        if (!is_string($v) || preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m) !== 1 || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return null;
+        }
+
+        return $v;
+    }
+
+    private function shortText(mixed $v, int $max): ?string
+    {
+        $v = is_string($v) ? trim(strip_tags($v)) : '';
+
+        return $v === '' ? null : mb_substr($v, 0, $max);
     }
 
     private function posInt(mixed $v): ?int

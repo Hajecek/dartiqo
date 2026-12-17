@@ -135,7 +135,7 @@ erDiagram
     fantasy_sync_jobs ||--o{ fantasy_sync_logs : ""
 ```
 
-Plné definice jsou v `database/fantasy/migrations/0001–0009`. Obsahují 68 tabulek, FK, unikátní klíče, indexy, `CHECK` omezení a triggery.
+Plné definice jsou v `database/fantasy/migrations/0001–0012`. Obsahují 76 tabulek, FK, unikátní klíče, indexy, `CHECK` omezení a triggery.
 
 | Migrace | Obsah |
 |---|---|
@@ -148,6 +148,9 @@ Plné definice jsou v `database/fantasy/migrations/0001–0009`. Obsahují 68 ta
 | 0007_reference_seed | Zdroje dat (licence PDC/PDPA/DartConnect **neověřené**, automatizace vypnutá), kategorie, role, karty, bodovací profily BASIC/ADVANCED v1, úspěchy |
 | 0008_rate_limits | Rate limit API |
 | 0009_match_observations | Nezávislá pozorování výsledku (podklad pro VERIFIED / CONFLICT) |
+| 0010_import_raw_payload | Model, citace a surová odpověď u každého importu |
+| 0011_data_sources | Registr zdrojů (úroveň, priorita, domény, feed skupina, dostupnost), matice priorit, citace s doménou, snímky žebříčků, plán úloh, cache odpovědí, šifrované klíče, upozornění admina; rozšířené statistiky a metadata turnajů |
+| 0012_tournament_observations | Pozorování termínů turnajů (ověření kalendáře jako u výsledků) |
 
 ---
 
@@ -167,9 +170,15 @@ Plné definice jsou v `database/fantasy/migrations/0001–0009`. Obsahují 68 ta
 | `Economy\Ledger` | 1 | Append-only účetnictví se zámkem a idempotencí |
 | `Data\OpenAiResponsesClient` | 0 | Responses API + web_search + strict schema, retry/backoff, měření a rozpočet |
 | `Data\UsageMeter` | 0 | Spotřeba a cena, denní/měsíční limit, throttling nad 80 % (jen prioritní úlohy) |
-| `Data\DataProvider` (+ `OpenAiWebSearchProvider`, `FixtureProvider`) | 0 | Adaptér poskytovatelů |
-| `Data\DataValidator` | 0 | Validace výsledků a startovních listin |
-| `Data\FantasyDataCollector` | 0 | Sběr, zápis, pozorování, ověření, konflikty, ruční kontrola |
+| `Data\DataProvider` / `ScopedProvider` (+ `OpenAiWebSearchProvider`, `FixtureProvider`, `DartConnectApiProvider`) | 0–2 | Adaptér poskytovatelů; web search omezitelný na zdroje z registru |
+| `Data\SourceRegistry` | 2 | Whitelist zdrojů, feed skupiny, matice priorit, plán hledání, dostupnost |
+| `Data\DataValidator` | 0–2 | Validace výsledků, statistik, listin, kalendáře a žebříčků |
+| `Data\FantasyDataCollector` + `ImportJournal` + `ConflictResolver` | 0–2 | Sběr, zápis, pozorování, citace, ověření, opravy, ruční kontrola |
+| `Data\DataOrchestrator` | 2 | Primární zdroje → sekundární fallback / nezávislé potvrzení |
+| `Data\SeasonCalendarImporter`, `RankingImporter` | 2 | Kalendář (+ návrh kol, překryvy), žebříčky a Tour Card |
+| `Data\GameweekReadiness`, `MatchContract`, `DataCache` | 2 | Smí se kolo otevřít, jednotný kontrakt zápasu, cache a deduplikace dotazů |
+| `Automation\JobScheduler`, `JobRunner`, `JobQueue` | 2 | CRON: plán, fronta, zámky, retry, DEAD, rozpočet |
+| `Support\SecretStore`, `Admin\DataAdmin` | 2 | Šifrované API klíče, administrace datových zdrojů |
 | `GameweekEngine`, `TeamBuilder`, `TransferService`, `RotationEngine`, `LineupLocker` | 3 | Další fáze (tabulky připravené) |
 | `ScoringEngine`, `PriceEngine`, `RewardEngine`, `LeaderboardService` | 4 | Další fáze |
 
@@ -288,7 +297,11 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 | R7 | Duplicita OpenAI klienta (Radar × Fantasy) | Údržba | Později vytáhnout společné rozhraní. Teď oddělené kvůli samostatným rozpočtům a nastavení. |
 | R8 | Triggery v produkci s binlogem | Založení triggeru může vyžadovat `SUPER` / `log_bin_trust_function_creators` | Ověřit na produkční MariaDB před nasazením migrací. |
 | R9 | Web search s filtrem `pdc.tv` vrací neexistující subdomény (`omg.pdc.tv`, `store.pdc.tv` apod.) | Citace by vedly na neexistující hosty, případně by je validátor uznal za oficiální | **Vyřešeno:** `allowed_domains` obsahuje `www.pdc.tv` místo `pdc.tv`, oficiální zdroj = přesný host z `official_hosts` |
-| R10 | Oficiální web PDC není dostupný přes web search | Bez oficiální citace by žádný výsledek nedosáhl VERIFIED | **Vyřešeno:** VERIFIED i shodou ≥ 2 různých nezávislých webů (`corroborating_domains`: dartsdatabase.co.uk, dartsorakel.com, dartconnect.com, pdpa.co.uk) ve ≥ 2 sbězích. Wikipedie se nepočítá, data přebírá. |
+| R10 | Oficiální web PDC není dostupný přes web search | Bez oficiální citace by žádný výsledek nedosáhl VERIFIED | **Vyřešeno:** VERIFIED i shodou ≥ 2 různých nezávislých feed skupin z registru zdrojů ve ≥ 2 sbězích. Wikipedie se nepočítá, data přebírá. |
+| R11 | Licence všech zdrojů (PDC, PDPA, DartConnect, Darts Orakel, Darts Database, Flashscore/Livesport/Darts24, Mastercaller, Darts Rankings, Darters) jsou **neověřené** | Právní riziko | Web search citací veřejných stránek je zapnutý jen u zdrojů, které už fáze 0 používala; automatizace (API, přímé stahování) jde zapnout jen s licencí ALLOWED. Podmínky musí posoudit člověk (ideálně právník) před veřejným spuštěním. |
+| R12 | DartConnect API (`public-api.dartconnect.com`) přesměrovává na přihlášení, kontrakt není veřejný | Detailní statistiky jen přes web search | Adaptér připravený a vypnutý; mapování až s licencí a dokumentací od DartConnect. Přístup se neobchází. |
+| R13 | Živý polling po 15 min je při 25 USD/měsíc drahý | Rozpočet se vyčerpá během velkých turnajů | Výchozí intervaly + cache + throttling; po vyčerpání úlohy SKIPPED, data označená jako neaktuální, admin dostane upozornění. Odhad nákladů je v administraci (Plán a fronta). |
+| R14 | Doména `pdc.tv` v registru by pustila i vymyšlené subdomény (`tv.pdc.tv`) | Neoprávněná shoda zdrojů | **Vyřešeno:** doména zapsaná s `www.` platí jen pro přesný host; test hlídá `tv.pdc.tv`. Na dev DB to vrátilo 3 čtvrtfinále PC 34 z VERIFIED na PROVISIONAL. |
 
 ---
 
@@ -298,12 +311,12 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 |---|---|---|
 | 0 Data Feasibility | **hotovo, PoC proběhl (sběr po kolech)** | Kontrakty, OpenAI klient, validátor, collector, rozpočet |
 | 1 Foundation | **hotovo** | DB, migrace, import, sezóny, kategorie, ceny, klub, ledger, API |
-| 2 Data Engine | další | `fantasy-cron.php` nad `fantasy_sync_jobs` (zámky, retry, DLQ), import kalendáře 2027, startovní listiny, výsledky během turnaje, admin fronta kontroly |
+| 2 Data Engine | **hotovo** (kap. 11) | Registr zdrojů, orchestrátor, kalendář, žebříčky, listiny, losování, výsledky, statistiky, ověření, CRON, administrace datových zdrojů |
 | 3 Fantasy Core | | Gameweek Engine (stavový automat), Team Builder, přestupy, povinné výměny, rotace, uzamykání |
 | 4 Economy & Scoring | | Scoring Engine (BASIC/ADVANCED, normalizace, pořadí bonusů), Price Engine, odměny, žebříčky |
 | 5 Fantasy UI | | iOS `Features/Fantasy`: onboarding, dashboard, My Team, trh, Gameweek Center |
 | 6 Community | | Ligy, sdílení, profil, notifikace |
-| 7 Admin Center | | `/app/admin/fantasy` |
+| 7 Admin Center | část hotová | `/app/admin/fantasy` – datové zdroje hotové; zbývá správa kol, sezón, bodování, cen |
 | 8 Historical Testing | | Simulace sezóny 2026 a balancování (R1!) |
 | 9 Advanced | | Karty, Scout, mise, trofeje, Hall of Fame, H2H, Premier League Fantasy |
 
@@ -315,6 +328,91 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 php scripts/fantasy-setup-db.php          # jednorázově (admin DB), heslo z FANTASY_DB_PASSWORD
 php scripts/fantasy-migrate.php
 php scripts/fantasy-import.php --create-season=2027
-php tests/fantasy/run.php                 # 28 testů, vlastní DB *_test, bez sítě
+php tests/fantasy/run.php                 # 46 testů, vlastní DB *_test, bez sítě
+php scripts/fantasy-cron.php tick         # CRON každých 5 min: plánovač + dávka fronty
+php scripts/fantasy-cron.php job 123      # jedna úloha
+php scripts/fantasy-cron.php enqueue sync_season_calendar season=2027
+php scripts/fantasy-reverify.php          # po změně zdrojů / feed skupin / official_hosts (neplacené)
+php scripts/fantasy-feasibility.php       # test datové proveditelnosti (PLACENÉ)
 ```
+`.env`: `FANTASY_SECRETS_KEY` (64 hex) pro klíče zadané v administraci; jinak platí `OPENAI_API_KEY` / `DARTCONNECT_API_TOKEN` z prostředí serveru.
 Hra je pro hráče zavřená, dokud admin nenastaví `fantasy_settings.game_open = 1`.
+
+---
+
+## 11. Datové zdroje a automatický engine (fáze 2)
+
+### Architektura
+
+```
+CRON tick ─► JobScheduler ──(plán z fantasy_sync_schedule, rozsah z kalendáře)──► fantasy_sync_jobs
+                                                                                     │
+JobRunner (zámek, retry 5·2^n min, DEAD, rozpočet → SKIPPED + data_stale + upozornění) ◄┘
+   │
+   ▼
+DataOrchestrator ── plán z matice priorit (SourceRegistry::plan)
+   │   1. licencované API (DartConnect – vypnuté bez licence)
+   │   2. web search omezený na PRIMÁRNÍ zdroje typu údaje
+   │   3. SEKUNDÁRNÍ zdroje jen jako fallback nebo nezávislé potvrzení
+   ▼
+OpenAiWebSearchProvider ─► OpenAiResponsesClient (cache, rozpočet, strict schema, citace)
+   ▼
+DataValidator ─► FantasyDataCollector / SeasonCalendarImporter / RankingImporter
+   │   ImportJournal: import + surová odpověď + citace (doména, zdroj, úroveň, oficiálnost)
+   │   pozorování (otisk obsahu) → ověření → ConflictResolver → revize
+   ▼
+pro_* (PROVISIONAL → VERIFIED) ─► události: sync_match_statistics, calculate_fantasy_points (fáze 4)
+```
+
+GPT jen hledá a strukturuje. Identitu hráčů, ověření, body, ceny i odměny určuje backend.
+Jednotlivé „providery“ ze zadání jsou profily jednoho poskytovatele omezené na zdroje z registru:
+
+| Zadání | Implementace |
+|---|---|
+| GPTWebSearchProvider | `OpenAiWebSearchProvider` (bez omezení = všechny zapnuté zdroje) |
+| PDCCalendarProvider, PDPACalendarProvider | orchestrátor: `withSources(['pdpa'])`, pak `['pdc']` pro typ `calendar` |
+| PDCRankingProvider, PDCEntryListProvider | primární vrstva typů `rankings`, `tour_cards`, `entry_lists`, `withdrawals` |
+| DartConnectResultsProvider | `DartConnectApiProvider` (licencované API, vypnuté) + web search na dartconnect.com |
+| FlashscoreResultsProvider, DartsOrakelStatsProvider, MastercallerHistoryProvider, DartsRankingsProvider | sekundární vrstva podle matice (`withSources([...])`) |
+| FantasyDataValidator / SourceRegistry / ConflictResolver / Cache | `DataValidator`, `SourceRegistry`, `ConflictResolver`, `DataCache` |
+| FantasyDataOrchestrator | `DataOrchestrator` |
+
+### Pravidla ověření
+
+- Každý sběr je pozorování s otiskem obsahu (otisk ignoruje neuvedené statistiky, takže nová pole neruší shodu se starými sběry).
+- **VERIFIED** = aspoň `auto_verify_min_sources` (2) sběrů se stejným otiskem **a** buď citace přesného oficiálního hostu (`official_hosts`), nebo aspoň `corroborating_min_domains` (2) různých **feed skupin**.
+- Feed skupina: weby přebírající stejný feed jsou jeden zdroj (flashscore + livesport + darts24 = `livesport`). Darts Rankings, Darters a Wikipedie nepotvrzují.
+- `ConflictResolver`: rozpracovaný zápas se smí posunout; sekundární nesouhlas s ověřeným výsledkem nic nemění (jen Review Queue `SECONDARY_DISAGREES`); první oficiální nesouhlas = CONFLICT; oprava potvrzená druhým oficiálním sběrem = revize `CORRECTION` + úloha `calculate_fantasy_points`.
+- Totéž platí pro termíny turnajů (změna ověřeného termínu → `RESCHEDULED`, revize, upozornění) a snímky žebříčků.
+- Testovací fixtures nikdy nejsou VERIFIED. Ruční ověření adminem vyžaduje poznámku se zdrojem (`verification_method = ADMIN`).
+
+### Kontrakt dat
+
+`Schemas` 1.1: výsledky (+ first 9, 140+, 100+, checkout %, external_id, časy), startovní listiny (5 stavů + entry_route), kalendář (termín jen `CONFIRMED`, jinak `TBC` bez data), žebříčky. Neuvedená statistika je `null`, nikdy 0; `pro_match_statistics.missing_fields` říká, co chybí, a `statCoverage()` ukazuje, co jde bodovat u všech zápasů. Jednotný kontrakt zápasu: `GET /app/admin/fantasy/match/{id}` (`MatchContract`).
+
+### Herní kola z kalendáře
+
+`SeasonCalendarImporter::proposeGameweeks()` – jen fantasy turnaje (PC, ET, Major) s potvrzeným termínem; PC ve dnech po sobě na stejném místě = jedno kolo; hlásí překryvy a turnaje bez termínu. `applyProposal()` zakládá kola jako DRAFT. `GameweekReadiness` pustí otevření kola, až je ověřený termín, ověřená finální startovní listina a z ověřených hráčů s cenou jde postavit platný tým v rámci kapitálu.
+
+### CRON
+
+| Úloha | Výchozí interval | Rozsah |
+|---|---|---|
+| sync_season_calendar | 24 h | aktuální sezóna, od října i příští |
+| sync_professional_players / sync_pdc_rankings | 24 h | Tour Card / Order of Merit |
+| sync_upcoming_tournaments | 6 h | jen když něco začíná do 21 dnů (změny termínů) |
+| sync_entry_lists | 6 h | turnaje do 14 dnů bez ověřené listiny |
+| sync_withdrawals | 1 h | turnaje do 3 dnů a běžící |
+| sync_tournament_draws | 30 min | do 2 dnů bez losování a běžící |
+| sync_active_matches | 15 min | běžící turnaje (prioritní – běží i nad 80 % rozpočtu) |
+| verify_pending_results | 30 min | turnaje s neověřenými zápasy (sekundární potvrzení) |
+| sync_match_statistics, verify_completed_tournament | událost | dokončený zápas / konec turnaje |
+| calculate_fantasy_points, update_leaderboards, settle_gameweek, update_player_prices | událost | **fáze 3–4**, runner je přeskočí (SKIPPED) |
+
+### Administrace `/app/admin/fantasy`
+
+Přehled (spotřeba, fronta, upozornění, stav zdrojů), Datové zdroje (whitelist, přepínače, licence, matice priorit, přidání zdroje), Plán a fronta (intervaly, ruční spuštění, odhad nákladů), Ke kontrole (rozpory, ruční ověření, založení hráče), Turnaje a data (stav ověření, pokrytí statistik, návrh kol), Importy a náklady, Nastavení a klíče (šifrovaně, zobrazuje se jen konec klíče). Jen admin, CSRF, audit.
+
+### Výsledek testu datové proveditelnosti
+
+Viz `docs/fantasy/DATA_FEASIBILITY.md`.
