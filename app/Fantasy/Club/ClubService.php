@@ -201,6 +201,9 @@ final class ClubService
             'id' => (int) $club['id'],
             'name' => (string) $club['name'],
             'emblem' => ['code' => (string) $club['emblem_code'], 'primary_color' => (string) $club['primary_color'], 'secondary_color' => (string) $club['secondary_color']],
+            // Vlastní logo (jen schválené) a jestli majitel čeká na kontrolu nového
+            'logo' => ClubLogos::url($club, true),
+            'logo_pending' => ClubLogos::pending($club),
             'country' => $club['country_code'],
             'founded_at' => (string) $club['founded_at'],
             'visibility' => (string) ($club['profile_visibility'] ?? 'FRIENDS'),
