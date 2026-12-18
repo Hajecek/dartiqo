@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Fantasy\Gameweek;
 
 use App\Core\Database;
+use App\Fantasy\Pro\PlayerPhoto;
 use App\Fantasy\Support\FantasyException;
 use App\Fantasy\Support\Money;
 use App\Fantasy\Team\RotationEngine;
@@ -86,7 +87,7 @@ final class GameweekCatalog
         $page = max(1, (int) ($q['page'] ?? 1));
         $total = (int) ($this->db->fetch('SELECT COUNT(*) c FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id WHERE ' . implode(' AND ', $where), $params)['c'] ?? 0);
         $rows = $this->db->fetchAll(
-            'SELECT gp.*, p.display_name, p.country_code, COALESCE(pg.normalized_points, NULL) points,
+            'SELECT gp.*, p.display_name, p.country_code, ' . PlayerPhoto::columns('p') . ', COALESCE(pg.normalized_points, NULL) points,
                     (SELECT COUNT(*) FROM fantasy_gameweek_lineup_players lp JOIN fantasy_gameweek_lineups l ON l.id = lp.lineup_id WHERE l.gameweek_id = gp.gameweek_id AND lp.player_id = gp.player_id AND l.status <> \'VOID\') selected_by
              FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id
              LEFT JOIN fantasy_player_gameweek_points pg ON pg.gameweek_id = gp.gameweek_id AND pg.player_id = gp.player_id
@@ -110,7 +111,7 @@ final class GameweekCatalog
             $rot = $clubSeason === null || $rotation === null ? null : $this->rotation->status((int) $clubSeason['season_id'], (int) $clubSeason['club_id'], $p, (int) $g['sequence'], $rotation);
 
             return [
-                'player_id' => $p, 'name' => (string) $r['display_name'], 'country' => $r['country_code'], 'category' => (string) $r['category_code'],
+                'player_id' => $p, 'name' => (string) $r['display_name'], 'photo' => PlayerPhoto::payload($r), 'country' => $r['country_code'], 'category' => (string) $r['category_code'],
                 'price' => Money::payload((int) $r['price']), 'entry_status' => $rot !== null && $rot['blocked'] && $r['entry_status'] === 'CONFIRMED' ? 'ROTATION_LOCKED' : (string) $r['entry_status'],
                 'events' => ['entered' => (int) $r['events_entered'], 'total' => (int) $r['events_total']], 'tournaments' => $entries[$p] ?? [],
                 'points' => $r['points'] === null ? null : (float) $r['points'], 'selected_by' => (int) $r['selected_by'], 'rotation' => $rot,
@@ -145,11 +146,11 @@ final class GameweekCatalog
                     'effective_captain_player_id' => $l['effective_captain_player_id'] === null ? null : (int) $l['effective_captain_player_id'],
                     'reward' => $reward === null ? null : ['band' => (string) $reward['band'], 'amount' => Money::payload((int) $reward['granted_amount'])],
                     'players' => array_map(static fn (array $p): array => [
-                        'player_id' => (int) $p['player_id'], 'name' => (string) $p['display_name'], 'slot' => (string) $p['slot_code'], 'category' => (string) $p['category_code'],
+                        'player_id' => (int) $p['player_id'], 'name' => (string) $p['display_name'], 'photo' => PlayerPhoto::payload($p), 'slot' => (string) $p['slot_code'], 'category' => (string) $p['category_code'],
                         'role' => $p['role_code'], 'is_captain' => (bool) $p['is_captain'], 'is_vice_captain' => (bool) $p['is_vice_captain'], 'is_temporary' => (bool) $p['is_temporary'],
                         'played' => $p['played'] === null ? null : (bool) $p['played'], 'points' => $p['points'] === null ? null : (float) $p['points'],
                         'breakdown' => json_decode((string) ($p['breakdown_json'] ?? 'null'), true),
-                    ], $this->db->fetchAll('SELECT lp.*, pl.display_name FROM fantasy_gameweek_lineup_players lp JOIN pro_players pl ON pl.id = lp.player_id WHERE lp.lineup_id = ? ORDER BY lp.id', [(int) $l['id']])),
+                    ], $this->db->fetchAll('SELECT lp.*, pl.display_name, ' . PlayerPhoto::columns('pl') . ' FROM fantasy_gameweek_lineup_players lp JOIN pro_players pl ON pl.id = lp.player_id WHERE lp.lineup_id = ? ORDER BY lp.id', [(int) $l['id']])),
                 ];
             }
         }

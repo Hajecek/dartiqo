@@ -6,6 +6,7 @@ namespace App\Fantasy\Team;
 
 use App\Core\Database;
 use App\Fantasy\Economy\Ledger;
+use App\Fantasy\Pro\PlayerPhoto;
 use App\Fantasy\Support\Audit;
 use App\Fantasy\Support\Clock;
 use App\Fantasy\Support\FantasyException;
@@ -76,7 +77,7 @@ final class TeamService
     private function gwPlayer(int $gwId, int $playerId): ?array
     {
         return $this->db->fetch(
-            'SELECT gp.*, p.display_name, p.country_code FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id WHERE gp.gameweek_id = ? AND gp.player_id = ?',
+            'SELECT gp.*, p.display_name, p.country_code, ' . PlayerPhoto::columns('p') . ' FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id WHERE gp.gameweek_id = ? AND gp.player_id = ?',
             [$gwId, $playerId]
         );
     }
@@ -169,9 +170,9 @@ final class TeamService
             $sell = Money::sellingPrice((int) $sp['purchase_price'], $price);
             $selling += $sell;
             $market += $price;
-            $name = $gp['display_name'] ?? ($this->db->fetch('SELECT display_name FROM pro_players WHERE id = ?', [$p])['display_name'] ?? '');
+            $pro = $gp ?? $this->db->fetch('SELECT display_name, ' . PlayerPhoto::columns('p') . ' FROM pro_players p WHERE id = ?', [$p]);
             $players[] = [
-                'player_id' => $p, 'name' => (string) $name, 'slot' => (string) $sp['slot_code'], 'category' => $gp['category_code'] ?? $sp['slot_code'],
+                'player_id' => $p, 'name' => (string) ($pro['display_name'] ?? ''), 'photo' => PlayerPhoto::payload($pro), 'slot' => (string) $sp['slot_code'], 'category' => $gp['category_code'] ?? $sp['slot_code'],
                 'role' => $sp['role_code'], 'is_captain' => (int) $squad['captain_player_id'] === $p, 'is_vice_captain' => (int) $squad['vice_captain_player_id'] === $p,
                 'purchase_price' => Money::payload((int) $sp['purchase_price']), 'market_price' => Money::payload($price), 'selling_price' => Money::payload($sell),
                 'purchased_at' => (string) $sp['purchased_at'],
@@ -764,7 +765,7 @@ final class TeamService
             $form[(int) $r['player_id']] = (float) $r['form'];
         }
         foreach ($this->db->fetchAll(
-            "SELECT gp.player_id, gp.category_code, gp.price, p.display_name
+            "SELECT gp.player_id, gp.category_code, gp.price, p.display_name, " . PlayerPhoto::columns('p') . "
              FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id
              WHERE gp.gameweek_id = ? AND gp.entry_status = 'CONFIRMED'", [(int) $gw['id']]
         ) as $r) {
@@ -794,7 +795,7 @@ final class TeamService
             usort($options, static fn (array $a, array $b): int => [(float) $b['form'], (int) $b['price']] <=> [(float) $a['form'], (int) $a['price']]);
             $best = $options[0];
             $left -= (int) $best['price'];
-            $picked[] = ['player_id' => (int) $best['player_id'], 'name' => (string) $best['display_name'], 'category' => $c, 'price' => Money::payload((int) $best['price']), 'recent_points' => round((float) $best['form'], 2)];
+            $picked[] = ['player_id' => (int) $best['player_id'], 'name' => (string) $best['display_name'], 'photo' => PlayerPhoto::payload($best), 'category' => $c, 'price' => Money::payload((int) $best['price']), 'recent_points' => round((float) $best['form'], 2)];
         }
 
         return ['players' => $picked, 'cost' => Money::payload($budget - $left), 'budget' => Money::payload($budget)];

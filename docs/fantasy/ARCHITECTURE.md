@@ -329,6 +329,7 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 ## 7. Fáze 1 – Foundation (výsledek)
 
 - DB `dartiqo_fantasy` + `dartiqo_fantasy_test`, omezený uživatel, 9 migrací, seed referenčních dat.
+- Fotky hráčů: `php scripts/fantasy-sync-photos.php [--dry-run]` převezme z DB kariéry fotky s volnou licencí (Wikimedia Commons). API je vrací jako `photo: {url, credit}`, aplikace musí u hráče uvést autora a licenci.
 - Import skutečných dat (`php scripts/fantasy-import.php`): 128 hráčů s Tour Card, Order of Merit k 3. 1. a 22. 11. 2026 a katalog 146 turnajů 2026. Neověřené termíny zůstávají `NULL` / `PENDING`.
 - Sezóna `2027` ve stavu DRAFT (`--create-season=2027`): 137 hráčů v kategoriích podle OoM k 22. 11. 2026 a počáteční ceny £3M–£35M.
 - Fantasy klub: založení, validace, emblémy, barvy, úprava, smazání a opětovné založení, vstup do sezóny (i pozdní), kapitál přes ledger, karty poměrně, XP za založení.
