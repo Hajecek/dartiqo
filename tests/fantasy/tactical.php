@@ -483,3 +483,60 @@ test('tactical: cena podle výkonu na pozici vůči ostatním, průměrný index
         ok(abs((int) $r['new_price'] - (int) $r['old_price']) <= 1_000_000 && (int) $r['new_price'] >= 3_000_000);
     }
 });
+
+test('tactical admin: koncept matice, simulace, aktivace od kola, audit a neměnnost', function (): void {
+    $a = new \App\Fantasy\Admin\TacticalAdmin(f());
+    $w = game_world(3, 3, Positions::MODE);
+    game_open($w['gws'][0]);
+    $five = t5_five($w);
+    $cs = game_club(931);
+    t5_team($cs, $five);
+    game_lock($w['gws'][0]);
+    foreach ($five as $pos => $p) {
+        game_match($w['tournaments'][0], $p, $w['p'][T5[$pos]][2], 6, 4, 'LAST_32', ['avg' => 106.2, '180' => 5, 'ton' => 2, '170' => 0, 'nine' => 0], FULL);
+    }
+    game_finish($w['gws'][0]);
+    throws(fn () => $a->createVersion(ADMIN_ID, 1, 'Chyba', ['positions' => ['WARRIOR' => ['MATCH_WIN' => '999']]], null, ''), FantasyException::class, 'INVALID_POINTS');
+    $id = $a->createVersion(ADMIN_ID, 1, 'Slabší Warrior', ['positions' => ['WARRIOR' => ['MATCH_WIN' => '15,5']]], 3, 'Zkouška');
+    $sim = $a->simulate($id);
+    same([54.0, 51.5], [$sim['positions']['WARRIOR']['now'], $sim['positions']['WARRIOR']['new']]);
+    same([80.0, 80.0], [$sim['positions']['CAPTAIN']['now'], $sim['positions']['CAPTAIN']['new']]);
+    same([289.0, 286.5], [$sim['team']['now'], $sim['team']['new']]);
+    throws(fn () => $a->activateVersion(ADMIN_ID, $id, ''), FantasyException::class, 'REASON_REQUIRED');
+    $a->activateVersion(ADMIN_ID, $id, 'Vyvážení Warriora');
+    same([1, 2], [PositionScoring::current(fantasy_db(), 2)->snapshot['version'], PositionScoring::current(fantasy_db(), 3)->snapshot['version']], 'platí až od třetího kola');
+    throws(fn () => $a->deleteDraft(ADMIN_ID, $id), FantasyException::class, 'NOT_DRAFT');
+    throws(fn () => fantasy_db()->query('UPDATE fantasy_position_scoring_rules SET points = 1 WHERE version_id = ?', [$id]), PDOException::class);
+    same(['from' => 18.0, 'to' => 15.5], $a->scoring()['versions'][0]['changes']['WARRIOR · MATCH_WIN']);
+    same(1, count(audits('position_scoring.activate')));
+    throws(fn () => $a->updatePosition(ADMIN_ID, 'POWER', ['name' => 'Power', 'short_code' => 'PWR', 'icon' => 'bolt', 'color' => 'red;x', 'tagline' => 'a', 'description' => 'b'], 'Změna barvy'), FantasyException::class, 'INVALID_COLOR');
+    $r = $a->recalculate(ADMIN_ID, 'Ruční přepočet');
+    ok($r['players'] > 0);
+    same(5, count($a->balance()['positions']));
+    $a->intelligence();
+    $a->skills('');
+});
+
+test('tactical statistiky: speciální žebříčky, nejlepší volba a karta nově zapnutá klubům v sezóně', function (): void {
+    $w = game_world(3, 2, Positions::MODE);
+    game_open($w['gws'][0]);
+    $five = t5_five($w);
+    $cs = game_club(932);
+    t5_team($cs, $five);
+    same(0, (int) fantasy_db()->fetch("SELECT COUNT(*) c FROM fantasy_club_chips WHERE chip_code IN ('POWER_SURGE', 'FREE_PASS', 'GIANT_KILLER')")['c'], 'klasické ani vypnuté karty se nerozdávají');
+    ga()->toggleChip(ADMIN_ID, 'POWER_SURGE', true, 'Zapnutí po simulaci');
+    same(1, (int) fantasy_db()->fetch("SELECT COUNT(*) c FROM fantasy_club_chips WHERE club_season_id = ? AND chip_code = 'POWER_SURGE'", [(int) $cs['id']])['c']);
+    game_lock($w['gws'][0]);
+    foreach ($five as $pos => $p) {
+        game_match($w['tournaments'][0], $p, $w['p'][T5[$pos]][2], 6, 4, 'LAST_32', ['avg' => 106.2, '180' => 5, 'ton' => 2, '170' => 0, 'nine' => 0], FULL);
+    }
+    game_finish($w['gws'][0]);
+    f()->leaderboards->rebuild($w['season_id']);
+    $m = (new \App\Fantasy\Tactical\TacticalStats(fantasy_db()))->manager((int) $cs['id']);
+    same([80.0, 55.0, 48.0, 52.0, 54.0], array_column($m['positions'], 'points'));
+    same(49.0, $m['specialization_points']);
+    same('POWER', $m['best_pick']['position']);
+    same(6, count($m['boards']));
+    same(49.0, f()->leaderboards->page($w['season_id'], 'POSITION', 'MASTERMIND', 1, 10, (int) $cs['id'])['me']['points']);
+    same(1, f()->leaderboards->page($w['season_id'], 'SEASON', '', 1, 10, null)['total']);
+});

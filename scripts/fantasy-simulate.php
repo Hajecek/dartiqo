@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Historická simulace a balancování DARTIQO FANTASY (fáze 8).
+ * Historická simulace a balancování DARTIQO FANTASY (fáze 8), režim CLASSIC. Tactical Five: fantasy-simulate-tactical.php.
  *
  *   php scripts/fantasy-simulate.php [--dataset=historical|synthetic] [--seeds=1,2,3] [--managers=8]
  *       [--rounds=30] [--players=128] [--season=2026] [--variant='{"multipliers":{"UNDERDOG":1.5}}'] [--out=soubor]
@@ -92,7 +92,7 @@ $runAll = static function (array $extra, string $title) use ($seeds, $dataset, $
         $say("{$title}: semínko {$seed}");
         SimulationDatabase::reset($db, $root, $main);
         $sim = new SeasonSimulator(new Fantasy($db, new SimulationCommunity()), $db, $say);
-        $run = $sim->run($dataset($seed), ['seed' => $seed, 'managers_per_strategy' => $managers] + $extra);
+        $run = $sim->run($dataset($seed), ['seed' => $seed, 'managers_per_strategy' => $managers, 'rules' => ['game_mode' => 'CLASSIC', 'rotation' => ['enabled' => true]] + (array) ($extra['rules'] ?? [])] + $extra);
         $metrics[] = SimulationReport::collect($db, $run);
     }
 

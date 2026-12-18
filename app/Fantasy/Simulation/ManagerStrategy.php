@@ -28,6 +28,27 @@ final class ManagerStrategy
         self::CONSERVATIVE => 'Konzervativní obchodování', self::LATE_ENTRY => 'Vstup v polovině sezóny', self::SKIPPER => 'Vynechávání kol',
     ];
 
+    // Tactical Five
+    public const CAPTAIN_HEAVY = 'CAPTAIN_HEAVY';
+    public const POWER_HEAVY = 'POWER_HEAVY';
+    public const FINISHER_HEAVY = 'FINISHER_HEAVY';
+    public const SNIPER_HEAVY = 'SNIPER_HEAVY';
+    public const WARRIOR_HEAVY = 'WARRIOR_HEAVY';
+    public const EVEN_SPLIT = 'EVEN_SPLIT';
+    public const BEST_VALUE = 'BEST_VALUE';
+    public const BEST_BUDGET = 'BEST_BUDGET';
+    public const PATIENT = 'PATIENT';
+    public const ACTIVE_TRADER = 'ACTIVE_TRADER';
+
+    public const TACTICAL = [self::CAPTAIN_HEAVY, self::POWER_HEAVY, self::FINISHER_HEAVY, self::SNIPER_HEAVY, self::WARRIOR_HEAVY, self::EVEN_SPLIT, self::BEST_VALUE, self::BEST_BUDGET, self::PATIENT, self::ACTIVE_TRADER,
+        self::RANDOM, self::LATE_ENTRY, self::SKIPPER];
+
+    public const TACTICAL_LABELS = [
+        self::CAPTAIN_HEAVY => 'Drahý Captain, levní specialisté', self::POWER_HEAVY => 'Drahý Power, zbytek vyrovnaný', self::FINISHER_HEAVY => 'Silný Finisher', self::SNIPER_HEAVY => 'Silný Sniper',
+        self::WARRIOR_HEAVY => 'Silný Warrior', self::EVEN_SPLIT => 'Vyrovnaná sestava', self::BEST_VALUE => 'Nejlepší poměr ceny a výkonu', self::BEST_BUDGET => 'Nejlepší možný tým do rozpočtu',
+        self::PATIENT => 'Dlouhodobé držení, minimum přestupů', self::ACTIVE_TRADER => 'Agresivní přestupy', self::RANDOM => 'Náhodný výběr', self::LATE_ENTRY => 'Vstup v polovině sezóny', self::SKIPPER => 'Vynechávání kol',
+    ];
+
     /** Karty, které simulace nepoužívá (potřebují dočasnou sestavu / ruční volbu hráče). */
     public const UNSIMULATED_CHIPS = ['MONEY_BOOST', 'FREE_PASS'];
 
@@ -37,7 +58,7 @@ final class ManagerStrategy
 
     public function label(): string
     {
-        return self::LABELS[$this->kind];
+        return self::LABELS[$this->kind] ?? self::TACTICAL_LABELS[$this->kind];
     }
 
     /** Kolo, ve kterém manažer vstoupí do sezóny. */
@@ -56,8 +77,8 @@ final class ManagerStrategy
     public function maxVoluntary(int $free): int
     {
         return match ($this->kind) {
-            self::AGGRESSIVE => 5,
-            self::CONSERVATIVE => 0,
+            self::AGGRESSIVE, self::ACTIVE_TRADER => 5,
+            self::CONSERVATIVE, self::PATIENT => 0,
             self::RANDOM => $this->rng->int(0, $free),
             default => $free,
         };
@@ -66,7 +87,7 @@ final class ManagerStrategy
     /** Body penalizace za placený přestup, které strategie bere v úvahu (agresivní je podceňuje). */
     public function penaltyWeight(): float
     {
-        return $this->kind === self::AGGRESSIVE ? 0.4 : 1.0;
+        return in_array($this->kind, [self::AGGRESSIVE, self::ACTIVE_TRADER], true) ? 0.4 : 1.0;
     }
 
     /**
@@ -84,6 +105,25 @@ final class ManagerStrategy
             self::VALUE => $form * $p['mult'] / max(1.0, $p['price'] / 1_000_000) * 10,
             self::RANDOM => $this->rng->float() * 10,
             default => (0.5 * $form + 0.5 * $p['expected']) * $p['mult'],
+        };
+    }
+
+    /**
+     * Hodnota hráče na pozici podle stylu (Tactical Five). $points = veřejně očekávané body, $price v £M.
+     * „Silná“ pozice = manažer na ni chce výrazně lepšího hráče, i když to nemusí být nejlepší tah.
+     */
+    public function positional(string $position, float $points, float $price): float
+    {
+        // Manažer nehodnotí přesně podle modelu: vlastní odhad ±12 %
+        $points *= 1 + 0.24 * ($this->rng->float() - 0.5);
+        $heavy = ['CAPTAIN_HEAVY' => 'CAPTAIN', 'POWER_HEAVY' => 'POWER', 'FINISHER_HEAVY' => 'FINISHER', 'SNIPER_HEAVY' => 'SNIPER', 'WARRIOR_HEAVY' => 'WARRIOR'][$this->kind] ?? null;
+
+        return match (true) {
+            $heavy !== null => $points * ($heavy === $position ? 3.0 : 1.0),
+            $this->kind === self::EVEN_SPLIT => $points - 2.0 * max(0.0, abs($price - 20) - 5),
+            $this->kind === self::BEST_VALUE => $points / sqrt(max(3.0, $price)) * 4,
+            $this->kind === self::RANDOM => $this->rng->float() * 10,
+            default => $points,
         };
     }
 

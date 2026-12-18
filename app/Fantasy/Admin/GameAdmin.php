@@ -773,6 +773,16 @@ final class GameAdmin
     public function toggleChip(int $adminId, string $code, bool $active, string $reason): void
     {
         $this->requireReason($reason);
+        $this->f->db->transaction(function () use ($adminId, $code, $active, $reason): void {
+            $this->setChip($adminId, $code, $active, $reason);
+            if ($active) {
+                $this->f->clubs->grantMissingChips();
+            }
+        });
+    }
+
+    private function setChip(int $adminId, string $code, bool $active, string $reason): void
+    {
         $chip = $this->f->db->fetch('SELECT * FROM fantasy_chips WHERE code = ?', [$code]) ?? throw FantasyException::notFound('Karta neexistuje.');
         $this->f->db->query('UPDATE fantasy_chips SET is_active = ? WHERE code = ?', [$active ? 1 : 0, $code]);
         $this->f->audit->record('ADMIN', $adminId, 'chip.' . ($active ? 'enable' : 'disable'), 'chip', null, ['code' => $code, 'is_active' => (int) $chip['is_active']], ['code' => $code, 'is_active' => $active ? 1 : 0], $reason);

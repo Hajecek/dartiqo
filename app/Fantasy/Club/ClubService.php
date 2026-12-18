@@ -274,6 +274,20 @@ final class ClubService
      * Karty: plný počet pro vstup před sezónou, nováčkům poměrně podle zbývajících kol hlavní soutěže
      * (zaokrouhleno nahoru, ať každá karta s počtem ≥ 1 zůstane aspoň jednou).
      */
+    /** Nově zapnutá karta: kluby běžících sezón ji dostanou ve stejném poměru jako při vstupu. @return int počet klubů */
+    public function grantMissingChips(): int
+    {
+        $rows = $this->db->fetchAll("SELECT cs.id, cs.season_id FROM fantasy_club_seasons cs JOIN fantasy_seasons s ON s.id = cs.season_id AND s.status IN ('UPCOMING', 'ACTIVE') WHERE cs.status = 'ACTIVE'");
+        $next = [];
+        foreach ($rows as $r) {
+            $sid = (int) $r['season_id'];
+            $next[$sid] ??= $this->nextJoinableGameweek($sid) ?? [];
+            $this->grantChips((int) $r['id'], $sid, isset($next[$sid]['sequence']) ? (int) $next[$sid]['sequence'] : null);
+        }
+
+        return count($rows);
+    }
+
     private function grantChips(int $clubSeasonId, int $seasonId, ?int $fromSequence): void
     {
         $total = (int) ($this->db->fetch("SELECT COUNT(*) c FROM fantasy_gameweeks WHERE season_id = ? AND competition = 'MAIN' AND status <> 'CANCELLED'", [$seasonId])['c'] ?? 0);
@@ -281,7 +295,9 @@ final class ClubService
             "SELECT COUNT(*) c FROM fantasy_gameweeks WHERE season_id = ? AND competition = 'MAIN' AND status <> 'CANCELLED' AND sequence >= ?",
             [$seasonId, $fromSequence]
         )['c'] ?? 0);
-        foreach ($this->db->fetchAll('SELECT code, per_season FROM fantasy_chips WHERE is_active = 1') as $chip) {
+        // Jen karty herního režimu sezóny
+        $rules = (array) json_decode((string) ($this->db->fetch('SELECT rules_json FROM fantasy_seasons WHERE id = ?', [$seasonId])['rules_json'] ?? '{}'), true);
+        foreach ($this->db->fetchAll("SELECT code, per_season FROM fantasy_chips WHERE is_active = 1 AND game_mode IN ('ANY', ?)", [$rules['game_mode'] ?? 'CLASSIC']) as $chip) {
             $per = (int) $chip['per_season'];
             $granted = $total === 0 ? $per : (int) ceil($per * $remaining / $total);
             $this->db->query('INSERT IGNORE INTO fantasy_club_chips (club_season_id, chip_code, granted) VALUES (?, ?, ?)', [$clubSeasonId, (string) $chip['code'], min($per, $granted)]);

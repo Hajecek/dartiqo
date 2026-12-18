@@ -427,6 +427,8 @@ test('pozdní vstup: medián realizovatelné hodnoty v mezích £100–115M, kar
     same(108_000_000, $f->seasons->newcomerCapital($season), 'medián');
     $db->transaction(fn () => $f->ledger->append((int) $f->clubs->clubSeason((int) $f->clubs->findByUser(602)['id'], $sid)['id'], 'REWARD', 20_000_000, 'test:reward:602b'));
     same(115_000_000, $f->seasons->newcomerCapital($season), 'strop £115M');
+    // FREE_PASS je karta klasického režimu
+    $db->query("UPDATE fantasy_seasons SET rules_json = JSON_SET(rules_json, '$.game_mode', 'CLASSIC') WHERE id = ?", [$sid]);
     $late = $f->clubs->create(699, ['name' => 'Late Comer', 'emblem' => 'flame']);
     $cs = $f->clubs->clubSeason((int) $late['id'], $sid);
     same(115_000_000, (int) $cs['starting_capital']);

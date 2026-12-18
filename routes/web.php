@@ -161,6 +161,7 @@ $router->get('/api/v1/fantasy/positions/scoring', [FantasyController::class, 'po
 $router->post('/api/v1/fantasy/team/switch-positions', [FantasyController::class, 'teamSwitchPositions']);
 $router->post('/api/v1/fantasy/team/optimize-positions', [FantasyController::class, 'teamOptimizePositions']);
 $router->get('/api/v1/fantasy/team/analysis', [FantasyController::class, 'teamAnalysis']);
+$router->get('/api/v1/fantasy/club/tactical-stats', [FantasyController::class, 'clubTacticalStats']);
 $router->get('/api/v1/fantasy/market', [FantasyController::class, 'market']);
 $router->get('/api/v1/fantasy/players/{id}/skills', [FantasyController::class, 'playerSkills']);
 $router->get('/api/v1/fantasy/players/{id}/position-fit', [FantasyController::class, 'playerPositionFit']);

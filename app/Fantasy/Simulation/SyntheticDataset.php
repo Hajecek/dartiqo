@@ -18,17 +18,23 @@ final class SyntheticDataset implements Dataset
     private ?array $players = null;
     /** @var list<array<string, mixed>>|null */
     private ?array $rounds = null;
+    /** @var array<string, array{180: float, ton: float}> */
+    private array $traits = [];
 
     /**
      * @param int $playerCount hráčů v modelu (pole Players Championship = 128)
      * @param int $roundCount herních kol (jedno kolo = jeden turnaj)
      * @param int $majorEvery každé N-té kolo je Major (0 = žádný)
+     * @param bool $specialists hráči se stejným průměrem se liší v 180, zavírání a vyrovnanosti (Tactical Five)
+     * @param bool $missingDetails zdroj neuvádí 180 ani checkouty (test náhradního profilu)
      */
     public function __construct(
         private readonly int $seed = 1,
         private readonly int $playerCount = 128,
         private readonly int $roundCount = 30,
         private readonly int $majorEvery = 6,
+        private readonly bool $specialists = false,
+        private readonly bool $missingDetails = false,
     ) {
     }
 
@@ -177,19 +183,38 @@ final class SyntheticDataset implements Dataset
         $legs = $la + $lb;
 
         return ['a' => $a['key'], 'b' => $b['key'], 'round' => $round, 'best_of' => $bestOf, 'legs_a' => $la, 'legs_b' => $lb,
-            'type' => 'PLAYED', 'winner' => $la > $lb ? 'A' : 'B', 'stats_a' => $this->stats($rng, $effA, $legs, $la), 'stats_b' => $this->stats($rng, $effB, $legs, $lb)];
+            'type' => 'PLAYED', 'winner' => $la > $lb ? 'A' : 'B', 'stats_a' => $this->stats($rng, $effA, $legs, $la, $a['key']), 'stats_b' => $this->stats($rng, $effB, $legs, $lb, $b['key'])];
     }
 
-    /** @return array{average: float, 180: int, ton: int, 170: int, nine: int} */
-    private function stats(Rng $rng, float $eff, int $legs, int $won): array
+    /** Povaha hráče: násobek četnosti 180 a vysokých checkoutů (nezávisle na výkonnosti). @return array{180: float, ton: float} */
+    private function trait(string $key): array
     {
+        if (!$this->specialists) {
+            return ['180' => 1.0, 'ton' => 1.0];
+        }
+
+        return $this->traits[$key] ??= (function () use ($key): array {
+            $rng = new Rng($this->seed * 104_729 + (int) substr($key, 4));
+
+            return ['180' => exp($rng->gaussian(0, 0.28)), 'ton' => exp($rng->gaussian(0, 0.28))];
+        })();
+    }
+
+    /** @return array{average: float, 180: int|null, ton: int|null, 170: int|null, nine: int|null} */
+    private function stats(Rng $rng, float $eff, int $legs, int $won, string $key): array
+    {
+        $t = $this->trait($key);
         $avg = max(70.0, min(118.0, $eff + $rng->gaussian(0, 1.5)));
         $rate180 = max(0.05, min(0.5, 0.18 + 0.02 * ($avg - 90)));
 
+        if ($this->missingDetails) {
+            return ['average' => round($avg, 2), '180' => null, 'ton' => null, '170' => null, 'nine' => null];
+        }
+
         return [
             'average' => round($avg, 2),
-            '180' => $rng->poisson($legs * $rate180),
-            'ton' => $rng->binomial($won, max(0.03, min(0.25, 0.10 + 0.004 * ($avg - 90)))),
+            '180' => $rng->poisson($legs * $rate180 * $t['180']),
+            'ton' => $rng->binomial($won, max(0.03, min(0.25, 0.10 + 0.004 * ($avg - 90))) * $t['ton']),
             '170' => $rng->binomial($won, 0.006),
             'nine' => $rng->binomial($legs, 0.0007),
         ];

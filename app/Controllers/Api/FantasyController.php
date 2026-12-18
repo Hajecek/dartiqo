@@ -382,7 +382,7 @@ final class FantasyController extends ApiController
         $q = $request->all();
         $this->respond(function () use ($user, $q): array {
             $scope = strtoupper((string) ($q['scope'] ?? 'SEASON'));
-            if (!in_array($scope, ['SEASON', 'GAMEWEEK', 'MONTH', 'COUNTRY', 'LEAGUE'], true)) {
+            if (!in_array($scope, ['SEASON', 'GAMEWEEK', 'MONTH', 'COUNTRY', 'LEAGUE', 'POSITION'], true)) {
                 throw FantasyException::invalid('INVALID_SCOPE', 'Neznámý žebříček.');
             }
             $cs = $this->optionalClubSeason($user);
@@ -689,6 +689,17 @@ final class FantasyController extends ApiController
     }
 
     /** GET /fantasy/team/analysis — síla pozic, upozornění, optimizer a Smart Transfer */
+    /** Statistiky manažera podle pozic, nejlepší volba a přestup, změny pozic a speciální žebříčky. */
+    public function clubTacticalStats(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true, 'stats' => (new \App\Fantasy\Tactical\TacticalStats(fantasy_db()))->manager((int) $cs['id'])];
+        });
+    }
+
     public function teamAnalysis(Request $request, array $params = []): void
     {
         $user = $this->gate($request);

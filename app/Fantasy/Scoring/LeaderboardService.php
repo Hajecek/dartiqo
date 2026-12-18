@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Fantasy\Scoring;
 
 use App\Core\Database;
+use App\Fantasy\Tactical\TacticalStats;
 
 /**
  * Žebříčky manažerů (materializované ve fantasy_leaderboards): sezóna, kolo, měsíc, země, soukromé ligy.
@@ -13,7 +14,7 @@ use App\Core\Database;
  */
 final class LeaderboardService
 {
-    public const SCOPES = ['SEASON', 'GAMEWEEK', 'MONTH', 'COUNTRY', 'LEAGUE'];
+    public const SCOPES = ['SEASON', 'GAMEWEEK', 'MONTH', 'COUNTRY', 'LEAGUE', 'POSITION'];
 
     public function __construct(private readonly Database $db)
     {
@@ -60,6 +61,10 @@ final class LeaderboardService
                     $add('LEAGUE', (string) $lg['id'], $r);
                 }
             }
+        }
+        // Speciální žebříčky Tactical Five (hlavní body neovlivňují)
+        foreach (TacticalStats::boardRows($this->db, $seasonId) as $r) {
+            $add('POSITION', $r['board'], ['club_season_id' => $r['club_season_id'], 'total_points' => $r['points'], 'base_points_without_chips' => $r['base'], 'paid_transfers' => 0]);
         }
         $counts = [];
         $this->db->transaction(function () use ($seasonId, $groups, &$counts): void {

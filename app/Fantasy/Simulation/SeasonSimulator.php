@@ -9,6 +9,8 @@ use App\Fantasy\Fantasy;
 use App\Fantasy\Support\Clock;
 use App\Fantasy\Support\FantasyException;
 use App\Fantasy\Support\Text;
+use App\Fantasy\Tactical\LineupOptimizer;
+use App\Fantasy\Tactical\Positions;
 use DateTimeImmutable;
 use DateTimeZone;
 use RuntimeException;
@@ -64,7 +66,7 @@ final class SeasonSimulator
         $world = $this->setup($dataset, $config);
         $perStrategy = max(1, (int) ($config['managers_per_strategy'] ?? 8));
         $i = 0;
-        foreach ($config['strategies'] ?? ManagerStrategy::ALL as $kind) {
+        foreach ($config['strategies'] ?? ($world['tactical'] ? ManagerStrategy::TACTICAL : ManagerStrategy::ALL) as $kind) {
             for ($n = 0; $n < $perStrategy; $n++) {
                 $i++;
                 $this->managers[] = ['strategy' => new ManagerStrategy($kind, new Rng($seed * 100_003 + $i)), 'user' => 700_000 + $i, 'club_season' => null];
@@ -149,6 +151,18 @@ final class SeasonSimulator
                 $db->query('UPDATE fantasy_scoring_rules SET rules_json = ? WHERE id = ?', [Text::json($rules), (int) $r['id']]);
             }
         }
+        // Zkoušená matice pozic: {POZICE|BASE|FALLBACK:POZICE: {UDÁLOST: body}} (jen v simulační DB, jako nová verze)
+        if (isset($config['position_scoring'])) {
+            $vid = (int) $db->insert('fantasy_position_scoring_versions', ['version' => 2, 'name' => 'Varianta simulace', 'status' => 'DRAFT', 'config_json' => (string) $db->fetch('SELECT config_json FROM fantasy_position_scoring_versions WHERE id = 1')['config_json']]);
+            $db->query('INSERT INTO fantasy_position_scoring_rules (version_id, scope, position_id, event_code, points) SELECT ?, scope, position_id, event_code, points FROM fantasy_position_scoring_rules WHERE version_id = 1', [$vid]);
+            foreach ($config['position_scoring'] as $key => $events) {
+                [$scope, $code] = str_contains((string) $key, ':') ? explode(':', (string) $key) : ['POSITION', (string) $key];
+                foreach ($events as $event => $points) {
+                    $db->query('UPDATE fantasy_position_scoring_rules SET points = ? WHERE version_id = ? AND scope = ? AND position_id = ? AND event_code = ?', [(float) $points, $vid, $scope, Positions::IDS[$code], (string) $event]);
+                }
+            }
+            $db->query("UPDATE fantasy_position_scoring_versions SET status = 'ACTIVE' WHERE id = ?", [$vid]);
+        }
         $season = $this->f->seasons->create('SIM', 'Simulace', 2099, '2099-01-01', '2099-12-31', null);
         $sid = (int) $season['id'];
         $rules = array_replace_recursive((array) json_decode((string) $season['rules_json'], true), (array) ($config['rules'] ?? []));
@@ -179,7 +193,7 @@ final class SeasonSimulator
             $gameweeks[] = ['id' => $gwId, 'sequence' => $g + 1, 'tournament_id' => $tid, 'date' => $date, 'major' => $round['major'], 'season_id' => $sid, 'profile' => $profile];
         }
 
-        return ['season_id' => $sid, 'gameweeks' => $gameweeks];
+        return ['season_id' => $sid, 'gameweeks' => $gameweeks, 'tactical' => ($rules['game_mode'] ?? '') === Positions::MODE];
     }
 
     // ───────────────────────── Kolo ─────────────────────────
@@ -205,7 +219,8 @@ final class SeasonSimulator
         $f->gameweeks()->publish($gw['id']);
         $f->gameweeks()->open($gw['id']);
         $this->time('open', $t0);
-        $market = $this->market($gw);
+        $tactical = $f->gameweeks()->find($gw['id'])['lineup_template'] === Positions::MODE;
+        $market = $tactical ? $this->tacticalMarket($gw) : $this->market($gw);
         $acted = $skipped = $failed = 0;
         foreach ($this->managers as $k => $m) {
             if ($m['club_season'] === null) {
@@ -217,7 +232,7 @@ final class SeasonSimulator
                 $m = $this->managers[$k];
             }
             $t0 = microtime(true);
-            $r = $this->act($m, $gw, $market);
+            $r = $tactical ? $this->actTactical($m, $gw, $market) : $this->act($m, $gw, $market);
             $this->time('manager_decision', $t0);
             $r === 'ok' ? $acted++ : ($r === 'skipped' ? $skipped++ : $failed++);
         }
@@ -358,6 +373,170 @@ final class SeasonSimulator
         $this->chip($s, $cs, $gw, $team, $market);
 
         return 'ok';
+    }
+
+    /** Veřejný trh Tactical Five: ceny potvrzených hráčů a očekávané body na pozicích, jak je vidí manažer v aplikaci. @return array<string, mixed> */
+    private function tacticalMarket(array $gw): array
+    {
+        $prices = [];
+        foreach ($this->db->fetchAll("SELECT player_id, price FROM fantasy_gameweek_players WHERE gameweek_id = ? AND entry_status = 'CONFIRMED'", [$gw['id']]) as $r) {
+            $prices[(int) $r['player_id']] = (int) $r['price'];
+        }
+
+        return ['prices' => $prices, 'matrix' => LineupOptimizer::matrix($this->db, $gw['id'], array_keys($prices))];
+    }
+
+    /** Rozhodnutí manažera Tactical Five: první tým do rozpočtu, pak nutné a výhodné výměny a rozmístění pozic. */
+    private function actTactical(array $m, array $gw, array $market): string
+    {
+        /** @var ManagerStrategy $s */
+        $s = $m['strategy'];
+        $cs = $this->db->fetch('SELECT * FROM fantasy_club_seasons WHERE id = ?', [(int) $m['club_season']['id']]);
+        $view = $this->f->teams->view($cs);
+        if ($s->skips($view['players'] !== [])) {
+            $this->count('skipped_rounds');
+
+            return 'skipped';
+        }
+        $prices = $market['prices'];
+        $value = [];
+        foreach ($market['matrix']['values'] as $p => $row) {
+            foreach ($row as $c => $v) {
+                $value[$p][$c] = isset($prices[$p]) ? $s->positional($c, $v, $prices[$p] / 1e6) : 0.0;
+            }
+        }
+        $matrix = ['values' => array_intersect_key($value, $prices)];
+        if (!$view['complete']) {
+            $team = LineupOptimizer::best($matrix, $prices, (int) $view['finance']['total_available_value']['amount']);
+            if ($team === null) {
+                $this->count('no_valid_team');
+
+                return 'failed';
+            }
+            $input = ['transfers' => array_map(static fn (string $c, int $p): array => ['in' => $p, 'position' => $c], array_keys($team), $team)];
+        } else {
+            $input = $this->tacticalChanges($s, $view, $matrix, $prices);
+        }
+        try {
+            $this->f->teams->confirm($cs, $input, sprintf('sim-%d-%d-%s', (int) $cs['id'], $gw['id'], bin2hex(random_bytes(3))), (int) $cs['user_id']);
+        } catch (FantasyException $e) {
+            $this->count('confirm_error:' . $e->errorCode);
+
+            return 'failed';
+        }
+        if ($s->kind !== ManagerStrategy::PATIENT && $gw['major']) {
+            foreach (['TRIPLE_CAPTAIN', 'ALL_IN'] as $chip) {
+                try {
+                    $this->f->teams->activateChip($cs, ['chip' => $chip], (int) $cs['user_id']);
+                    $this->count('chip:' . $chip);
+                    break;
+                } catch (FantasyException) {
+                }
+            }
+        }
+
+        return 'ok';
+    }
+
+    /**
+     * Přestupy: hráče, který nehraje, nahradí vždy; dál jen výměny (i dvojice), které se podle stylu vyplatí.
+     *
+     * @param array<string, mixed> $view
+     * @param array{values: array<int, array<string, float>>} $matrix
+     * @param array<int, int> $prices
+     * @return array<string, mixed>
+     */
+    private function tacticalChanges(ManagerStrategy $s, array $view, array $matrix, array $prices): array
+    {
+        $cash = (int) $view['finance']['cash']['amount'];
+        $pos = $sell = $must = [];
+        foreach ($view['players'] as $p) {
+            $pos[$p['position']] = (int) $p['player_id'];
+            $sell[(int) $p['player_id']] = (int) $p['selling_price']['amount'];
+            if ($p['mandatory_transfer'] !== null) {
+                $must[$p['position']] = true;
+            }
+        }
+        $v = static fn (int $p, string $c): float => $matrix['values'][$p][$c] ?? 0.0;
+        $sorted = $prices;
+        asort($sorted);
+        $transfers = [];
+        $swap = static function (string $c, int $in) use (&$pos, &$cash, &$transfers, $sell, $prices): void {
+            $transfers[] = ['out' => $pos[$c], 'in' => $in];
+            $cash += $sell[$pos[$c]] - $prices[$in];
+            $pos[$c] = $in;
+        };
+        $left = count($must);
+        foreach (array_keys($must) as $c) {
+            $left--;
+            $budget = $cash + $sell[$pos[$c]] - $left * 3_000_000;
+            $best = null;
+            foreach ($sorted as $id => $price) {
+                if ($price <= $budget && !in_array($id, $pos, true) && ($best === null || $v($id, $c) > $v($best, $c))) {
+                    $best = $id;
+                }
+            }
+            if ($best !== null) {
+                $swap($c, $best);
+            }
+        }
+        $free = (int) $view['transfers']['free_left'];
+        $max = $view['transfers']['initial_phase'] ? 5 : $s->maxVoluntary($free);
+        $penalty = (float) $view['transfers']['penalty_per_transfer'] * $s->penaltyWeight();
+        for ($done = 0; $done < $max;) {
+            $bought = array_column($transfers, 'in');
+            $open = array_values(array_filter(Positions::codes(), static fn (string $c): bool => !in_array($pos[$c], $bought, true)));
+            $best = ['gain' => 1.0, 'moves' => []];
+            $cost = static fn (int $n): float => max(0, $done + $n - $free) * $penalty - max(0, $done - $free) * $penalty;
+            $top = [];
+            foreach ($open as $c) {
+                // Kandidáti: nejlepší na pozici v každém cenovém pásmu £3M
+                $band = [];
+                foreach ($sorted as $id => $price) {
+                    if (!in_array($id, $pos, true)) {
+                        $b = intdiv($price, 3_000_000);
+                        if (!isset($band[$b]) || $v($id, $c) > $v($band[$b], $c)) {
+                            $band[$b] = $id;
+                        }
+                    }
+                }
+                $top[$c] = $band;
+                foreach ($band as $id) {
+                    $gain = $v($id, $c) - $v($pos[$c], $c) - $cost(1);
+                    if ($prices[$id] <= $cash + $sell[$pos[$c]] && $gain > $best['gain']) {
+                        $best = ['gain' => $gain, 'moves' => [$c => $id]];
+                    }
+                }
+            }
+            if ($done + 2 <= $max) {
+                foreach ($open as $i => $c) {
+                    foreach (array_slice($open, $i + 1) as $d) {
+                        $budget = $cash + $sell[$pos[$c]] + $sell[$pos[$d]];
+                        foreach ($top[$c] as $x) {
+                            foreach ($top[$d] as $y) {
+                                $gain = $v($x, $c) + $v($y, $d) - $v($pos[$c], $c) - $v($pos[$d], $d) - $cost(2);
+                                if ($x !== $y && $prices[$x] + $prices[$y] <= $budget && $gain > $best['gain']) {
+                                    $best = ['gain' => $gain, 'moves' => [$c => $x, $d => $y]];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if ($best['moves'] === []) {
+                break;
+            }
+            $moves = $best['moves'];
+            // Nejdřív výměna, která uvolní peníze
+            uksort($moves, static fn (string $a, string $b): int => ($prices[$moves[$a]] - $sell[$pos[$a]]) <=> ($prices[$moves[$b]] - $sell[$pos[$b]]));
+            foreach ($moves as $c => $in) {
+                $swap($c, $in);
+                $done++;
+            }
+        }
+        $assign = LineupOptimizer::assign(['values' => array_map(static fn (int $p): array => $matrix['values'][$p] ?? array_fill_keys(Positions::codes(), 0.0), array_combine($pos, $pos))]);
+
+        return ['transfers' => $transfers, 'positions' => $assign];
     }
 
     /**

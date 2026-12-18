@@ -8,6 +8,7 @@ use App\Core\Request;
 use App\Core\View;
 use App\Fantasy\Admin\DataAdmin;
 use App\Fantasy\Admin\GameAdmin;
+use App\Fantasy\Admin\TacticalAdmin;
 use App\Fantasy\Fantasy;
 use App\Fantasy\Support\FantasyException;
 
@@ -23,7 +24,12 @@ final class FantasyAdminController
         'seasons' => 'Sezóny',
         'gameweeks' => 'Herní kola',
         'players' => 'Hráči a ceny',
-        'scoring' => 'Bodování',
+        'positions' => 'Taktické pozice',
+        'matrix' => 'Body pozic',
+        'skills' => 'Dovednosti',
+        'intelligence' => 'Doporučení',
+        'balance' => 'Vyvážení',
+        'scoring' => 'Bodování (klasické)',
         'results' => 'Výsledky',
         'clubs' => 'Kluby a přestupy',
         'leagues' => 'Ligy',
@@ -210,6 +216,26 @@ final class FantasyAdminController
                 $r = $g->recategorize($adminId, $str('as_of'), $str('reason'));
 
                 return 'Kategorie přepočteny: ' . $r['categorized'] . ' hráčů, změněno ' . $r['changed'] . '.';
+            case 'position_update':
+                $this->tactical()->updatePosition($adminId, $str('code'), array_filter($p, 'is_string'), $str('reason'));
+
+                return 'Pozice uložena.';
+            case 'matrix_create':
+                $id = $this->tactical()->createVersion($adminId, $int('from'), $str('name'), is_array($p['m'] ?? null) ? $p['m'] : [], $int('effective') ?: null, $str('notes'));
+
+                return 'Koncept matice uložen (#' . $id . '). Platné body se nezměnily.';
+            case 'matrix_activate':
+                $this->tactical()->activateVersion($adminId, $int('version'), $str('reason'));
+
+                return 'Matice aktivována pro kola otevřená od teď. Otevřená a odehraná kola se nemění.';
+            case 'matrix_delete':
+                $this->tactical()->deleteDraft($adminId, $int('version'));
+
+                return 'Koncept smazán.';
+            case 'skills_recalculate':
+                $r = $this->tactical()->recalculate($adminId, $str('reason'));
+
+                return 'Přepočteno ' . $r['players'] . ' hráčů, z toho ' . $r['rated'] . ' s hodnocením OVR.';
             case 'rule_create':
                 return 'Koncept bodování uložen (#' . $g->createRuleVersion($adminId, $str('profile'), (string) ($p['rules_json'] ?? ''), $str('notes')) . '). Platná pravidla se nezměnila.';
             case 'rule_activate':
@@ -276,6 +302,11 @@ final class FantasyAdminController
             'seasons' => ['seasons' => $game->seasons()],
             'gameweeks' => $id > 0 ? ['detail' => $game->gameweek($id)] : $game->gameweeks((int) $g('season') ?: null),
             'players' => $id > 0 ? ['detail' => $game->player($id)] : $game->players($g('q'), $g('cat'), (int) $g('page') ?: 1),
+            'positions' => $this->tactical()->positions(),
+            'matrix' => $this->tactical()->scoring((int) $g('simulate')),
+            'skills' => $this->tactical()->skills($g('q'), $id),
+            'intelligence' => $this->tactical()->intelligence(),
+            'balance' => $this->tactical()->balance(),
             'scoring' => $game->scoringRules(),
             'results' => $game->matches((int) $g('t'), $g('filter')),
             'clubs' => $id > 0 ? ['detail' => $game->club($id)] : $game->clubs($g('q')),
@@ -291,6 +322,11 @@ final class FantasyAdminController
             'settings' => $a->settings(),
             default => [],
         } + ['detail' => null];
+    }
+
+    private function tactical(): TacticalAdmin
+    {
+        return new TacticalAdmin($this->f());
     }
 
     private function f(): Fantasy

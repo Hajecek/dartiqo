@@ -103,7 +103,8 @@ final class Scout
         $m180 = $withStats > 0 ? (int) $stats['m180'] / $withStats : null;
         $co = $withStats > 0 ? ((int) $stats['co100'] + (int) $stats['co170']) / $withStats : null;
         $avg = $stats['avg'] === null ? null : (float) $stats['avg'];
-        $role = match (true) {
+        $mode = ((array) json_decode((string) ($this->db->fetch('SELECT rules_json FROM fantasy_seasons WHERE id = ?', [$seasonId])['rules_json'] ?? '{}'), true))['game_mode'] ?? 'CLASSIC';
+        $role = $mode === \App\Fantasy\Tactical\Positions::MODE ? null : match (true) {
             $withStats < 3 => ['code' => 'MATCH_WINNER', 'reason' => 'Málo ověřených statistik – role za vyhrané zápasy funguje vždy.'],
             $m180 !== null && $m180 >= 3.0 => ['code' => 'MAXIMUM_HUNTER', 'reason' => sprintf('%.1f× 180 na zápas.', $m180)],
             $co !== null && $co >= 1.5 => ['code' => 'FINISHER', 'reason' => sprintf('%.1f vysokých checkoutů na zápas.', $co)],
