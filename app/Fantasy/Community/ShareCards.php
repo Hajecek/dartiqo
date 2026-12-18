@@ -147,7 +147,7 @@ final class ShareCards
         }
         $players = $db->fetchAll(
             "SELECT lp.*, p.display_name, p.country_code FROM fantasy_gameweek_lineup_players lp JOIN pro_players p ON p.id = lp.player_id
-             WHERE lp.lineup_id = ? ORDER BY FIELD(lp.slot_code, 'SUPERSTAR', 'ELITE', 'CHALLENGER', 'CONTENDER', 'UNDERDOG'), lp.id", [(int) $l['id']]
+             WHERE lp.lineup_id = ? ORDER BY FIELD(lp.slot_code, 'CAPTAIN', 'POWER', 'FINISHER', 'SNIPER', 'WARRIOR', 'SUPERSTAR', 'ELITE', 'CHALLENGER', 'CONTENDER', 'UNDERDOG'), lp.id", [(int) $l['id']]
         );
 
         return ['players' => array_map(static fn (array $p): array => [

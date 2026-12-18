@@ -209,7 +209,7 @@ final class GameweekEngine
             $this->refreshAvailability($gwId);
             if (!self::isSpecial($gw)) {
                 // Mise kola (stejné pro všechny, od otevření se nemění) a zařazení nových klubů do divizí
-                (new MissionEngine($this->db))->createFor($gw);
+                (new MissionEngine($this->db))->createFor(['lineup_template' => $template] + $gw);
                 (new Divisions($this->db))->assign((int) $gw['season_id']);
             }
             if ($tactical) {

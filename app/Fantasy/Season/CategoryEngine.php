@@ -88,12 +88,12 @@ final class CategoryEngine
             $cats[$c['code']] = $c;
         }
 
-        return $this->db->transaction(function () use ($seasonId, $rankingAsOf, $effectiveFrom, $gameweekId, $reason, $byCategory, $cats): array {
+        $initial = $this->initialPrices($seasonId, $byCategory, $cats);
+
+        return $this->db->transaction(function () use ($seasonId, $rankingAsOf, $effectiveFrom, $gameweekId, $reason, $byCategory, $cats, $initial): array {
             $categorized = $priced = $changed = 0;
             foreach ($byCategory as $code => $list) {
                 usort($list, static fn (array $a, array $b): int => ($a['rank'] ?? PHP_INT_MAX) <=> ($b['rank'] ?? PHP_INT_MAX));
-                $ranked = array_values(array_filter($list, static fn (array $x): bool => $x['rank'] !== null));
-                $n = count($ranked);
                 foreach ($list as $item) {
                     $current = $this->db->fetch(
                         'SELECT id, category_code, effective_from FROM fantasy_player_category_history WHERE season_id = ? AND player_id = ? AND effective_to IS NULL FOR UPDATE',
@@ -117,8 +117,7 @@ final class CategoryEngine
                     $categorized++;
                     $exists = $this->db->fetch('SELECT price FROM fantasy_player_prices WHERE season_id = ? AND player_id = ?', [$seasonId, $item['player_id']]);
                     if ($exists === null) {
-                        $index = $item['rank'] === null ? null : array_search($item['player_id'], array_column($ranked, 'player_id'), true);
-                        $price = self::initialPrice($cats[$code]['price_min'], $cats[$code]['price_max'], $index === false ? null : $index, $n);
+                        $price = $initial[$item['player_id']];
                         $this->db->insert('fantasy_player_prices', ['season_id' => $seasonId, 'player_id' => $item['player_id'], 'price' => $price, 'category_code' => $code]);
                         $this->db->insert('fantasy_player_price_history', [
                             'season_id' => $seasonId, 'player_id' => $item['player_id'], 'old_price' => null, 'new_price' => $price,
@@ -133,6 +132,42 @@ final class CategoryEngine
 
             return ['categorized' => $categorized, 'priced' => $priced, 'changed' => $changed, 'ranking_as_of' => $rankingAsOf];
         });
+    }
+
+    /**
+     * Počáteční ceny: podle pořadí v kategorii. V Tactical Five se u hráčů s dostatkem ověřených dat smíchá 70 % ceny
+     * podle žebříčku a 30 % ceny podle OVR (skills zahrnují formu i výkon na pozicích). Cenu podle OVR dostane hráč
+     * z téže sady cen, takže součet cen – a tím i rozpočet – zůstává stejný.
+     *
+     * @param array<string, list<array{player_id: int, rank: int|null}>> $byCategory
+     * @param array<string, array<string, mixed>> $cats
+     * @return array<int, int>
+     */
+    private function initialPrices(int $seasonId, array $byCategory, array $cats): array
+    {
+        $prices = [];
+        foreach ($byCategory as $code => $list) {
+            usort($list, static fn (array $a, array $b): int => ($a['rank'] ?? PHP_INT_MAX) <=> ($b['rank'] ?? PHP_INT_MAX));
+            $n = count(array_filter($list, static fn (array $x): bool => $x['rank'] !== null));
+            foreach ($list as $i => $item) {
+                $prices[$item['player_id']] = self::initialPrice($cats[$code]['price_min'], $cats[$code]['price_max'], $item['rank'] === null ? null : $i, $n);
+            }
+        }
+        $mode = json_decode((string) ($this->db->fetch('SELECT rules_json FROM fantasy_seasons WHERE id = ?', [$seasonId])['rules_json'] ?? '{}'), true)['game_mode'] ?? null;
+        $ovr = $mode !== \App\Fantasy\Tactical\Positions::MODE ? [] : array_map('intval', array_column($this->db->fetchAll('SELECT player_id, ovr FROM fantasy_player_skills WHERE ovr IS NOT NULL'), 'ovr', 'player_id'));
+        $ovr = array_intersect_key($ovr, $prices);
+        if (count($ovr) < 8) {
+            return $prices;
+        }
+        $pool = array_values(array_intersect_key($prices, $ovr));
+        rsort($pool);
+        $order = array_keys($ovr);
+        usort($order, static fn (int $a, int $b): int => [$ovr[$b], $prices[$b], $a] <=> [$ovr[$a], $prices[$a], $b]);
+        foreach ($order as $i => $p) {
+            $prices[$p] = Money::clampPrice((int) round(0.7 * $prices[$p] + 0.3 * $pool[$i]));
+        }
+
+        return $prices;
     }
 
     /** Lineární rozložení v rámci kategorie: index 0 (nejlepší) = max, poslední = min. Bez pořadí = min. */

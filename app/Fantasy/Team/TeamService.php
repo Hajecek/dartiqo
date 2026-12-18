@@ -14,6 +14,7 @@ use App\Fantasy\Support\Money;
 use App\Fantasy\Support\Text;
 use App\Fantasy\Tactical\LineupOptimizer;
 use App\Fantasy\Tactical\Positions;
+use App\Fantasy\Tactical\TacticalMarket;
 
 /**
  * Team Builder + přestupový trh + kapitán, role a karty pro otevřené herní kolo.
@@ -189,6 +190,13 @@ final class TeamService
                 'mandatory_transfer' => $rights[$p] ?? null,
             ];
         }
+        $mode = $this->mode($clubSeason, $rules);
+        if ($mode === Positions::MODE && $players !== []) {
+            $market5 = new TacticalMarket($this->db);
+            $cards = $market5->cards((int) $clubSeason['season_id'], $gw === null ? (int) ($market5->gameweek((int) $clubSeason['season_id'])['id'] ?? 0) : (int) $gw['id'], array_column($players, 'player_id'));
+            $players = array_map(static fn (array $p): array => $p + ['tactical' => isset($cards[$p['player_id']]) ? TacticalMarket::public($cards[$p['player_id']]) : null], $players);
+            usort($players, static fn (array $a, array $b): int => (Positions::IDS[$a['position'] ?? ''] ?? 9) <=> (Positions::IDS[$b['position'] ?? ''] ?? 9));
+        }
         $cash = $this->ledger->balance($csId);
         $allowance = $gw === null ? null : $this->allowance($csId, $gw, $rules);
         $chip = $gw === null ? null : $this->db->fetch("SELECT chip_code, status, target_player_id, payload_json FROM fantasy_chip_usage WHERE club_season_id = ? AND gameweek_id = ? AND status <> 'CANCELLED'", [$csId, (int) $gw['id']]);
@@ -196,7 +204,7 @@ final class TeamService
         return [
             'gameweek' => $gw === null ? null : ['id' => (int) $gw['id'], 'sequence' => (int) $gw['sequence'], 'name' => (string) $gw['name'], 'deadline_at' => (string) $gw['deadline_at'],
                 'scoring_profile' => (string) $gw['scoring_profile'], 'lineup_template' => (string) $gw['lineup_template'], 'status' => (string) $gw['status']],
-            'mode' => $this->mode($clubSeason, $rules),
+            'mode' => $mode,
             'positions_status' => (string) $squad['positions_status'],
             'editable' => $gw !== null,
             'players' => $players,

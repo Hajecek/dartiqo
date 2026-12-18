@@ -344,7 +344,8 @@ final class ScoringEngine
                 $mp = [];
                 foreach ($players as $p) {
                     $id = (int) $p['player_id'];
-                    $mp[$id] = ['category' => (string) $p['category_code'], 'points' => (float) $details[$id], 'played' => (bool) ($points[$id]['played'] ?? false), 'deployed' => $deployed[$id]];
+                    $mp[$id] = ['category' => (string) $p['category_code'], 'points' => (float) $details[$id], 'played' => (bool) ($points[$id]['played'] ?? false), 'deployed' => $deployed[$id]]
+                        + ($tactical ? ['position' => Positions::code($p['position_id']), 'specialization' => ($positionPoints[$id][(string) Positions::code($p['position_id'])]['points'] ?? 0.0) - ($positionPoints[$id][(string) Positions::code($p['position_id'])]['base'] ?? 0.0)] : []);
                 }
                 $missionPoints = $missionEngine->evaluate($missions, (int) $l['club_season_id'], $mp, $effective, (int) $l['paid_transfers'], $counts, $final);
             }

@@ -36,6 +36,13 @@ final class MissionEngine
         'BIG_FISH' => ['name' => 'Big Fish', 'description' => 'Hráč sestavy zavře checkout 170.', 'criteria' => ['type' => 'event_count', 'event' => 'CHECKOUT_170', 'min' => 1], 'points' => 6.0, 'xp' => 150, 'profile' => 'ADVANCED'],
     ];
 
+    /** Mise navíc pro Tactical Five. UNDERDOG_HERO tam neplatí: kategorie není povinná a hráče v ní nemusí mít každý. */
+    public const TACTICAL_TEMPLATES = [
+        'ALL_ROLES' => ['name' => 'Pět rolí', 'description' => 'Každá z pěti pozic získá aspoň 10 bodů.', 'criteria' => ['type' => 'all_positions', 'min' => 10], 'points' => 6.0, 'xp' => 100, 'profile' => 'BASIC'],
+        'SPECIALISTS' => ['name' => 'Specialisté', 'description' => 'Specializace pozic přinese dohromady aspoň 40 bodů navíc.', 'criteria' => ['type' => 'specialization', 'min' => 40], 'points' => 5.0, 'xp' => 100, 'profile' => 'BASIC'],
+        'WARRIOR_SPIRIT' => ['name' => 'Duch bojovníka', 'description' => 'Tvůj Warrior vyhraje v kole aspoň 2 zápasy.', 'criteria' => ['type' => 'position_match_wins', 'position' => 'WARRIOR', 'min' => 2], 'points' => 5.0, 'xp' => 75, 'profile' => 'BASIC'],
+    ];
+
     public function __construct(private readonly Database $db)
     {
     }
@@ -46,12 +53,15 @@ final class MissionEngine
         if (($gw['competition'] ?? 'MAIN') !== 'MAIN') {
             return 0;
         }
-        $profile = (string) $gw['scoring_profile'];
-        $codes = array_keys(array_filter(self::TEMPLATES, static fn (array $t): bool => $t['profile'] === 'BASIC' || $profile === 'ADVANCED'));
+        // Mise se zakládají při otevření, kdy kolo už zná svůj režim
+        $tactical = ($gw['lineup_template'] ?? '') === \App\Fantasy\Tactical\Positions::MODE;
+        $templates = $tactical ? array_diff_key(self::TEMPLATES, ['UNDERDOG_HERO' => 1]) + self::TACTICAL_TEMPLATES : self::TEMPLATES;
+        $profile = $tactical ? 'ADVANCED' : (string) $gw['scoring_profile'];
+        $codes = array_keys(array_filter($templates, static fn (array $t): bool => $t['profile'] === 'BASIC' || $profile === 'ADVANCED'));
         usort($codes, static fn (string $a, string $b): int => strcmp(hash('sha256', $gw['id'] . ':' . $a), hash('sha256', $gw['id'] . ':' . $b)));
         $n = 0;
         foreach (array_slice($codes, 0, self::PER_GAMEWEEK) as $code) {
-            $t = self::TEMPLATES[$code];
+            $t = $templates[$code];
             $n += $this->db->query(
                 'INSERT IGNORE INTO fantasy_missions (season_id, gameweek_id, code, name, description, criteria_json, reward_points, reward_xp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                 [(int) $gw['season_id'], (int) $gw['id'], $code, $t['name'], $t['description'], Text::json($t['criteria']), $t['points'], $t['xp']]
@@ -128,6 +138,25 @@ final class MissionEngine
                         if ($p['category'] === $c['category']) {
                             $v = max($v, $p['points']);
                         }
+                    }
+
+                    return [$v >= (float) $c['min'], $v, (float) $c['min']];
+                })(),
+                'all_positions' => (function () use ($deployed, $c): array {
+                    $v = count(array_filter($deployed, static fn (array $p): bool => $p['points'] >= (float) $c['min']));
+
+                    return [$v === 5, (float) $v, 5.0];
+                })(),
+                'specialization' => (function () use ($deployed, $c): array {
+                    // Captain se nepočítá: jeho dvojnásobek není specializace na statistiku
+                    $v = array_sum(array_map(static fn (array $p): float => ($p['position'] ?? null) === 'CAPTAIN' ? 0.0 : (float) ($p['specialization'] ?? 0), $deployed));
+
+                    return [$v >= (float) $c['min'], round($v, 2), (float) $c['min']];
+                })(),
+                'position_match_wins' => (function () use ($deployed, $counts, $c): array {
+                    $v = 0.0;
+                    foreach ($deployed as $pid => $p) {
+                        $v += ($p['position'] ?? null) === $c['position'] ? ($counts[$pid]['MATCH_WIN'] ?? 0.0) + ($counts[$pid]['WALKOVER_WIN'] ?? 0.0) : 0.0;
                     }
 
                     return [$v >= (float) $c['min'], $v, (float) $c['min']];

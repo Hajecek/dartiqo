@@ -8,6 +8,8 @@ use App\Core\Database;
 use App\Fantasy\Pro\PlayerPhoto;
 use App\Fantasy\Support\FantasyException;
 use App\Fantasy\Support\Money;
+use App\Fantasy\Tactical\Positions;
+use App\Fantasy\Tactical\TacticalMarket;
 use App\Fantasy\Team\RotationEngine;
 
 /** Čtení herních kol pro API (seznam, detail, trh kola, výsledky klubu a historie). */
@@ -24,7 +26,7 @@ final class GameweekCatalog
             'id' => (int) $g['id'], 'sequence' => (int) $g['sequence'], 'name' => (string) $g['name'], 'status' => (string) $g['status'],
             'competition' => (string) $g['competition'], 'starts_at' => $g['starts_at'], 'ends_at' => $g['ends_at'], 'deadline_at' => $g['deadline_at'],
             'month' => $g['month_key'], 'scoring_profile' => (string) $g['scoring_profile'], 'tournament_multiplier' => (float) $g['tournament_multiplier'],
-            'data_verification' => (string) $g['data_verification'],
+            'data_verification' => (string) $g['data_verification'], 'mode' => $g['lineup_template'] === Positions::MODE ? Positions::MODE : Positions::CLASSIC,
         ];
     }
 
@@ -95,6 +97,7 @@ final class GameweekCatalog
         );
         $rule = $this->db->fetch('SELECT rules_json FROM fantasy_gameweek_rules WHERE gameweek_id = ?', [$gwId]);
         $rotation = $rule === null ? null : ((array) json_decode((string) $rule['rules_json'], true))['rotation'] ?? null;
+        $tactical = $g['lineup_template'] === Positions::MODE ? (new TacticalMarket($this->db))->cards($seasonId, $gwId) : [];
         $entries = [];
         $ids = array_map(static fn (array $r): int => (int) $r['player_id'], $rows);
         if ($ids !== []) {
@@ -106,7 +109,7 @@ final class GameweekCatalog
             }
         }
 
-        return ['gameweek' => self::payload($g), 'total' => $total, 'page' => $page, 'per_page' => $perPage, 'players' => array_map(function (array $r) use ($clubSeason, $rotation, $g, $entries): array {
+        return ['gameweek' => self::payload($g), 'total' => $total, 'page' => $page, 'per_page' => $perPage, 'players' => array_map(function (array $r) use ($clubSeason, $rotation, $g, $entries, $tactical): array {
             $p = (int) $r['player_id'];
             $rot = $clubSeason === null || $rotation === null ? null : $this->rotation->status((int) $clubSeason['season_id'], (int) $clubSeason['club_id'], $p, (int) $g['sequence'], $rotation);
 
@@ -115,7 +118,7 @@ final class GameweekCatalog
                 'price' => Money::payload((int) $r['price']), 'entry_status' => $rot !== null && $rot['blocked'] && $r['entry_status'] === 'CONFIRMED' ? 'ROTATION_LOCKED' : (string) $r['entry_status'],
                 'events' => ['entered' => (int) $r['events_entered'], 'total' => (int) $r['events_total']], 'tournaments' => $entries[$p] ?? [],
                 'points' => $r['points'] === null ? null : (float) $r['points'], 'selected_by' => (int) $r['selected_by'], 'rotation' => $rot,
-            ];
+            ] + (isset($tactical[$p]) ? ['tactical' => TacticalMarket::public($tactical[$p])] : []);
         }, $rows)];
     }
 
@@ -146,7 +149,7 @@ final class GameweekCatalog
                     'effective_captain_player_id' => $l['effective_captain_player_id'] === null ? null : (int) $l['effective_captain_player_id'],
                     'reward' => $reward === null ? null : ['band' => (string) $reward['band'], 'amount' => Money::payload((int) $reward['granted_amount'])],
                     'players' => array_map(static fn (array $p): array => [
-                        'player_id' => (int) $p['player_id'], 'name' => (string) $p['display_name'], 'photo' => PlayerPhoto::payload($p), 'slot' => (string) $p['slot_code'], 'category' => (string) $p['category_code'],
+                        'player_id' => (int) $p['player_id'], 'name' => (string) $p['display_name'], 'photo' => PlayerPhoto::payload($p), 'slot' => (string) $p['slot_code'], 'position' => Positions::code($p['position_id']), 'category' => (string) $p['category_code'],
                         'role' => $p['role_code'], 'is_captain' => (bool) $p['is_captain'], 'is_vice_captain' => (bool) $p['is_vice_captain'], 'is_temporary' => (bool) $p['is_temporary'],
                         'played' => $p['played'] === null ? null : (bool) $p['played'], 'points' => $p['points'] === null ? null : (float) $p['points'],
                         'breakdown' => json_decode((string) ($p['breakdown_json'] ?? 'null'), true),
@@ -156,6 +159,33 @@ final class GameweekCatalog
         }
 
         return ['gameweek' => self::payload($g), 'top_players' => $top, 'my_lineup' => $mine];
+    }
+
+    /**
+     * Body všech pěti pozic hráčů kola + matice platná pro kolo, stav ověření a čas výpočtu.
+     *
+     * @return array<string, mixed>
+     */
+    public function positionPoints(int $seasonId, int $gwId): array
+    {
+        $g = $this->db->fetch("SELECT * FROM fantasy_gameweeks WHERE id = ? AND season_id = ? AND status <> 'DRAFT'", [$gwId, $seasonId]) ?? throw FantasyException::notFound('Herní kolo neexistuje.');
+        if ($g['lineup_template'] !== Positions::MODE) {
+            throw FantasyException::conflict('NOT_TACTICAL_FIVE', 'Kolo nehraje režim Tactical Five.');
+        }
+        $rules = (array) json_decode((string) $this->db->fetch('SELECT rules_json FROM fantasy_gameweek_rules WHERE gameweek_id = ?', [$gwId])['rules_json'], true);
+        $players = [];
+        foreach ($this->db->fetchAll(
+            'SELECT pp.*, p.display_name, pg.matches_played, pg.data_status FROM fantasy_player_gameweek_position_points pp JOIN pro_players p ON p.id = pp.player_id
+             JOIN fantasy_player_gameweek_points pg ON pg.gameweek_id = pp.gameweek_id AND pg.player_id = pp.player_id WHERE pp.gameweek_id = ? ORDER BY pp.base_points DESC, pp.player_id, pp.position_id', [$gwId]
+        ) as $r) {
+            $id = (int) $r['player_id'];
+            $players[$id] ??= ['player_id' => $id, 'name' => (string) $r['display_name'], 'matches_played' => (int) $r['matches_played'], 'base_points' => (float) $r['base_points'], 'data_status' => (string) $r['data_status'], 'positions' => []];
+            $players[$id]['positions'][(string) Positions::code($r['position_id'])] = ['points' => (float) $r['points'], 'specialization' => round((float) $r['points'] - (float) $r['base_points'], 2),
+                'events' => json_decode((string) $r['events_json'], true), 'fallback' => (bool) $r['is_fallback']];
+        }
+
+        return ['gameweek' => self::payload($g), 'scoring' => (new \App\Fantasy\Tactical\PositionScoring((array) $rules['position_scoring']))->payload(), 'players' => array_values($players),
+            'updated_at' => $this->db->fetch('SELECT MAX(computed_at) t FROM fantasy_player_gameweek_position_points WHERE gameweek_id = ?', [$gwId])['t'] ?? null];
     }
 
     /** @return list<array<string, mixed>> historie klubu po kolech */

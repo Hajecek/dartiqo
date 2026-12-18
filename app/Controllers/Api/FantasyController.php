@@ -632,12 +632,124 @@ final class FantasyController extends ApiController
     /** @return array<string, mixed> */
     private function teamInput(Request $request): array
     {
-        $in = array_intersect_key($request->all(), array_flip(['transfers', 'captain', 'vice_captain', 'roles', 'expected_version']));
+        $in = array_intersect_key($request->all(), array_flip(['transfers', 'captain', 'vice_captain', 'roles', 'positions', 'expected_version']));
         if (isset($in['transfers']) && !is_array($in['transfers'])) {
             throw new \InvalidArgumentException('transfers musí být pole.');
         }
 
+        if (isset($in['positions']) && !is_array($in['positions'])) {
+            throw new \InvalidArgumentException('positions musí být objekt {player_id: pozice}.');
+        }
+
         return $in;
+    }
+
+    // ───────────────────────── Tactical Five ─────────────────────────
+
+    /** GET /fantasy/positions — pět pozic (názvy, barvy, ikony, popisy) */
+    public function positions(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true, 'positions' => \App\Fantasy\Tactical\Positions::catalog(fantasy_db())]);
+    }
+
+    /** GET /fantasy/positions/scoring?gameweek= — matice bodů (kola, jinak aktuální verze) */
+    public function positionScoring(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $gw = (int) ($request->all()['gameweek'] ?? 0);
+        $this->respond(fn (): array => ['ok' => true, 'scoring' => $gw > 0 ? $this->fantasy()->catalog()->positionPoints($this->seasonId(), $gw)['scoring'] : \App\Fantasy\Tactical\PositionScoring::current(fantasy_db())->payload()]);
+    }
+
+    /** POST /fantasy/team/switch-positions {positions: {player_id: POZICE}, expected_version?} — jen výměna, žádný přestup */
+    public function teamSwitchPositions(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->mutation($user);
+        $input = array_intersect_key($this->teamInput($request), ['positions' => 1, 'expected_version' => 1]);
+        $this->respond(function () use ($user, $input, $request): array {
+            [, $cs] = $this->clubSeason($user);
+            if (($input['positions'] ?? []) === []) {
+                throw FantasyException::invalid('POSITIONS_REQUIRED', 'Vyber pozice, které chceš vyměnit.');
+            }
+
+            return ['ok' => true, 'team' => $this->fantasy()->teams->confirm($cs, $input, $this->idempotencyKey($request), (int) $user['id'])];
+        });
+    }
+
+    /** POST /fantasy/team/optimize-positions — návrh rozmístění (nic nemění) */
+    public function teamOptimizePositions(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true, 'optimizer' => (new \App\Fantasy\Tactical\TacticalAdvisor(fantasy_db()))->optimize($this->fantasy()->teams->view($cs))];
+        });
+    }
+
+    /** GET /fantasy/team/analysis — síla pozic, upozornění, optimizer a Smart Transfer */
+    public function teamAnalysis(Request $request, array $params = []): void
+    {
+        $user = $this->gate($request);
+        $this->respond(function () use ($user): array {
+            [, $cs] = $this->clubSeason($user);
+
+            return ['ok' => true, 'analysis' => (new \App\Fantasy\Tactical\TacticalAdvisor(fantasy_db()))->analysis($this->fantasy()->teams->view($cs), $cs)];
+        });
+    }
+
+    /** GET /fantasy/market?position=&sort=&… — trh seřazený pro pozici */
+    public function market(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->tactical()->search($this->seasonId(), $request->all()));
+    }
+
+    /** GET /fantasy/players/{id}/skills */
+    public function playerSkills(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->tactical()->skills($this->seasonId(), (int) ($params['id'] ?? 0)));
+    }
+
+    /** GET /fantasy/players/{id}/position-fit */
+    public function playerPositionFit(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->tactical()->fit($this->seasonId(), (int) ($params['id'] ?? 0)));
+    }
+
+    /** GET /fantasy/players/{id}/position-performance */
+    public function playerPositionPerformance(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->tactical()->performance($this->seasonId(), (int) ($params['id'] ?? 0)));
+    }
+
+    /** GET /fantasy/players/{id}/tactical — vše pro detail hráče jedním dotazem */
+    public function playerTactical(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $id = (int) ($params['id'] ?? 0);
+        $this->respond(function () use ($id): array {
+            $t = $this->tactical();
+            $season = $this->seasonId();
+
+            return ['ok' => true, 'skills' => $t->skills($season, $id), 'fit' => $t->fit($season, $id), 'performance' => $t->performance($season, $id)] + $t->schedule($id);
+        });
+    }
+
+    /** GET /fantasy/gameweeks/{id}/position-points */
+    public function gameweekPositionPoints(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->fantasy()->catalog()->positionPoints($this->seasonId(), (int) ($params['id'] ?? 0)));
+    }
+
+    private function tactical(): \App\Fantasy\Tactical\TacticalMarket
+    {
+        return new \App\Fantasy\Tactical\TacticalMarket(fantasy_db());
     }
 
     // ───────────────────────── Fáze 9: Scout, mise, XP, trofeje, divize, Premier League Fantasy ─────────────────────────

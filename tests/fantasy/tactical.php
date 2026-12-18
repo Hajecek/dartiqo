@@ -408,3 +408,78 @@ test('tactical: optimizer projde všech 120 rozmístění a nejlepší pětice s
     same(5, count(array_unique($team)));
     same(null, LineupOptimizer::best(['values' => $values], $prices, 45), 'nejlevnější pětice stojí 46');
 });
+
+test('tactical: trh podle pozice, odznaky jen z dat, optimizer, analýza a Smart Transfer respektují rozpočet', function (): void {
+    $w = game_world(5, 1, Positions::MODE);
+    $players = array_merge(...array_values($w['p']));
+    t5_history($players, static fn (int $i, int $r): array => ['avg' => 86.0 + ($i * 7 % 17), '180' => $i % 5, 'ton' => $i % 3, '170' => 0, 'nine' => 0]);
+    Clock::freeze('2099-03-01 12:00:00');
+    $m = new App\Fantasy\Tactical\TacticalMarket(fantasy_db());
+    game_open($w['gws'][0]);
+    $r = $m->search($w['season_id'], ['position' => 'POWER', 'sort' => 'fit', 'per_page' => 100]);
+    same(25, $r['total']);
+    $fits = array_map(static fn (array $p): int => $p['tactical']['positions']['POWER']['fit'], $r['players']);
+    $sorted = $fits;
+    rsort($sorted);
+    same($sorted, $fits);
+    ok($r['players'][0]['tactical']['positions']['POWER']['expected_points'] !== null);
+    same('INVALID_POSITION', (function () use ($m, $w): string {
+        try {
+            $m->search($w['season_id'], ['position' => 'X']);
+        } catch (FantasyException $e) {
+            return $e->errorCode;
+        }
+
+        return '';
+    })());
+    $cheap = $m->search($w['season_id'], ['position' => 'SNIPER', 'max_price' => 10_000_000, 'available' => 1]);
+    foreach ($cheap['players'] as $p) {
+        ok($p['price']['amount'] <= 10_000_000 && $p['entry_status'] === 'CONFIRMED');
+    }
+    $cs = game_club(1101);
+    $auto = f()->teams->autopick(cs_fresh($cs));
+    ok($auto['cost']['amount'] <= 100_000_000 && $auto['basis'] === 'EXPECTED');
+    // Sestava poskládaná z nejlevnějších a schválně naopak
+    $five = array_combine(Positions::codes(), array_map(static fn (array $p): int => $p['player_id'], array_slice($m->search($w['season_id'], ['sort' => 'price_asc'])['players'], 0, 5)));
+    t5_team($cs, $five);
+    $view = f()->teams->view(cs_fresh($cs));
+    $adv = new App\Fantasy\Tactical\TacticalAdvisor(fantasy_db());
+    $o = $adv->optimize($view);
+    ok($o['recommended_expected'] >= $o['current_expected']);
+    same(5, count($o['recommended']));
+    same($five, t5_positions($cs), 'návrh nic nezměnil');
+    $a = $adv->analysis($view, cs_fresh($cs));
+    ok($a['smart_transfers'] !== []);
+    foreach ($a['smart_transfers'] as $s) {
+        $plan = f()->teams->preview(cs_fresh($cs), ['transfers' => [['out' => $s['out']['player_id'], 'in' => $s['in']['player_id']]]]);
+        same([], $plan['errors']);
+        same($s['cash_after']['amount'], $plan['cash_after']['amount'] ?? $plan['cash_after']);
+    }
+    foreach (['skills', 'fit', 'performance'] as $method) {
+        same($five['POWER'], $m->$method($w['season_id'], $five['POWER'])['player_id']);
+    }
+    same(10, count($m->schedule($five['POWER'])['matches']));
+});
+
+test('tactical: cena podle výkonu na pozici vůči ostatním, průměrný index kolem nuly, Captain 2× cenu nezvedá', function (): void {
+    $w = game_world(4, 3, Positions::MODE);
+    $players = array_merge(...array_values($w['p']));
+    $star = $w['p']['UNDERDOG'][3];
+    foreach ($w['gws'] as $g => $gw) {
+        game_open($gw);
+        game_lock($gw);
+        foreach (array_chunk($players, 2) as $i => [$a, $b]) {
+            $s = static fn (int $p): array => ['avg' => 92.0 + ($p + $g) % 5, '180' => $p === $star ? 9 : ($p + $g) % 3, 'ton' => ($p + $g) % 2, '170' => 0, 'nine' => 0];
+            game_match($w['tournaments'][$g], $a, $b, 6, 3 + $i % 3, 'LAST_32', $s($a), $s($b));
+        }
+        game_finish($gw);
+    }
+    $rows = array_column(fantasy_db()->fetchAll('SELECT * FROM fantasy_price_calculations WHERE after_gameweek_id = ?', [$w['gws'][2]]), null, 'player_id');
+    same('v3', $rows[$star]['algorithm_version']);
+    same(max(array_map('floatval', array_column($rows, 'fantasy_score'))), (float) $rows[$star]['fantasy_score'], 'nejlepší Power na trhu');
+    same('POWER', json_decode((string) $rows[$star]['inputs_json'], true)['best_position']);
+    ok(abs(array_sum(array_map('floatval', array_column($rows, 'fantasy_score'))) / count($rows)) < 3.0, 'faktor pozice vycentrovaný');
+    foreach ($rows as $r) {
+        ok(abs((int) $r['new_price'] - (int) $r['old_price']) <= 1_000_000 && (int) $r['new_price'] >= 3_000_000);
+    }
+});

@@ -109,7 +109,7 @@ final class TrophyEngine
             $rolesScored = 0;
             $wins = 0;
             $deployed = 0;
-            foreach ($this->db->fetchAll('SELECT player_id, category_code, role_code, breakdown_json FROM fantasy_gameweek_lineup_players WHERE lineup_id = ?', [(int) $r['lineup_id']]) as $p) {
+            foreach ($this->db->fetchAll('SELECT player_id, category_code, role_code, position_id, specialization_points, breakdown_json FROM fantasy_gameweek_lineup_players WHERE lineup_id = ?', [(int) $r['lineup_id']]) as $p) {
                 if (str_contains((string) $p['breakdown_json'], 'benched')) {
                     continue;
                 }
@@ -118,7 +118,13 @@ final class TrophyEngine
                 $max += $counts[$pid]['MAXIMUM_180'] ?? 0.0;
                 $giant = $giant || ($p['category_code'] === 'UNDERDOG' && isset($beatSuperstar[$pid]));
                 $wins += (($counts[$pid]['MATCH_WIN'] ?? 0) + ($counts[$pid]['WALKOVER_WIN'] ?? 0)) > 0 ? 1 : 0;
-                if ($p['role_code'] !== null) {
+                if ($p['position_id'] !== null) {
+                    // Tactical Five: všichni čtyři specialisté přinesli body nad základ
+                    if ((int) $p['position_id'] !== \App\Fantasy\Tactical\Positions::IDS['CAPTAIN']) {
+                        $roles++;
+                        $rolesScored += (float) $p['specialization_points'] > 0 ? 1 : 0;
+                    }
+                } elseif ($p['role_code'] !== null) {
                     $roles++;
                     $rolesScored += (float) (json_decode((string) $p['breakdown_json'], true)['role_bonus'] ?? 0) > 0 ? 1 : 0;
                 }

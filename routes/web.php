@@ -155,6 +155,18 @@ $router->post('/api/v1/fantasy/team/confirm', [FantasyController::class, 'teamCo
 $router->post('/api/v1/fantasy/team/captain', [FantasyController::class, 'teamCaptain']);
 $router->post('/api/v1/fantasy/team/roles', [FantasyController::class, 'teamRoles']);
 $router->post('/api/v1/fantasy/team/autopick', [FantasyController::class, 'teamAutopick']);
+// Tactical Five: pozice, matice bodů, skills, vhodnost, trh podle pozice, optimizer a analýza
+$router->get('/api/v1/fantasy/positions', [FantasyController::class, 'positions']);
+$router->get('/api/v1/fantasy/positions/scoring', [FantasyController::class, 'positionScoring']);
+$router->post('/api/v1/fantasy/team/switch-positions', [FantasyController::class, 'teamSwitchPositions']);
+$router->post('/api/v1/fantasy/team/optimize-positions', [FantasyController::class, 'teamOptimizePositions']);
+$router->get('/api/v1/fantasy/team/analysis', [FantasyController::class, 'teamAnalysis']);
+$router->get('/api/v1/fantasy/market', [FantasyController::class, 'market']);
+$router->get('/api/v1/fantasy/players/{id}/skills', [FantasyController::class, 'playerSkills']);
+$router->get('/api/v1/fantasy/players/{id}/position-fit', [FantasyController::class, 'playerPositionFit']);
+$router->get('/api/v1/fantasy/players/{id}/position-performance', [FantasyController::class, 'playerPositionPerformance']);
+$router->get('/api/v1/fantasy/players/{id}/tactical', [FantasyController::class, 'playerTactical']);
+$router->get('/api/v1/fantasy/gameweeks/{id}/position-points', [FantasyController::class, 'gameweekPositionPoints']);
 $router->post('/api/v1/fantasy/transfers/preview', [FantasyController::class, 'teamPreview']);
 $router->post('/api/v1/fantasy/transfers/confirm', [FantasyController::class, 'teamConfirm']);
 $router->get('/api/v1/fantasy/transfers/history', [FantasyController::class, 'transferHistory']);
