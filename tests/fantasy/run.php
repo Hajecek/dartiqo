@@ -236,7 +236,7 @@ test('migrace: všechny tabulky ze zadání existují', function () use ($db): v
         ok(in_array($t, $tables, true), 'chybí tabulka ' . $t);
     }
     same(5, (int) $db->fetch('SELECT COUNT(*) c FROM fantasy_player_categories')['c']);
-    same(6, (int) $db->fetch('SELECT COUNT(*) c FROM fantasy_chips')['c']);
+    same(11, (int) $db->fetch('SELECT COUNT(*) c FROM fantasy_chips')['c']);
     same(0, (int) $db->fetch('SELECT COUNT(*) c FROM pro_players')['c'], 'seed nesmí obsahovat sportovní data');
 });
 
@@ -1290,6 +1290,7 @@ require __DIR__ . '/logo.php';
 require __DIR__ . '/security.php';
 require __DIR__ . '/simulation.php';
 require __DIR__ . '/advanced.php';
+require __DIR__ . '/tactical.php';
 
 // ───────────────────────── Běh ─────────────────────────
 

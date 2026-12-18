@@ -22,6 +22,9 @@ use App\Fantasy\Support\Audit;
 use App\Fantasy\Support\Clock;
 use App\Fantasy\Support\FantasyException;
 use App\Fantasy\Support\Text;
+use App\Fantasy\Tactical\PlayerIntelligence;
+use App\Fantasy\Tactical\Positions;
+use App\Fantasy\Tactical\PositionScoring;
 use App\Fantasy\Team\TeamService;
 
 /**
@@ -118,11 +121,21 @@ final class GameweekEngine
             }
         }
 
-        return $this->move($gw, 'UPCOMING', $actor, $userId, null, $this->timing($ts));
+        return $this->move($gw, 'UPCOMING', $actor, $userId, null, $this->timing($ts, !self::isSpecial($gw) && $this->seasonMode((int) $gw['season_id']) === Positions::MODE ? (int) $gw['sequence'] : null));
     }
 
-    /** @param list<array<string, mixed>> $ts @return array<string, mixed> */
-    private function timing(array $ts): array
+    /** Režim sezóny. Sezóna bez údaje vznikla před Tactical Five, platí pro ni kategorie. */
+    private function seasonMode(int $seasonId): string
+    {
+        return (string) (json_decode((string) $this->db->fetch('SELECT rules_json FROM fantasy_seasons WHERE id = ?', [$seasonId])['rules_json'], true)['game_mode'] ?? Positions::CLASSIC);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $ts
+     * @param int|null $tacticalSequence pořadí kola Tactical Five (násobič Majoru z matice pozic), null = CLASSIC
+     * @return array<string, mixed>
+     */
+    private function timing(array $ts, ?int $tacticalSequence = null): array
     {
         $starts = [];
         $ends = [];
@@ -136,7 +149,7 @@ final class GameweekEngine
         $start = min($starts);
         $major = (bool) array_filter($ts, static fn (array $t): bool => $t['category'] === 'MAJOR');
         $profile = $this->db->fetch("SELECT rules_json FROM fantasy_scoring_rules WHERE profile = 'BASIC' AND status = 'ACTIVE' ORDER BY version DESC LIMIT 1");
-        $majorMult = (float) (json_decode((string) ($profile['rules_json'] ?? '{}'), true)['major_multiplier'] ?? 1.5);
+        $majorMult = $tacticalSequence !== null ? (float) (PositionScoring::current($this->db, $tacticalSequence)->snapshot['major_multiplier'] ?? 1.5) : (float) (json_decode((string) ($profile['rules_json'] ?? '{}'), true)['major_multiplier'] ?? 1.5);
 
         return [
             'starts_at' => $start->format('Y-m-d H:i:s'), 'ends_at' => max($ends)->format('Y-m-d H:i:s'),
@@ -169,14 +182,21 @@ final class GameweekEngine
             $seasonRules = (array) json_decode((string) $season['rules_json'], true);
             $rule = $this->db->fetch("SELECT id, version FROM fantasy_scoring_rules WHERE profile = ? AND status = 'ACTIVE' ORDER BY version DESC LIMIT 1", [(string) $gw['scoring_profile']])
                 ?? throw FantasyException::conflict('NO_SCORING_RULES', 'Chybí aktivní bodovací profil ' . $gw['scoring_profile'] . '.');
-            $slots = array_column($this->db->fetchAll('SELECT code FROM fantasy_player_categories ORDER BY sort_order'), 'code');
+            // Tactical Five: slot = pozice; samostatné soutěže mají vlastní pravidla a zůstávají STANDARD
+            $tactical = !self::isSpecial($gw) && ($seasonRules['game_mode'] ?? Positions::CLASSIC) === Positions::MODE;
+            $template = $tactical ? Positions::MODE : 'STANDARD';
+            $slots = $tactical ? Positions::codes() : array_column($this->db->fetchAll('SELECT code FROM fantasy_player_categories ORDER BY sort_order'), 'code');
             $rules = [
-                'squad_size' => (int) ($seasonRules['squad_size'] ?? 5), 'slots' => $slots, 'template' => (string) $gw['lineup_template'],
+                'squad_size' => (int) ($seasonRules['squad_size'] ?? 5), 'slots' => $slots, 'template' => $template,
                 'free_transfers_per_gameweek' => (int) ($seasonRules['free_transfers_per_gameweek'] ?? 2), 'paid_transfer_penalty' => (float) ($seasonRules['paid_transfer_penalty'] ?? 4),
-                'rotation' => ['max_uses' => (int) ($seasonRules['rotation']['max_uses'] ?? 3), 'window' => (int) ($seasonRules['rotation']['window'] ?? 10)],
+                'rotation' => ['enabled' => (bool) ($seasonRules['rotation']['enabled'] ?? true), 'max_uses' => (int) ($seasonRules['rotation']['max_uses'] ?? 3), 'window' => (int) ($seasonRules['rotation']['window'] ?? 10)],
                 'scoring_profile' => (string) $gw['scoring_profile'], 'scoring_rule_id' => (int) $rule['id'], 'scoring_rule_version' => (int) $rule['version'],
                 'tournament_multiplier' => (float) $gw['tournament_multiplier'], 'deadline_at' => (string) $gw['deadline_at'],
             ];
+            if ($tactical) {
+                // Celá matice ve snímku: pozdější změna v administraci kolo neovlivní
+                $rules['position_scoring'] = PositionScoring::current($this->db, (int) $gw['sequence'])->snapshot;
+            }
             $json = Text::json($rules);
             $this->db->query('INSERT INTO fantasy_gameweek_rules (gameweek_id, scoring_rule_id, rules_json, rules_hash, locked_at) VALUES (?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE scoring_rule_id = VALUES(scoring_rule_id), rules_json = VALUES(rules_json), rules_hash = VALUES(rules_hash), locked_at = VALUES(locked_at)',
@@ -192,9 +212,13 @@ final class GameweekEngine
                 (new MissionEngine($this->db))->createFor($gw);
                 (new Divisions($this->db))->assign((int) $gw['season_id']);
             }
+            if ($tactical) {
+                (new PlayerIntelligence($this->db))->update((int) $gw['season_id'], $gwId, $rules);
+                $this->teams->proposePositions((int) $gw['season_id'], $gwId);
+            }
             $now = Clock::nowSql();
 
-            return $this->move($gw, 'OPEN', $actor, $userId, $forceReason === null ? null : 'Vynucené otevření: ' . $forceReason, ['opened_at' => $now, 'price_snapshot_at' => $now]);
+            return $this->move($gw, 'OPEN', $actor, $userId, $forceReason === null ? null : 'Vynucené otevření: ' . $forceReason, ['opened_at' => $now, 'price_snapshot_at' => $now, 'lineup_template' => $template]);
         });
     }
 
@@ -381,10 +405,33 @@ final class GameweekEngine
         $this->db->query('UPDATE fantasy_gameweeks SET rewards_at = ? WHERE id = ?', [Clock::nowSql(), $gwId]);
         $prices = $this->prices->update($gwId);
         $this->db->query('UPDATE fantasy_gameweeks SET prices_at = ? WHERE id = ?', [Clock::nowSql(), $gwId]);
+        $this->refundIneffectiveChips($gwId);
         $this->db->query("UPDATE fantasy_chip_usage SET status = 'CONSUMED' WHERE gameweek_id = ? AND status = 'LOCKED'", [$gwId]);
+        if ($gw['lineup_template'] === Positions::MODE) {
+            (new PlayerIntelligence($this->db))->update((int) $gw['season_id'], null, $this->teams->rules($gw));
+        }
         $board = $this->leaderboards->rebuild((int) $gw['season_id']);
 
         return ['rewards' => $rewards, 'prices' => $prices, 'leaderboards' => $board, 'progression' => $this->progression($gwId)];
+    }
+
+    /**
+     * Karta pozice, jejíž statistiky zdroje v kole neuvedly (událost vypnutá všem), nemohla nic přinést – vrátí se klubu.
+     */
+    private function refundIneffectiveChips(int $gwId): void
+    {
+        $row = $this->db->fetch('SELECT breakdown_json FROM fantasy_player_gameweek_points WHERE gameweek_id = ? LIMIT 1', [$gwId]);
+        $disabled = (array) (json_decode((string) ($row['breakdown_json'] ?? '{}'), true)['disabled'] ?? []);
+        foreach ($disabled === [] ? [] : $this->db->fetchAll(
+            "SELECT u.id, u.club_season_id, u.chip_code, c.effect_json FROM fantasy_chip_usage u JOIN fantasy_chips c ON c.code = u.chip_code WHERE u.gameweek_id = ? AND u.status = 'LOCKED'", [$gwId]
+        ) as $u) {
+            $effect = (array) json_decode((string) $u['effect_json'], true);
+            if (($effect['type'] ?? '') === 'position_events' && array_diff((array) $effect['events'], $disabled) === []) {
+                $this->db->query("UPDATE fantasy_chip_usage SET status = 'CANCELLED' WHERE id = ?", [(int) $u['id']]);
+                $this->db->query('UPDATE fantasy_club_chips SET used = GREATEST(used - 1, 0) WHERE club_season_id = ? AND chip_code = ?', [(int) $u['club_season_id'], (string) $u['chip_code']]);
+                $this->audit->record('SYSTEM', null, 'chip.refund', 'club_season', (int) $u['club_season_id'], null, ['chip' => $u['chip_code'], 'gameweek_id' => $gwId], 'Chybějící statistiky kola');
+            }
+        }
     }
 
     /** XP, mise a trofeje uzavřeného kola (kosmetické, idempotentní; oprava výsledku je srovná). @return array<string, mixed> */
@@ -457,7 +504,10 @@ final class GameweekEngine
                             $r = $this->lock($id);
                             $done[] = $id . ':LOCKED(' . $r['locked'] . ')';
                         } else {
-                            $this->refreshAvailability($id);
+                            // Změna účasti mění i očekávané body
+                            if ($this->refreshAvailability($id) > 0 && $gw['lineup_template'] === Positions::MODE) {
+                                (new PlayerIntelligence($this->db))->refreshExpected($id);
+                            }
                         }
                         break;
                     case 'LOCKED':

@@ -47,12 +47,15 @@ final class FantasySettings
         'deadline_minutes_before' => ['type' => 'int', 'default' => 30, 'min' => 5, 'max' => 1440, 'label' => 'Uzávěrka sestav (min před prvním zápasem kola)', 'group' => 'Herní kola'],
         'squad_size' => ['type' => 'int', 'default' => 5, 'min' => 3, 'max' => 8, 'label' => 'Počet hráčů v klubu', 'group' => 'Herní kola'],
 
+        'game_mode' => ['type' => 'enum', 'default' => 'TACTICAL_FIVE', 'options' => ['TACTICAL_FIVE', 'CLASSIC'], 'label' => 'Režim nových sezón: Tactical Five (pozice) nebo Classic (povinné kategorie)', 'group' => 'Herní kola'],
+
         // Přestupy
         'free_transfers_per_gameweek' => ['type' => 'int', 'default' => 2, 'min' => 0, 'max' => 10, 'label' => 'Bezplatné dobrovolné přestupy na kolo', 'group' => 'Přestupy'],
         'paid_transfer_penalty' => ['type' => 'float', 'default' => 4.0, 'min' => 0, 'max' => 50, 'label' => 'Penalizace za další přestup (body)', 'group' => 'Přestupy'],
         'profit_share_pct' => ['type' => 'int', 'default' => 50, 'min' => 0, 'max' => 100, 'label' => 'Podíl zhodnocení při prodeji (%)', 'group' => 'Přestupy'],
 
         // Rotace
+        'rotation_enabled' => ['type' => 'bool', 'default' => false, 'label' => 'Povinná rotace hráčů v nových sezónách', 'group' => 'Rotace'],
         'rotation_max_uses' => ['type' => 'int', 'default' => 3, 'min' => 1, 'max' => 50, 'label' => 'Max. nasazení hráče v okně', 'group' => 'Rotace'],
         'rotation_window' => ['type' => 'int', 'default' => 10, 'min' => 2, 'max' => 60, 'label' => 'Délka klouzavého okna (kola)', 'group' => 'Rotace'],
 

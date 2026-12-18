@@ -22,7 +22,7 @@ final class RotationEngine
     }
 
     /**
-     * @param array{max_uses: int, window: int} $rule
+     * @param array{enabled?: bool, max_uses: int, window: int} $rule
      * @return array{used: int, max: int, remaining: int, blocked: bool, available_from_sequence: int|null, history: list<array{sequence: int, status: string}>}
      */
     public function status(int $seasonId, int $clubId, int $playerId, int $sequence, array $rule): array
@@ -34,7 +34,8 @@ final class RotationEngine
         ));
         $counted = array_values(array_filter($history, static fn (array $h): bool => in_array($h['status'], ['RESERVED', 'CONSUMED'], true)));
         $used = count($counted);
-        $blocked = $used >= $rule['max_uses'];
+        // Rotaci lze vypnout v pravidlech (Tactical Five); nasazení se dál evidují, jen neblokují
+        $blocked = ($rule['enabled'] ?? true) && $used >= $rule['max_uses'];
         $availableFrom = null;
         if ($blocked) {
             // Hráč se uvolní, až z okna vypadne tolik nejstarších nasazení, aby zbylo max_uses − 1
@@ -50,7 +51,7 @@ final class RotationEngine
      * Stav pro víc hráčů najednou (trh, sestava).
      *
      * @param list<int> $playerIds
-     * @param array{max_uses: int, window: int} $rule
+     * @param array{enabled?: bool, max_uses: int, window: int} $rule
      * @return array<int, array<string, mixed>>
      */
     public function statuses(int $seasonId, int $clubId, array $playerIds, int $sequence, array $rule): array

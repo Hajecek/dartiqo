@@ -12,6 +12,8 @@ use App\Fantasy\Support\Clock;
 use App\Fantasy\Support\FantasyException;
 use App\Fantasy\Support\Money;
 use App\Fantasy\Support\Text;
+use App\Fantasy\Tactical\LineupOptimizer;
+use App\Fantasy\Tactical\Positions;
 
 /**
  * Team Builder + přestupový trh + kapitán, role a karty pro otevřené herní kolo.
@@ -19,7 +21,9 @@ use App\Fantasy\Support\Text;
  * Vše rozhoduje server:
  * - nakupuje se jen za zafixovanou cenu kola (fantasy_gameweek_players), prodává se za prodejní cenu
  *   (50 % zhodnocení, celá ztráta), hotovost nikdy neklesne pod nulu (ledger + CHECK);
- * - STANDARD šablona = jeden hráč z každé kategorie, slot = kód kategorie;
+ * - TACTICAL_FIVE = pět různých hráčů na pěti pozicích, slot = kód pozice; kdokoli smí na kteroukoli pozici a výměna
+ *   pozic je do uzávěrky volná (žádný přestup, nákupní cena se nemění). Kapitán = hráč na pozici CAPTAIN, role nejsou;
+ * - STANDARD (CLASSIC) = jeden hráč z každé kategorie, slot = kód kategorie;
  * - do první uzamčené sestavy klubu v sezóně jsou změny volné (INITIAL), pak 2 bezplatné přestupy na kolo,
  *   každý další = penalizace v bodech, povinná výměna konkrétního neplatného hráče je zdarma (jen jednou);
  * - po uzávěrce kola nejde nic změnit (kontroluje se v transakci se zámkem klubu);
@@ -100,6 +104,9 @@ final class TeamService
     private function reliefCategories(array $clubSeason, array $gw, array $rules): array
     {
         $out = [];
+        if (Positions::active($rules) || !($rules['rotation']['enabled'] ?? true)) {
+            return $out;
+        }
         foreach ($this->db->fetchAll("SELECT category_code, GROUP_CONCAT(player_id) ids FROM fantasy_gameweek_players WHERE gameweek_id = ? AND entry_status = 'CONFIRMED' GROUP BY category_code", [(int) $gw['id']]) as $row) {
             $free = false;
             foreach (array_map('intval', explode(',', (string) $row['ids'])) as $p) {
@@ -133,7 +140,7 @@ final class TeamService
                 $reason = null;
                 if ($gp === null || in_array($gp['entry_status'], self::MANDATORY_STATUSES, true)) {
                     $reason = $gp !== null && $gp['entry_status'] === 'WITHDRAWN' ? 'WITHDRAWN' : 'NOT_PARTICIPATING';
-                } elseif ($gp['category_code'] !== $sp['slot_code']) {
+                } elseif (!Positions::active($rules) && $gp['category_code'] !== $sp['slot_code']) {
                     $reason = 'CATEGORY_CHANGED';
                 } elseif ($this->rotation->status((int) $clubSeason['season_id'], (int) $clubSeason['club_id'], $p, (int) $gw['sequence'], $rules['rotation'])['blocked']) {
                     $reason = 'ROTATION_LOCKED';
@@ -172,7 +179,8 @@ final class TeamService
             $market += $price;
             $pro = $gp ?? $this->db->fetch('SELECT display_name, ' . PlayerPhoto::columns('p') . ' FROM pro_players p WHERE id = ?', [$p]);
             $players[] = [
-                'player_id' => $p, 'name' => (string) ($pro['display_name'] ?? ''), 'photo' => PlayerPhoto::payload($pro), 'slot' => (string) $sp['slot_code'], 'category' => $gp['category_code'] ?? $sp['slot_code'],
+                'player_id' => $p, 'name' => (string) ($pro['display_name'] ?? ''), 'photo' => PlayerPhoto::payload($pro), 'slot' => (string) $sp['slot_code'], 'position' => Positions::code($sp['position_id']),
+                'category' => $gp['category_code'] ?? ($sp['position_id'] === null ? $sp['slot_code'] : $this->seasonCategory((int) $clubSeason['season_id'], $p)),
                 'role' => $sp['role_code'], 'is_captain' => (int) $squad['captain_player_id'] === $p, 'is_vice_captain' => (int) $squad['vice_captain_player_id'] === $p,
                 'purchase_price' => Money::payload((int) $sp['purchase_price']), 'market_price' => Money::payload($price), 'selling_price' => Money::payload($sell),
                 'purchased_at' => (string) $sp['purchased_at'],
@@ -187,7 +195,9 @@ final class TeamService
 
         return [
             'gameweek' => $gw === null ? null : ['id' => (int) $gw['id'], 'sequence' => (int) $gw['sequence'], 'name' => (string) $gw['name'], 'deadline_at' => (string) $gw['deadline_at'],
-                'scoring_profile' => (string) $gw['scoring_profile'], 'lineup_template' => (string) $gw['lineup_template']],
+                'scoring_profile' => (string) $gw['scoring_profile'], 'lineup_template' => (string) $gw['lineup_template'], 'status' => (string) $gw['status']],
+            'mode' => $this->mode($clubSeason, $rules),
+            'positions_status' => (string) $squad['positions_status'],
             'editable' => $gw !== null,
             'players' => $players,
             'squad_size' => $rules['squad_size'] ?? null,
@@ -201,8 +211,39 @@ final class TeamService
                 'penalty_per_transfer' => (float) $rules['paid_transfer_penalty'], 'penalty_total' => round($allowance['paid_used'] * (float) $rules['paid_transfer_penalty'], 2),
             ],
             'chip' => $chip === null ? null : ['code' => (string) $chip['chip_code'], 'status' => (string) $chip['status'], 'target_player_id' => $chip['target_player_id'] === null ? null : (int) $chip['target_player_id'],
-                'temporary' => json_decode((string) ($chip['payload_json'] ?? 'null'), true)],
+                'temporary' => $this->temporaryPayload(json_decode((string) ($chip['payload_json'] ?? 'null'), true), $players)],
         ];
+    }
+
+    private function seasonCategory(int $seasonId, int $playerId): string
+    {
+        return (string) ($this->db->fetch('SELECT category_code FROM fantasy_player_prices WHERE season_id = ? AND player_id = ?', [$seasonId, $playerId])['category_code'] ?? '');
+    }
+
+    /** Režim hry: podle otevřeného kola, jinak podle sezóny. */
+    private function mode(array $clubSeason, ?array $rules): string
+    {
+        if ($rules !== null) {
+            return Positions::active($rules) ? Positions::MODE : Positions::CLASSIC;
+        }
+
+        return (string) (json_decode((string) $this->db->fetch('SELECT rules_json FROM fantasy_seasons WHERE id = ?', [(int) $clubSeason['season_id']])['rules_json'], true)['game_mode'] ?? Positions::CLASSIC);
+    }
+
+    /** Money Boost pro klienta: {pozice|kategorie: dočasný hráč}. @param list<array<string, mixed>> $players */
+    private function temporaryPayload(mixed $payload, array $players): mixed
+    {
+        if (!is_array($payload) || !isset($payload['replace'])) {
+            return $payload;
+        }
+        $out = [];
+        foreach ($players as $p) {
+            if (isset($payload['replace'][$p['player_id']])) {
+                $out[$p['slot']] = (int) $payload['replace'][$p['player_id']];
+            }
+        }
+
+        return $out;
     }
 
     // ───────────────────────── Změny ─────────────────────────
@@ -248,7 +289,8 @@ final class TeamService
             ) ?? throw FantasyException::conflict('DEADLINE_PASSED', 'Uzávěrka kola proběhla, sestavu už nelze měnit.');
             $rules = $this->rules($gw);
             $squad = $this->db->fetch('SELECT * FROM fantasy_squads WHERE club_season_id = ? FOR UPDATE', [$csId]);
-            if (isset($input['version']) && (int) $input['version'] !== (int) $squad['version']) {
+            $expected = $input['expected_version'] ?? $input['version'] ?? null;
+            if ($expected !== null && (int) $expected !== (int) $squad['version']) {
                 throw FantasyException::conflict('SQUAD_CHANGED', 'Sestava se mezitím změnila (jiné zařízení). Načti ji znovu.', ['version' => (int) $squad['version']]);
             }
             $plan = $this->plan($cs, $gw, $rules, $input);
@@ -263,6 +305,9 @@ final class TeamService
                 $this->db->query('UPDATE fantasy_transfer_allowances SET free_used = free_used + ?, paid_used = paid_used + ? WHERE club_season_id = ? AND gameweek_id = ?',
                     [$plan['counts']['free'], $plan['counts']['paid'], $csId, (int) $gw['id']]);
             }
+            if (Positions::active($rules)) {
+                $this->savePositions($csId, $squad, $gw, $plan, $userId);
+            }
             $roles = $plan['final']['roles'];
             $this->db->query('UPDATE fantasy_squad_players SET role_code = NULL WHERE squad_id = ?', [(int) $squad['id']]);
             foreach ($roles as $playerId => $role) {
@@ -270,10 +315,73 @@ final class TeamService
             }
             $this->db->query('UPDATE fantasy_squads SET captain_player_id = ?, vice_captain_player_id = ?, version = version + 1 WHERE id = ?',
                 [$plan['final']['captain'], $plan['final']['vice_captain'], (int) $squad['id']]);
-            $this->audit->record('USER', $userId, 'team.confirm', 'club_season', $csId, ['allowance' => $allow], ['transfers' => $plan['transfers'], 'captain' => $plan['final']['captain'], 'roles' => $roles], 'idem:' . $idempotencyKey);
+            $this->audit->record('USER', $userId, 'team.confirm', 'club_season', $csId, ['allowance' => $allow], ['transfers' => $plan['transfers'], 'captain' => $plan['final']['captain'], 'roles' => $roles, 'positions' => $plan['final']['positions']], 'idem:' . $idempotencyKey);
 
             return ['duplicate' => false, 'penalty' => $plan['penalty']] + $this->view($this->db->fetch('SELECT * FROM fantasy_club_seasons WHERE id = ?', [$csId]));
         });
+    }
+
+    /**
+     * Zápis pozic po přestupech: uvolní pozice, nastaví nové a zapíše historii změn. Přestup se nespotřebuje
+     * a nákupní ceny zůstávají.
+     *
+     * @param array<string, mixed> $plan
+     */
+    private function savePositions(int $csId, array $squad, array $gw, array $plan, int $userId): void
+    {
+        $squadId = (int) $squad['id'];
+        $history = function (int $player, ?string $from, ?string $to, string $reason) use ($csId, $gw, $userId): void {
+            $this->db->insert('fantasy_position_change_history', ['club_season_id' => $csId, 'gameweek_id' => (int) $gw['id'], 'player_id' => $player,
+                'from_position_id' => $from === null ? null : (Positions::IDS[$from] ?? null), 'to_position_id' => $to === null ? null : Positions::IDS[$to], 'reason' => $reason, 'user_id' => $userId, 'created_at' => Clock::nowSql()]);
+        };
+        foreach ($plan['final']['sold'] as $player => $from) {
+            $history((int) $player, $from, null, 'SALE');
+        }
+        $this->writePositions($squadId, $plan['final']['positions']);
+        foreach ($plan['final']['positions'] as $player => $to) {
+            $from = $plan['final']['before'][$player] ?? null;
+            if ($from !== $to) {
+                $history((int) $player, $from, $to, isset($plan['final']['before'][$player]) ? 'SWITCH' : 'PURCHASE');
+            }
+        }
+        $this->db->query("UPDATE fantasy_squads SET positions_status = 'CONFIRMED' WHERE id = ?", [$squadId]);
+    }
+
+    /** @param array<int, string> $positions player_id => pozice (každá nejvýš jednou) */
+    private function writePositions(int $squadId, array $positions): void
+    {
+        // Nejdřív uvolnit unikátní klíče, aby prošla i cyklická výměna
+        $this->db->query("UPDATE fantasy_squad_players SET position_id = NULL, slot_code = CONCAT('#', LPAD(CONV(id, 10, 36), 12, '0')) WHERE squad_id = ?", [$squadId]);
+        foreach ($positions as $player => $code) {
+            $this->db->query('UPDATE fantasy_squad_players SET position_id = ?, slot_code = ?, role_code = NULL WHERE squad_id = ? AND player_id = ?', [Positions::IDS[$code], $code, $squadId, (int) $player]);
+        }
+    }
+
+    /**
+     * Přechod z kategorií: sestavy bez pozic dostanou návrh (největší součet očekávaných bodů, bez dat podle vhodnosti
+     * a ceny). Hráči, nákupní ceny ani hotovost se nemění; manažer návrh potvrdí nebo upraví, jinak platí navržený.
+     */
+    public function proposePositions(int $seasonId, int $gwId): int
+    {
+        $n = 0;
+        foreach ($this->db->fetchAll(
+            "SELECT DISTINCT s.id, s.club_season_id FROM fantasy_squads s JOIN fantasy_club_seasons cs ON cs.id = s.club_season_id AND cs.season_id = ?
+             JOIN fantasy_squad_players sp ON sp.squad_id = s.id AND sp.position_id IS NULL", [$seasonId]
+        ) as $s) {
+            $ids = array_map('intval', array_column($this->squadPlayers((int) $s['id']), 'player_id'));
+            $before = array_column($this->squadPlayers((int) $s['id']), 'position_id', 'player_id');
+            $positions = LineupOptimizer::assign(LineupOptimizer::matrix($this->db, $gwId, $ids));
+            $this->writePositions((int) $s['id'], $positions);
+            foreach ($positions as $player => $code) {
+                $this->db->insert('fantasy_position_change_history', ['club_season_id' => (int) $s['club_season_id'], 'gameweek_id' => $gwId, 'player_id' => (int) $player,
+                    'from_position_id' => $before[$player] ?? null, 'to_position_id' => Positions::IDS[$code], 'reason' => 'MIGRATION', 'created_at' => Clock::nowSql()]);
+            }
+            $captain = array_search('CAPTAIN', $positions, true);
+            $this->db->query("UPDATE fantasy_squads SET positions_status = 'PROPOSED', captain_player_id = ?, vice_captain_player_id = NULL, version = version + 1 WHERE id = ?", [$captain === false ? null : $captain, (int) $s['id']]);
+            $n++;
+        }
+
+        return $n;
     }
 
     /**
@@ -285,15 +393,27 @@ final class TeamService
     private function plan(array $clubSeason, array $gw, array $rules, array $input): array
     {
         $csId = (int) $clubSeason['id'];
+        $tactical = Positions::active($rules);
         $squad = $this->squad($csId);
-        $owned = [];
+        $owned = $before = $sold = [];
         foreach ($this->squadPlayers((int) $squad['id']) as $sp) {
+            if ($tactical && $sp['position_id'] !== null) {
+                $before[(int) $sp['player_id']] = (string) $sp['slot_code'];
+            }
             $owned[(int) $sp['player_id']] = ['slot' => (string) $sp['slot_code'], 'purchase' => (int) $sp['purchase_price'], 'role' => $sp['role_code']];
         }
         $errors = [];
         $err = static function (string $code, string $message) use (&$errors): void {
             $errors[] = ['code' => $code, 'message' => $message];
         };
+        if ($tactical) {
+            foreach (['roles' => 'Role', 'captain' => 'Samostatný kapitán', 'vice_captain' => 'Vicekapitán'] as $key => $label) {
+                if (!empty($input[$key])) {
+                    $err('NOT_IN_TACTICAL_FIVE', $label . ' v Tactical Five není – rozhodují pozice. Aktualizuj aplikaci.');
+                }
+            }
+        }
+        $activeChip = (string) ($this->db->fetch("SELECT chip_code FROM fantasy_chip_usage WHERE club_season_id = ? AND gameweek_id = ? AND status = 'PENDING'", [$csId, (int) $gw['id']])['chip_code'] ?? '');
         $initial = !$this->hasLockedLineup($csId);
         $rights = $this->syncMandatoryRights($clubSeason, $gw, $rules);
         $allow = $this->allowance($csId, $gw, $rules);
@@ -318,6 +438,11 @@ final class TeamService
                 $err('SWAP_REQUIRED', 'Po prvním kole jde jen výměna hráče za hráče (prodej i nákup).');
                 continue;
             }
+            if ($tactical && $activeChip === 'MONEY_BOOST') {
+                // Dočasný rozpočet se počítal z téhle sestavy a hotovosti
+                $err('MONEY_BOOST_ACTIVE', 'S aktivním Money Boost nejde přestupovat. Nejdřív kartu zruš.');
+                break;
+            }
             $row = ['out' => $out, 'in' => $in, 'kind' => 'INITIAL', 'mandatory_reason' => null, 'sold_price' => null, 'sold_market' => null, 'sold_purchase' => null, 'bought_price' => null, 'slot' => null, 'penalty' => 0.0];
             if ($out !== null) {
                 if (!isset($owned[$out])) {
@@ -331,6 +456,9 @@ final class TeamService
                 $row['sold_price'] = Money::sellingPrice($owned[$out]['purchase'], $market);
                 $row['slot'] = $owned[$out]['slot'];
                 $cash += $row['sold_price'];
+                if (isset($before[$out])) {
+                    $sold[$out] = $before[$out];
+                }
                 unset($owned[$out]);
                 $soldThisPlan[$out] = true;
             }
@@ -354,11 +482,18 @@ final class TeamService
                     continue;
                 }
                 $slot = (string) $gpIn['category_code'];
-                if ($row['slot'] !== null && $row['slot'] !== $slot) {
+                if ($tactical) {
+                    // Pozice: požadovaná, jinak po prodaném hráči; bez určení dostane na konci první volnou
+                    $slot = isset($t['position']) && $t['position'] !== '' ? strtoupper((string) $t['position']) : $row['slot'];
+                    if ($slot !== null && !isset(Positions::IDS[$slot])) {
+                        $err('INVALID_POSITION', 'Neznámá pozice ' . mb_substr($slot, 0, 16) . '.');
+                        continue;
+                    }
+                } elseif ($row['slot'] !== null && $row['slot'] !== $slot) {
                     $err('CATEGORY_MISMATCH', 'Výměna musí zůstat ve stejné kategorii (' . $row['slot'] . ' → ' . $slot . ').');
                     continue;
                 }
-                if (in_array($slot, array_column($owned, 'slot'), true)) {
+                if (!$tactical && in_array($slot, array_column($owned, 'slot'), true)) {
                     $err('SLOT_TAKEN', 'Kategorie ' . $slot . ' už v sestavě obsazená je.');
                     continue;
                 }
@@ -373,6 +508,8 @@ final class TeamService
                     $row['mandatory_reason'] = $rights[$out];
                     unset($rights[$out]);
                     $counts['mandatory']++;
+                } elseif ($activeChip === 'WILDCARD') {
+                    $row['kind'] = 'WILDCARD';
                 } elseif ($freeLeft > 0) {
                     $row['kind'] = 'FREE';
                     $freeLeft--;
@@ -393,6 +530,10 @@ final class TeamService
         if (count($owned) > (int) $rules['squad_size']) {
             $err('SQUAD_TOO_LARGE', 'Sestava má nejvýš ' . $rules['squad_size'] . ' hráčů.');
         }
+        $positions = [];
+        if ($tactical) {
+            $positions = $this->planPositions($owned, $input['positions'] ?? [], $err);
+        }
         // Kapitán, vicekapitán a role
         $captain = array_key_exists('captain', $input) ? ($input['captain'] === null ? null : (int) $input['captain']) : ($squad['captain_player_id'] === null ? null : (int) $squad['captain_player_id']);
         $vice = array_key_exists('vice_captain', $input) ? ($input['vice_captain'] === null ? null : (int) $input['vice_captain']) : ($squad['vice_captain_player_id'] === null ? null : (int) $squad['vice_captain_player_id']);
@@ -408,8 +549,14 @@ final class TeamService
             }
             $vice = null;
         }
+        if ($tactical) {
+            $captain = array_search('CAPTAIN', $positions, true);
+            $captain = $captain === false ? null : $captain;
+            $vice = null;
+            unset($input['roles']);
+        }
         $roles = [];
-        foreach ($owned as $p => $o) {
+        foreach ($tactical ? [] : $owned as $p => $o) {
             if ($o['role'] !== null) {
                 $roles[$p] = (string) $o['role'];
             }
@@ -442,9 +589,53 @@ final class TeamService
 
         return [
             'transfers' => $transfers, 'counts' => $counts, 'penalty' => $penalty, 'cash_after' => $cash, 'errors' => $errors,
-            'final' => ['players' => array_keys($owned), 'captain' => $captain, 'vice_captain' => $vice, 'roles' => $roles, 'complete' => $complete],
+            'final' => ['players' => array_keys($owned), 'captain' => $captain, 'vice_captain' => $vice, 'roles' => $roles, 'complete' => $complete, 'positions' => $positions, 'before' => $before, 'sold' => $sold],
             'preview' => ['cash_after' => Money::payload($cash), 'penalty_points' => $penalty, 'free_left_after' => $freeLeft, 'valid' => $errors === []],
         ];
+    }
+
+    /**
+     * Výsledné pozice: dosavadní + požadované změny, zbylí hráči na první volné. Každá pozice právě jednou.
+     *
+     * @param array<int, array<string, mixed>> $owned
+     * @param callable(string, string): void $err
+     * @return array<int, string>
+     */
+    private function planPositions(array $owned, mixed $requested, callable $err): array
+    {
+        $out = [];
+        foreach ($owned as $p => $o) {
+            $out[$p] = isset(Positions::IDS[(string) $o['slot']]) ? (string) $o['slot'] : null;
+        }
+        foreach (is_array($requested) ? $requested : [] as $p => $code) {
+            $code = strtoupper((string) $code);
+            if (!isset($owned[(int) $p])) {
+                $err('NOT_OWNED', 'Pozici jde dát jen hráči ze sestavy.');
+            } elseif (!isset(Positions::IDS[$code])) {
+                $err('INVALID_POSITION', 'Neznámá pozice ' . mb_substr($code, 0, 16) . '.');
+            } else {
+                $out[(int) $p] = $code;
+            }
+        }
+        $taken = [];
+        foreach ($out as $code) {
+            if ($code !== null && isset($taken[$code])) {
+                $err('POSITION_TAKEN', 'Pozice ' . $code . ' už je obsazená. Každá pozice patří právě jednomu hráči.');
+
+                return array_filter($out);
+            }
+            if ($code !== null) {
+                $taken[$code] = true;
+            }
+        }
+        $free = array_values(array_diff(Positions::codes(), array_keys($taken)));
+        foreach ($out as $p => $code) {
+            if ($code === null) {
+                $out[$p] = array_shift($free);
+            }
+        }
+
+        return array_filter($out);
     }
 
     /** @param array<string, mixed> $t */
@@ -469,7 +660,9 @@ final class TeamService
         }
         if ($t['in'] !== null) {
             $this->ledger->append($csId, 'PURCHASE', -(int) $t['bought_price'], 'purchase:' . $id, 'transfer', $id, 'Nákup hráče #' . $t['in'], 'USER', $userId);
-            $this->db->insert('fantasy_squad_players', ['squad_id' => (int) $squad['id'], 'player_id' => (int) $t['in'], 'slot_code' => $t['slot'],
+            $this->db->insert('fantasy_squad_players', ['squad_id' => (int) $squad['id'], 'player_id' => (int) $t['in'],
+                // Tactical Five: konečnou pozici zapíše savePositions() po všech přestupech
+                'slot_code' => Positions::active($this->rules($gw)) ? '+' . $id : $t['slot'],
                 'purchase_price' => (int) $t['bought_price'], 'purchased_at' => Clock::nowSql(), 'purchase_transfer_id' => $id]);
         }
     }
@@ -509,16 +702,17 @@ final class TeamService
     public function chips(array $clubSeason): array
     {
         $gw = $this->editableGameweek((int) $clubSeason['season_id']);
+        $mode = $this->mode($clubSeason, $gw === null ? null : $this->rules($gw));
         $active = $gw === null ? null : $this->db->fetch("SELECT chip_code FROM fantasy_chip_usage WHERE club_season_id = ? AND gameweek_id = ? AND status <> 'CANCELLED'", [(int) $clubSeason['id'], (int) $gw['id']]);
 
         return array_map(fn (array $c): array => [
             'code' => (string) $c['code'], 'name' => (string) $c['name'], 'description' => (string) $c['description'],
             'granted' => (int) $c['granted'], 'used' => (int) $c['used'], 'left' => max(0, (int) $c['granted'] - (int) $c['used']),
-            'available_now' => $gw !== null && $active === null && (int) $c['granted'] > (int) $c['used'] && ($c['requires_profile'] === 'BASIC' || $gw['scoring_profile'] === 'ADVANCED'),
+            'available_now' => $gw !== null && $active === null && (int) $c['granted'] > (int) $c['used'] && in_array($c['game_mode'], ['ANY', $mode], true) && ($c['requires_profile'] === 'BASIC' || $gw['scoring_profile'] === 'ADVANCED'),
             'active_now' => $active !== null && $active['chip_code'] === $c['code'],
         ], $this->db->fetchAll(
             'SELECT ch.*, COALESCE(cc.granted, 0) granted, COALESCE(cc.used, 0) used FROM fantasy_chips ch
-             LEFT JOIN fantasy_club_chips cc ON cc.chip_code = ch.code AND cc.club_season_id = ? WHERE ch.is_active = 1 ORDER BY ch.sort_order', [(int) $clubSeason['id']]
+             LEFT JOIN fantasy_club_chips cc ON cc.chip_code = ch.code AND cc.club_season_id = ? WHERE ch.is_active = 1 AND ch.game_mode IN (\'ANY\', ?) ORDER BY ch.sort_order', [(int) $clubSeason['id'], $mode]
         ));
     }
 
@@ -540,6 +734,9 @@ final class TeamService
             $rules = $this->rules($gw);
             $chip = $this->db->fetch('SELECT ch.*, COALESCE(cc.granted, 0) granted, COALESCE(cc.used, 0) used FROM fantasy_chips ch LEFT JOIN fantasy_club_chips cc ON cc.chip_code = ch.code AND cc.club_season_id = ? WHERE ch.code = ? AND ch.is_active = 1', [$csId, $code])
                 ?? throw FantasyException::invalid('UNKNOWN_CHIP', 'Neznámá karta.');
+            if (!in_array($chip['game_mode'], ['ANY', $this->mode($clubSeason, $rules)], true)) {
+                throw FantasyException::conflict('CHIP_NOT_AVAILABLE', 'Karta ' . $chip['name'] . ' v tomto režimu hry neplatí.');
+            }
             if ((int) $chip['granted'] <= (int) $chip['used']) {
                 throw FantasyException::conflict('CHIP_EXHAUSTED', 'Kartu ' . $chip['name'] . ' už nemáš.');
             }
@@ -559,7 +756,7 @@ final class TeamService
                     throw FantasyException::invalid('NOT_ROTATION_LOCKED', $gp['display_name'] . ' není blokovaný rotací, Free Pass nepotřebuje.');
                 }
             } elseif ($code === 'MONEY_BOOST') {
-                $payload = $this->moneyBoostLineup($clubSeason, $gw, $rules, (array) ($input['temporary'] ?? []));
+                $payload = Positions::active($rules) ? $this->tacticalMoneyBoost($clubSeason, $gw, $rules, (array) ($input['temporary'] ?? [])) : $this->moneyBoostLineup($clubSeason, $gw, $rules, (array) ($input['temporary'] ?? []));
             }
             $row = ['club_season_id' => $csId, 'gameweek_id' => (int) $gw['id'], 'chip_code' => $code, 'status' => 'PENDING', 'target_player_id' => $target, 'payload_json' => $payload === null ? null : Text::json($payload)];
             if ($existing !== null) {
@@ -580,6 +777,9 @@ final class TeamService
         return $this->db->transaction(function () use ($clubSeason, $csId, $userId): array {
             $this->db->fetch('SELECT id FROM fantasy_club_seasons WHERE id = ? FOR UPDATE', [$csId]);
             $gw = $this->editableGameweek((int) $clubSeason['season_id']) ?? throw FantasyException::conflict('DEADLINE_PASSED', 'Po uzávěrce kartu zrušit nejde.');
+            if ($this->db->fetch("SELECT 1 FROM fantasy_transfers WHERE club_season_id = ? AND gameweek_id = ? AND kind = 'WILDCARD' LIMIT 1", [$csId, (int) $gw['id']]) !== null) {
+                throw FantasyException::conflict('WILDCARD_USED', 'Wildcard už jsi v tomto kole použil na přestupy, zrušit ho nejde.');
+            }
             $n = $this->db->query("UPDATE fantasy_chip_usage SET status = 'CANCELLED' WHERE club_season_id = ? AND gameweek_id = ? AND status = 'PENDING'", [$csId, (int) $gw['id']])->rowCount();
             if ($n === 0) {
                 throw FantasyException::conflict('NO_ACTIVE_CHIP', 'V tomto kole nemáš aktivní kartu.');
@@ -634,6 +834,51 @@ final class TeamService
         return $out;
     }
 
+    /**
+     * Money Boost v Tactical Five: {pozice: dočasný hráč}. Ukládá se podle nahrazeného hráče, takže pozdější výměna
+     * pozic nemůže vytvořit silnější sestavu, než jakou dočasný rozpočet dovolil.
+     *
+     * @param array<string, mixed> $temporary
+     * @return array{replace: array<int, int>}
+     */
+    private function tacticalMoneyBoost(array $clubSeason, array $gw, array $rules, array $temporary): array
+    {
+        $owned = $this->squadPlayers((int) $this->squad((int) $clubSeason['id'])['id']);
+        if (count($owned) !== (int) $rules['squad_size']) {
+            throw FantasyException::invalid('INCOMPLETE_SQUAD', 'Money Boost potřebuje kompletní sestavu.');
+        }
+        if ($temporary === [] || count($temporary) > (int) $rules['squad_size']) {
+            throw FantasyException::invalid('INVALID_TEMPORARY', 'Money Boost: vyber dočasné hráče {pozice: hráč}.');
+        }
+        $byPosition = array_column($owned, null, 'slot_code');
+        $ids = array_map('intval', array_column($owned, 'player_id'));
+        $budget = $this->ledger->balance((int) $clubSeason['id']) + 10_000_000;
+        $cost = 0;
+        $replace = [];
+        foreach ($temporary as $position => $playerId) {
+            $old = $byPosition[strtoupper((string) $position)] ?? throw FantasyException::invalid('INVALID_POSITION', 'Neznámá pozice ' . mb_substr((string) $position, 0, 16) . '.');
+            $gp = $this->gwPlayer((int) $gw['id'], (int) $playerId);
+            if ($gp === null || !in_array($gp['entry_status'], self::BUYABLE_STATUSES, true)) {
+                throw FantasyException::invalid('INVALID_TEMPORARY', 'Dočasný hráč musí hrát v tomto kole.');
+            }
+            if (in_array((int) $playerId, $ids, true) || in_array((int) $playerId, $replace, true)) {
+                throw FantasyException::invalid('DUPLICATE_PLAYER', $gp['display_name'] . ' už v sestavě je.');
+            }
+            if ($this->rotation->status((int) $clubSeason['season_id'], (int) $clubSeason['club_id'], (int) $playerId, (int) $gw['sequence'], $rules['rotation'])['blocked']) {
+                throw FantasyException::invalid('ROTATION_LOCKED', $gp['display_name'] . ' vyčerpal limit rotace.');
+            }
+            $oldGp = $this->gwPlayer((int) $gw['id'], (int) $old['player_id']);
+            $budget += Money::sellingPrice((int) $old['purchase_price'], $oldGp === null ? (int) $old['purchase_price'] : (int) $oldGp['price']);
+            $cost += (int) $gp['price'];
+            $replace[(int) $old['player_id']] = (int) $playerId;
+        }
+        if ($cost > $budget) {
+            throw FantasyException::invalid('INSUFFICIENT_FUNDS', 'Dočasní hráči stojí ' . Money::format($cost) . ', s Money Boost máš ' . Money::format($budget) . '.');
+        }
+
+        return ['replace' => $replace];
+    }
+
     // ───────────────────────── Uzávěrka ─────────────────────────
 
     /**
@@ -655,6 +900,15 @@ final class TeamService
         }
         $chip = $this->db->fetch("SELECT * FROM fantasy_chip_usage WHERE club_season_id = ? AND gameweek_id = ? AND status = 'PENDING' FOR UPDATE", [$csId, (int) $gw['id']]);
         $temporary = $chip !== null && $chip['chip_code'] === 'MONEY_BOOST' ? (array) json_decode((string) $chip['payload_json'], true) : [];
+        $tactical = Positions::active($rules);
+        if ($tactical) {
+            foreach ($players as $sp) {
+                if (isset($temporary['replace'][(int) $sp['player_id']])) {
+                    $temporary[(string) $sp['slot_code']] = (int) $temporary['replace'][(int) $sp['player_id']];
+                }
+            }
+            unset($temporary['replace']);
+        }
         $allowance = $this->allowance($csId, $gw, $rules);
         $relief = $this->reliefCategories($clubSeason, $gw, $rules);
         $captain = $squad['captain_player_id'] === null ? null : (int) $squad['captain_player_id'];
@@ -675,15 +929,15 @@ final class TeamService
             }
             $gp = $this->gwPlayer((int) $gw['id'], $p);
             $price = $gp === null ? $purchase : (int) $gp['price'];
-            $category = $gp === null ? $slot : (string) $gp['category_code'];
-            if ($category !== $slot) {
+            $category = $gp !== null ? (string) $gp['category_code'] : ($tactical ? $this->seasonCategory((int) $clubSeason['season_id'], $p) : $slot);
+            if (!$tactical && $category !== $slot) {
                 // Kategorie se změnila a manažer nevyužil bezplatnou opravu: sestava se nepočítá do odměn
                 $valid = false;
                 $invalid = 'Hráč ' . $p . ' už nepatří do kategorie ' . $slot . '.';
             }
             $value += $price;
             $rows[] = ['player_id' => $p, 'slot_code' => $slot, 'category_code' => $category, 'price_at_lock' => $price, 'purchase_price' => $temp ? $price : $purchase,
-                'role_code' => !$temp && in_array((string) $sp['role_code'], $allowedRoles, true) ? $sp['role_code'] : null, 'is_temporary' => $temp ? 1 : 0, 'owned_player' => (int) $sp['player_id']];
+                'position_id' => $tactical ? (int) $sp['position_id'] : null, 'role_code' => !$tactical && !$temp && in_array((string) $sp['role_code'], $allowedRoles, true) ? $sp['role_code'] : null, 'is_temporary' => $temp ? 1 : 0, 'owned_player' => (int) $sp['player_id']];
         }
         $ids = array_column($rows, 'player_id');
         // Kapitán z dočasně nahrazeného slotu přechází na dočasného hráče; chybějící kapitán = nejdražší hráč
@@ -695,7 +949,10 @@ final class TeamService
                 $vice = $r['player_id'];
             }
         }
-        if ($captain === null || !in_array($captain, $ids, true)) {
+        if ($tactical) {
+            $captain = (int) array_column($rows, 'player_id', 'slot_code')['CAPTAIN'];
+            $vice = null;
+        } elseif ($captain === null || !in_array($captain, $ids, true)) {
             usort($rows, static fn (array $a, array $b): int => $b['price_at_lock'] <=> $a['price_at_lock']);
             $captain = $rows[0]['player_id'];
         }
@@ -709,6 +966,7 @@ final class TeamService
             'transfer_penalty' => round($allowance['paid_used'] * (float) $rules['paid_transfer_penalty'], 2),
             'cash_at_lock' => $this->ledger->balance($csId), 'squad_value_at_lock' => $value, 'rules_hash' => $rulesHash, 'auto_locked' => 1, 'locked_at' => Clock::nowSql(),
         ]);
+        $snapshots = $tactical ? $this->lockSnapshots((int) $clubSeason['season_id'], $ids) : [];
         foreach ($rows as $r) {
             $p = $r['player_id'];
             $exempt = null;
@@ -727,7 +985,12 @@ final class TeamService
                 'lineup_id' => $lineupId, 'player_id' => $p, 'slot_code' => $r['slot_code'], 'category_code' => $r['category_code'], 'price_at_lock' => $r['price_at_lock'],
                 'purchase_price' => $r['purchase_price'], 'role_code' => $r['role_code'], 'is_captain' => $p === $captain ? 1 : 0, 'is_vice_captain' => $p === $vice ? 1 : 0,
                 'is_temporary' => $r['is_temporary'], 'played' => $deploy ? null : 0, 'breakdown_json' => $deploy ? null : Text::json(['benched' => 'ROTATION_LOCKED']),
-            ]);
+            ] + ($tactical ? [
+                'position_id' => $r['position_id'], 'position_scoring_version_id' => (int) $rules['position_scoring']['version_id'],
+                'position_snapshot' => Text::json($snapshots['positions'][$r['slot_code']]),
+                'skill_snapshot' => isset($snapshots['skills'][$p]) ? Text::json($snapshots['skills'][$p]) : null,
+                'position_fit_snapshot' => $snapshots['fit'][$p][$r['position_id']] ?? null,
+            ] : []));
             if ($deploy) {
                 $this->rotation->reserve((int) $clubSeason['season_id'], (int) $clubSeason['club_id'], $p, (int) $gw['id'], (int) $gw['sequence'], $exempt, $exempt === 'FREE_PASS' ? 'FREE_PASS' : null);
             }
@@ -738,6 +1001,22 @@ final class TeamService
         }
 
         return ['locked' => true, 'lineup_id' => $lineupId, 'reason' => null];
+    }
+
+    /** Vzhled pozic, dovednosti a vhodnost hráčů k okamžiku uzávěrky. @param list<int> $ids @return array<string, array<int|string, mixed>> */
+    private function lockSnapshots(int $seasonId, array $ids): array
+    {
+        $in = implode(',', array_map('intval', $ids));
+        $fit = [];
+        foreach ($this->db->fetchAll("SELECT player_id, position_id, fit FROM fantasy_player_position_fit WHERE season_id = ? AND player_id IN ($in)", [$seasonId]) as $f) {
+            $fit[(int) $f['player_id']][(int) $f['position_id']] = $f['fit'] === null ? null : (int) $f['fit'];
+        }
+
+        return [
+            'positions' => array_column(array_map(static fn (array $p): array => ['code' => $p['code'], 'name' => $p['name'], 'short_code' => $p['short_code'], 'icon' => $p['icon'], 'color' => $p['color']], Positions::catalog($this->db)), null, 'code'),
+            'skills' => array_column($this->db->fetchAll("SELECT player_id, leadership, power, finishing, accuracy, winning, ovr, data_status FROM fantasy_player_skills WHERE player_id IN ($in)"), null, 'player_id'),
+            'fit' => $fit,
+        ];
     }
 
     // ───────────────────────── Auto Pick ─────────────────────────
@@ -754,6 +1033,9 @@ final class TeamService
         $rules = $this->rules($gw);
         $view = $this->view($clubSeason);
         $budget = (int) $view['finance']['total_available_value']['amount'];
+        if (Positions::active($rules)) {
+            return $this->tacticalAutopick($gw, $budget);
+        }
         $relief = $this->reliefCategories($clubSeason, $gw, $rules);
         $byCat = [];
         // Forma = průměr bodů z posledních 5 kol hráče (okenní funkce; MariaDB nepovolí korelaci v odvozené tabulce)
@@ -799,5 +1081,28 @@ final class TeamService
         }
 
         return ['players' => $picked, 'cost' => Money::payload($budget - $left), 'budget' => Money::payload($budget)];
+    }
+
+    /** Nejlepší pětice do rozpočtu podle očekávaných bodů na pozicích (bez dat podle ceny). Jen návrh. @return array<string, mixed> */
+    private function tacticalAutopick(array $gw, int $budget): array
+    {
+        $market = [];
+        foreach ($this->db->fetchAll("SELECT gp.player_id, gp.category_code, gp.price, p.display_name, " . PlayerPhoto::columns('p') . " FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id
+             WHERE gp.gameweek_id = ? AND gp.entry_status = 'CONFIRMED'", [(int) $gw['id']]) as $r) {
+            $market[(int) $r['player_id']] = $r;
+        }
+        $matrix = LineupOptimizer::matrix($this->db, (int) $gw['id'], array_keys($market));
+        $team = LineupOptimizer::best($matrix, array_map(static fn (array $r): int => (int) $r['price'], $market), $budget)
+            ?? throw FantasyException::conflict('NO_VALID_TEAM', 'Z dostupného rozpočtu nejde sestavit platný tým.');
+        $cost = 0;
+        $players = [];
+        foreach (Positions::codes() as $code) {
+            $r = $market[$team[$code]];
+            $cost += (int) $r['price'];
+            $players[] = ['player_id' => (int) $r['player_id'], 'name' => (string) $r['display_name'], 'photo' => PlayerPhoto::payload($r), 'category' => (string) $r['category_code'], 'position' => $code,
+                'price' => Money::payload((int) $r['price']), 'recent_points' => null, 'expected_points' => $matrix['source'] === 'EXPECTED' ? round($matrix['values'][$team[$code]][$code], 1) : null];
+        }
+
+        return ['players' => $players, 'cost' => Money::payload($cost), 'budget' => Money::payload($budget), 'basis' => $matrix['source']];
     }
 }

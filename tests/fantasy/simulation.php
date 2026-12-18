@@ -14,9 +14,10 @@ use App\Fantasy\Simulation\SimulationReport;
 use App\Fantasy\Simulation\SyntheticDataset;
 use App\Fantasy\Simulation\VerifiedHistoryDataset;
 
-function sim_run(int $seed): array
+function sim_run(int $seed, string $mode = 'CLASSIC'): array
 {
-    $run = (new SeasonSimulator(f(), fantasy_db()))->run(new SyntheticDataset($seed, 96, 4, 0), ['seed' => $seed, 'managers_per_strategy' => 1]);
+    $rules = ['game_mode' => $mode, 'rotation' => ['enabled' => $mode === 'CLASSIC']];
+    $run = (new SeasonSimulator(f(), fantasy_db()))->run(new SyntheticDataset($seed, 96, 4, 0), ['seed' => $seed, 'managers_per_strategy' => 1, 'rules' => $rules]);
 
     return [$run, SimulationReport::collect(fantasy_db(), $run)];
 }

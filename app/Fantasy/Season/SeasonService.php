@@ -44,11 +44,13 @@ final class SeasonService
             throw FantasyException::invalid('INVALID_SETTINGS', 'Minimum kapitálu nováčka je vyšší než maximum.');
         }
         $rules = [
-            'squad_size' => $this->settings->int('squad_size'),
+            'game_mode' => $this->settings->string('game_mode'),
+            // Tactical Five má vždy pět pozic, tedy pět hráčů
+            'squad_size' => $this->settings->string('game_mode') === \App\Fantasy\Tactical\Positions::MODE ? 5 : $this->settings->int('squad_size'),
             'free_transfers_per_gameweek' => $this->settings->int('free_transfers_per_gameweek'),
             'paid_transfer_penalty' => $this->settings->float('paid_transfer_penalty'),
             'profit_share_pct' => $this->settings->int('profit_share_pct'),
-            'rotation' => ['max_uses' => $this->settings->int('rotation_max_uses'), 'window' => $this->settings->int('rotation_window')],
+            'rotation' => ['enabled' => $this->settings->bool('rotation_enabled'), 'max_uses' => $this->settings->int('rotation_max_uses'), 'window' => $this->settings->int('rotation_window')],
             'reward_bands' => $this->settings->rewardBands(),
             'min_managers_for_rewards' => $this->settings->int('min_managers_for_rewards'),
             'deadline_minutes_before' => $this->settings->int('deadline_minutes_before'),

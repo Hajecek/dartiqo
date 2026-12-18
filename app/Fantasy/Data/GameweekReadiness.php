@@ -24,7 +24,7 @@ final class GameweekReadiness
     /** @return array{ready: bool, reasons: list<string>, tournaments: list<array{id: int, name: string, dates: string, confirmed: int, verified: int, withdrawn: int}>, eligible_players: int, cheapest_team: int|null, budget: int|null} */
     public function check(int $gameweekId): array
     {
-        $gw = $this->db->fetch('SELECT g.*, s.starting_budget FROM fantasy_gameweeks g JOIN fantasy_seasons s ON s.id = g.season_id WHERE g.id = ?', [$gameweekId]);
+        $gw = $this->db->fetch('SELECT g.*, s.starting_budget, s.rules_json FROM fantasy_gameweeks g JOIN fantasy_seasons s ON s.id = g.season_id WHERE g.id = ?', [$gameweekId]);
         if ($gw === null) {
             return ['ready' => false, 'reasons' => ['Herní kolo neexistuje.'], 'tournaments' => [], 'eligible_players' => 0, 'cheapest_team' => null, 'budget' => null];
         }
@@ -65,17 +65,49 @@ final class GameweekReadiness
              WHERE p.season_id = ? AND e.status = 'CONFIRMED' AND e.verification_status = 'VERIFIED'",
             [...$ids, (int) $gw['season_id']]
         );
-        $cheapest = $this->cheapestTeam($players);
+        $tactical = $gw['competition'] === 'MAIN' && ((json_decode((string) $gw['rules_json'], true)['game_mode'] ?? '') === \App\Fantasy\Tactical\Positions::MODE);
+        $cheapest = $tactical ? self::cheapestFive($players) : $this->cheapestTeam($players);
         $budget = (int) $gw['starting_budget'];
         if ($players !== [] && $cheapest === null) {
-            $reasons[] = 'Z ověřených hráčů nejde sestavit tým (' . $this->settings->int('squad_size') . ' hráčů, aspoň jeden z každé kategorie).';
+            $reasons[] = $tactical ? 'Z ověřených hráčů nejde sestavit tým pěti různých hráčů.'
+                : 'Z ověřených hráčů nejde sestavit tým (' . $this->settings->int('squad_size') . ' hráčů, aspoň jeden z každé kategorie).';
         } elseif ($players === [] && $rows !== []) {
             $reasons[] = 'Žádný ověřený hráč kola nemá cenu v sezóně.';
         } elseif ($cheapest !== null && $cheapest > $budget) {
             $reasons[] = 'Nejlevnější platný tým (' . $cheapest . ' £) přesahuje počáteční kapitál (' . $budget . ' £).';
         }
 
-        return ['ready' => $reasons === [], 'reasons' => array_values(array_unique($reasons)), 'tournaments' => $tournaments, 'eligible_players' => count($players), 'cheapest_team' => $cheapest, 'budget' => $budget];
+        return ['ready' => $reasons === [], 'reasons' => array_values(array_unique($reasons)), 'tournaments' => $tournaments, 'eligible_players' => count($players), 'cheapest_team' => $cheapest, 'budget' => $budget]
+            + ($tactical ? ['statistics' => $this->statisticsCoverage()] : []);
+    }
+
+    /** Tactical Five: kterýchkoli pět různých hráčů. @param list<array<string, mixed>> $players */
+    private static function cheapestFive(array $players): ?int
+    {
+        $prices = array_map('intval', array_column($players, 'price', 'player_id'));
+        sort($prices);
+
+        return count($prices) < 5 ? null : array_sum(array_slice($prices, 0, 5));
+    }
+
+    /**
+     * Jak spolehlivě zdroje v posledních 90 dnech uváděly klíčové statistiky pozic (% ověřených odehraných zápasů).
+     * Kolo to neblokuje: pro výpadek má předem zveřejněný řádek FALLBACK. null = zatím žádný ověřený zápas.
+     *
+     * @return array<string, float|null> pozice => %
+     */
+    public function statisticsCoverage(): array
+    {
+        $r = $this->db->fetch(
+            "SELECT COUNT(*) n, SUM(s.maximums_180 IS NOT NULL) m, SUM(s.checkouts_100_169 IS NOT NULL AND s.checkouts_170 IS NOT NULL) c, SUM(s.average IS NOT NULL) a
+             FROM pro_matches m JOIN (SELECT 'A' side UNION ALL SELECT 'B') x LEFT JOIN pro_match_statistics s ON s.match_id = m.id AND s.player_id = IF(x.side = 'A', m.player_a_id, m.player_b_id)
+             WHERE m.status = 'FINISHED' AND m.result_type = 'PLAYED' AND m.verification_status = 'VERIFIED' AND COALESCE(m.finished_at, m.updated_at) >= ?",
+            [\App\Fantasy\Support\Clock::now()->modify('-90 days')->format('Y-m-d H:i:s')]
+        );
+        $n = (int) $r['n'];
+        $pct = static fn (mixed $v): ?float => $n === 0 ? null : round(100 * (int) $v / $n, 1);
+
+        return ['POWER' => $pct($r['m']), 'FINISHER' => $pct($r['c']), 'SNIPER' => $pct($r['a'])];
     }
 
     /**

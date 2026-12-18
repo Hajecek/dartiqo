@@ -7,6 +7,8 @@ namespace App\Fantasy\Scoring;
 use App\Core\Database;
 use App\Fantasy\Support\Clock;
 use App\Fantasy\Support\Text;
+use App\Fantasy\Tactical\Positions;
+use App\Fantasy\Tactical\PositionScoring;
 use App\Fantasy\Team\RotationEngine;
 
 /**
@@ -19,15 +21,12 @@ use App\Fantasy\Team\RotationEngine;
  * 3. Normalizace délky zápasu (body za legy a počítané statistiky přepočtené na best of 11, mez 0,5–1,5).
  * 4. Sestavy ze snapshotu uzávěrky: role → kategorie → kapitán (vicekapitán, když kapitán nenastoupil)
  *    → karta → násobič turnaje → součet → mise → penalizace za přestupy. Zaokrouhlení na 2 místa (HALF_UP).
+ * 5. TACTICAL FIVE (šablona kola TACTICAL_FIVE): místo rolí, kategorií a násobiče kapitána rozhoduje matice pozic ze
+ *    snímku kola. Body za všech pět pozic se počítají jednou pro zápas, sestava dostane hodnotu své uzamčené pozice.
+ *    Obě větve se nikdy nesčítají; odehraná kola CLASSIC se dál počítají postaru.
  */
 final class ScoringEngine
 {
-    /** Statistika, na které závisí událost (kvůli jednotnému pokrytí). */
-    private const EVENT_STAT = [
-        'LEG_WON' => 'legs_won', 'MAXIMUM_180' => 'maximums_180', 'CHECKOUT_100_169' => 'checkouts_100_169', 'CHECKOUT_170' => 'checkouts_170',
-        'AVERAGE_100' => 'average', 'AVERAGE_105' => 'average', 'AVERAGE_110' => 'average', 'NINE_DARTER' => 'nine_darters',
-    ];
-
     public function __construct(private readonly Database $db, private readonly RotationEngine $rotation)
     {
     }
@@ -36,11 +35,18 @@ final class ScoringEngine
     public function scoringRules(int $gameweekId): array
     {
         $r = $this->db->fetch(
-            'SELECT r.scoring_rule_id, s.rules_json scoring_json, s.profile FROM fantasy_gameweek_rules r JOIN fantasy_scoring_rules s ON s.id = r.scoring_rule_id WHERE r.gameweek_id = ?',
+            'SELECT r.scoring_rule_id, r.rules_json, s.rules_json scoring_json, s.profile FROM fantasy_gameweek_rules r JOIN fantasy_scoring_rules s ON s.id = r.scoring_rule_id WHERE r.gameweek_id = ?',
             [$gameweekId]
         ) ?? throw new \RuntimeException('Kolo ' . $gameweekId . ' nemá zafixovaná pravidla bodování.');
 
-        return ['id' => (int) $r['scoring_rule_id'], 'profile' => (string) $r['profile']] + (array) json_decode((string) $r['scoring_json'], true);
+        $snapshot = (array) json_decode((string) $r['rules_json'], true);
+        if (Positions::active($snapshot)) {
+            $tactical = new PositionScoring((array) $snapshot['position_scoring']);
+
+            return ['id' => (int) $r['scoring_rule_id'], 'profile' => (string) $r['profile'], 'tactical' => $tactical] + $tactical->engineRules();
+        }
+
+        return ['id' => (int) $r['scoring_rule_id'], 'profile' => (string) $r['profile'], 'tactical' => null] + (array) json_decode((string) $r['scoring_json'], true);
     }
 
     /**
@@ -66,9 +72,12 @@ final class ScoringEngine
         $keys = [];
         $perMatch = [];
         $verified = true;
+        /** @var PositionScoring|null $tactical */
+        $tactical = $rules['tactical'];
+        $positionRows = $positionTotals = [];
         foreach ($matches as $m) {
             $verified = $verified && $m['verification_status'] === 'VERIFIED';
-            $factor = $this->normalization($rules, $m);
+            $factor = self::normalization($rules, $m);
             $final = $m['round_code'] === 'FINAL';
             foreach (['PLAYER_A' => 'player_a_id', 'PLAYER_B' => 'player_b_id'] as $side => $col) {
                 if ($m[$col] === null) {
@@ -76,7 +85,7 @@ final class ScoringEngine
                 }
                 $p = (int) $m[$col];
                 $won = $m['winner'] === $side;
-                $events = $this->matchEvents($rules, $m, $stats[(int) $m['id']][$p] ?? null, $won, $final, $disabled);
+                $events = self::matchEvents($rules, $m, $stats[(int) $m['id']][$p] ?? null, $won, $final, $disabled);
                 $played = in_array($m['result_type'], ['PLAYED', 'RETIREMENT'], true);
                 $raw = $norm = 0.0;
                 $breakdown = [];
@@ -101,6 +110,12 @@ final class ScoringEngine
                         normalized_points = VALUES(normalized_points), breakdown_json = VALUES(breakdown_json), scoring_rule_id = VALUES(scoring_rule_id), computed_at = VALUES(computed_at)',
                     [$gameweekId, (int) $m['id'], $p, (int) $m['revision'], round($raw, 2), round($factor, 4), round($norm, 2), Text::json(['events' => $breakdown, 'played' => $played]), $rules['id'], Clock::nowSql()]
                 );
+                foreach ($tactical === null ? [] : $tactical->points($events, $factor, $disabled) as $position => $byType) {
+                    $positionRows[] = [$gameweekId, (int) $m['id'], $p, Positions::IDS[$position], $tactical->versionId(), round(array_sum($byType), 2), round($norm, 2), $tactical->isFallback($position, $disabled) ? 1 : 0, Clock::nowSql()];
+                    foreach ($byType as $type => $v) {
+                        $positionTotals[$p][$position][$type] = ($positionTotals[$p][$position][$type] ?? 0.0) + $v;
+                    }
+                }
                 $perMatch[$p][] = ['points' => $norm, 'breakdown' => $breakdown, 'played' => $played, 'verified' => $m['verification_status'] === 'VERIFIED'];
             }
         }
@@ -130,7 +145,96 @@ final class ScoringEngine
             ]);
         }
 
+        if ($tactical !== null) {
+            $this->storePositionPoints($gameweekId, $tactical, $disabled, $positionRows, $positionTotals, $perMatch);
+        }
+
         return ['matches' => count($matches), 'players' => count($perMatch), 'events' => count($keys), 'disabled' => $disabled, 'verified' => $verified && $matches !== []];
+    }
+
+    /**
+     * Body za pět pozic: zápas a součet kola. Přepis celého kola – oprava výsledku nic nezdvojí.
+     *
+     * @param list<string> $disabled
+     * @param list<list<int|float|string>> $rows
+     * @param array<int, array<string, array<string, float>>> $totals
+     * @param array<int, list<array<string, mixed>>> $perMatch
+     */
+    private function storePositionPoints(int $gameweekId, PositionScoring $tactical, array $disabled, array $rows, array $totals, array $perMatch): void
+    {
+        $this->db->query('DELETE FROM fantasy_player_match_position_points WHERE gameweek_id = ?', [$gameweekId]);
+        $this->db->query('DELETE FROM fantasy_player_gameweek_position_points WHERE gameweek_id = ?', [$gameweekId]);
+        foreach (array_chunk($rows, 200) as $chunk) {
+            $this->db->query('INSERT INTO fantasy_player_match_position_points (gameweek_id, match_id, player_id, position_id, scoring_version_id, points, base_points, is_fallback, computed_at) VALUES '
+                . implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?, ?, ?)')), array_merge(...$chunk));
+        }
+        $gw = [];
+        foreach ($totals as $player => $positions) {
+            $base = round(array_sum(array_column($perMatch[$player], 'points')), 2);
+            foreach ($positions as $position => $byType) {
+                $gw[] = [$gameweekId, $player, Positions::IDS[$position], round(array_sum($byType), 2), $base, Text::json(array_map(static fn (float $v): float => round($v, 2), $byType)),
+                    $tactical->isFallback($position, $disabled) ? 1 : 0, Clock::nowSql()];
+            }
+        }
+        foreach (array_chunk($gw, 200) as $chunk) {
+            $this->db->query('INSERT INTO fantasy_player_gameweek_position_points (gameweek_id, player_id, position_id, points, base_points, events_json, is_fallback, computed_at) VALUES '
+                . implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?, ?)')), array_merge(...$chunk));
+        }
+    }
+
+    /**
+     * Tactical Five: body hráčů sestavy podle uzamčené pozice. Karta přidá svou část jednou, nic se dál nenásobí
+     * (kromě násobiče turnaje). Triple Captain = základní body navíc (Captain už má v matici 2×).
+     *
+     * @param list<array<string, mixed>> $players
+     * @param array<int, array<string, array{points: float, base: float, events: array<string, float>, fallback: bool}>> $positionPoints
+     * @param array<int, array{played: bool, events: array<string, float>}> $points
+     * @param array<string, mixed>|null $chip účinek karty
+     * @return array{0: float, 1: float, 2: array<int, float>, 3: int|null} součet, součet bez karet, body hráčů, kapitán
+     */
+    private function tacticalPlayers(int $gameweekId, array $lineup, array $players, array $positionPoints, array $points, ?array $chip, float $T, bool $final): array
+    {
+        $sum = $sumNoChip = 0.0;
+        $details = [];
+        $captain = null;
+        foreach ($players as $p) {
+            $id = (int) $p['player_id'];
+            if (str_contains((string) $p['breakdown_json'], 'benched')) {
+                $this->db->query('UPDATE fantasy_gameweek_lineup_players SET played = 0, points = 0 WHERE id = ?', [(int) $p['id']]);
+                $details[$id] = 0.0;
+                continue;
+            }
+            $position = (string) Positions::code($p['position_id']);
+            $played = $points[$id]['played'] ?? false;
+            $pp = $positionPoints[$id][$position] ?? ['points' => 0.0, 'base' => 0.0, 'events' => [], 'fallback' => false];
+            if ($position === 'CAPTAIN' && $played) {
+                $captain = $id;
+            }
+            $extra = 0.0;
+            $type = $chip['type'] ?? '';
+            if ($type === 'captain_factor' && $position === 'CAPTAIN') {
+                $extra = $pp['base'] * ((float) $chip['factor'] - 2);
+            } elseif ($type === 'position_events' && $position === $chip['position']) {
+                foreach ((array) $chip['events'] as $e) {
+                    $extra += ($pp['events'][$e] ?? 0.0) * (float) $chip['extra'];
+                }
+            }
+            $total = round(($pp['points'] + $extra) * $T, 2);
+            $noChip = round($pp['points'] * $T, 2);
+            $sum += $total;
+            $sumNoChip += $noChip;
+            $details[$id] = $total;
+            $special = round($pp['points'] - $pp['base'], 2);
+            $this->db->query('UPDATE fantasy_gameweek_lineup_players SET played = ?, points = ?, base_points = ?, specialization_points = ?, breakdown_json = ? WHERE id = ?', [$played ? 1 : 0, $total, round($pp['base'], 2), $special, Text::json([
+                'position' => $position, 'events' => $pp['events'], 'base' => round($pp['base'], 2), 'position_points' => round($pp['points'], 2), 'specialization' => $special, 'fallback' => $pp['fallback'],
+                'chip_extra' => round($extra, 2), 'tournament_multiplier' => $T, 'total' => $total,
+            ]), (int) $p['id']]);
+            if ($final) {
+                $this->rotation->settle($gameweekId, (int) $lineup['club_id'], $id, $played);
+            }
+        }
+
+        return [$sum, $sumNoChip, $details, $captain];
     }
 
     /**
@@ -160,6 +264,12 @@ final class ScoringEngine
         $missionEngine = new \App\Fantasy\Progression\MissionEngine($this->db);
         $missions = $missionEngine->rows($gameweekId);
         $counts = $missions === [] ? [] : $missionEngine->eventCounts($gameweekId);
+        $tactical = (string) $gw['lineup_template'] === Positions::MODE;
+        $positionPoints = [];
+        foreach ($tactical ? $this->db->fetchAll('SELECT player_id, position_id, points, base_points, events_json, is_fallback FROM fantasy_player_gameweek_position_points WHERE gameweek_id = ?', [$gameweekId]) : [] as $r) {
+            $positionPoints[(int) $r['player_id']][(string) Positions::code($r['position_id'])] = ['points' => (float) $r['points'], 'base' => (float) $r['base_points'],
+                'events' => array_map('floatval', (array) json_decode((string) $r['events_json'], true)), 'fallback' => (bool) $r['is_fallback']];
+        }
         foreach ($lineups as $l) {
             $players = $this->db->fetchAll('SELECT * FROM fantasy_gameweek_lineup_players WHERE lineup_id = ? ORDER BY id', [(int) $l['id']]);
             $chip = $l['chip_code'] === null ? null : ($chips[(string) $l['chip_code']] ?? null);
@@ -179,7 +289,10 @@ final class ScoringEngine
             }
             $sum = $sumNoChip = 0.0;
             $details = [];
-            foreach ($players as $p) {
+            if ($tactical) {
+                [$sum, $sumNoChip, $details, $effective] = $this->tacticalPlayers($gameweekId, $l, $players, $positionPoints, $points, $chip, $T, $final);
+            }
+            foreach ($tactical ? [] : $players as $p) {
                 $id = (int) $p['player_id'];
                 if (!$deployed[$id]) {
                     $this->db->query('UPDATE fantasy_gameweek_lineup_players SET played = 0, points = 0 WHERE id = ?', [(int) $p['id']]);
@@ -288,7 +401,7 @@ final class ScoringEngine
     {
         $disabled = [];
         foreach (array_keys((array) $rules['events']) as $type) {
-            $col = self::EVENT_STAT[$type] ?? null;
+            $col = PositionScoring::EVENT_STAT[$type] ?? null;
             if ($col === null) {
                 continue;
             }
@@ -314,7 +427,7 @@ final class ScoringEngine
      * @param list<string> $disabled
      * @return array<string, float> typ události => množství
      */
-    private function matchEvents(array $rules, array $m, ?array $s, bool $won, bool $final, array $disabled): array
+    public static function matchEvents(array $rules, array $m, ?array $s, bool $won, bool $final, array $disabled): array
     {
         $e = [];
         $on = static fn (string $t): bool => array_key_exists($t, (array) $rules['events']) && !in_array($t, $disabled, true);
@@ -360,7 +473,7 @@ final class ScoringEngine
     }
 
     /** Délka zápasu v legech (sety × ekvivalent) vůči referenčnímu best of 11, s mezemi. */
-    private function normalization(array $rules, array $m): float
+    public static function normalization(array $rules, array $m): float
     {
         $n = (array) ($rules['normalization'] ?? []);
         $ref = (float) ($n['reference_best_of_legs'] ?? 11);

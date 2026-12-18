@@ -20,7 +20,8 @@ const GW_PRICES = ['SUPERSTAR' => 28_000_000, 'ELITE' => 19_000_000, 'CHALLENGER
  *
  * @return array{season_id: int, gws: list<int>, tournaments: list<int>, p: array<string, list<int>>}
  */
-function game_world(int $per = 3, int $gameweeks = 1): array
+/** CLASSIC = povinné kategorie, role a rotace; Tactical Five testuje tactical.php. */
+function game_world(int $per = 3, int $gameweeks = 1, string $mode = 'CLASSIC'): array
 {
     $season = seed_world();
     $db = fantasy_db();
@@ -37,6 +38,8 @@ function game_world(int $per = 3, int $gameweeks = 1): array
     }
     $rules = (array) json_decode((string) $season['rules_json'], true);
     $rules['min_managers_for_rewards'] = 1;
+    $rules['game_mode'] = $mode;
+    $rules['rotation']['enabled'] = $mode === 'CLASSIC';
     $db->query("UPDATE fantasy_seasons SET status = 'ACTIVE', rules_json = ? WHERE id = ?", [Text::json($rules), $sid]);
     $src = (int) $db->fetch("SELECT id FROM pro_data_sources WHERE code = 'openai_web_search'")['id'];
     $gws = $tournaments = [];
@@ -142,7 +145,7 @@ test('herní kolo: DRAFT → UPCOMING → OPEN, uzávěrka 30 min před prvním 
     same(15, (int) fantasy_db()->fetch('SELECT COUNT(*) c FROM fantasy_gameweek_players WHERE gameweek_id = ?', [$gw])['c']);
     same(15, (int) fantasy_db()->fetch("SELECT COUNT(*) c FROM fantasy_gameweek_players WHERE gameweek_id = ? AND entry_status = 'CONFIRMED'", [$gw])['c']);
     $rules = json_decode((string) fantasy_db()->fetch('SELECT rules_json FROM fantasy_gameweek_rules WHERE gameweek_id = ?', [$gw])['rules_json'], true);
-    same(['max_uses' => 3, 'window' => 10], $rules['rotation']);
+    same(['enabled' => true, 'max_uses' => 3, 'window' => 10], $rules['rotation']);
     // Cena po otevření se v kole nemění (nákup za snapshot)
     fantasy_db()->query('UPDATE fantasy_player_prices SET price = price + 1000000 WHERE season_id = ?', [$w['season_id']]);
     same(28_500_000, (int) fantasy_db()->fetch('SELECT price FROM fantasy_gameweek_players WHERE gameweek_id = ? AND player_id = ?', [$gw, $w['p']['SUPERSTAR'][0]])['price']);
