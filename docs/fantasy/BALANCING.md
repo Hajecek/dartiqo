@@ -151,3 +151,66 @@ Testy jsou v `tests/fantasy/security.php` (+ `game.php`, `admin.php`). Souběh s
 | Úprava po uzávěrce, reset rotace prodejem, zneužití povinných přestupů, cizí klub, neoprávněná administrace | viz `game.php` a `admin.php` (fáze 3–7) | ✓ |
 
 **Nalezená a opravená chyba:** souběžné `settle` (např. CRON + ruční zásah v administraci) padalo na duplicitní body hráčů (`fantasy_pgp_uq`) a deadlock. Body se mažou a vkládají znovu a žebříčky se přestavují. Výpočet sezóny teď běží pod pojmenovaným zámkem MariaDB, který se uvolní i při pádu procesu.
+
+## 7. Tactical Five (syntetický model, 128 hráčů, 24 kol, 52 manažerů)
+
+**Data jsou smyšlená.** Ukazují mechaniku pravidel, ne skutečnou sílu hráčů. Sloupce: v1 = matice ze zadání (3 semínka),
+návrh v2 (3 semínka), v1 bez statistik 180 a checkoutů, tedy náhradní profil (2 semínka).
+
+| Kontrola | Mez | v1 | Návrh v2 | Bez statistik |
+|---|---|---:|---:|---:|
+| Podíl Captaina na bodech týmu | do 38 % | 32,1 % | 32,6 % | 31,1 % |
+| Specializace: nejsilnější / nejslabší pozice | do 2,0 | **2,80** | 1,20 | **2,47** |
+| Nejčastější hráč v sestavách | do 70 % | **82,2 %** | **82,3 %** | **78,7 %** |
+| Náskok nejlepší strategie na druhou | do 25 % | 3,2 % | 3,4 % | 2,3 % |
+
+Další kontroly v1 jsou v mezích: pět nejdražších hráčů stojí 1,34× rozpočet, dvě sestavy mají průměrně 2,28 společného
+hráče, hráči do £10M tvoří 10,7 % sestav, ceny za sezónu +3,6 %, nováček z poloviny sezóny 101,6 %, neplatné sestavy 0 %.
+Promyšlené strategie dávají 617–685 b. na kolo, náhodný výběr 321, tým bez přestupů 487.
+
+### Nález 1: v1 zvýhodňuje Power a Warrior
+
+Body navíc za pozici u vhodných hráčů: Power 32,1 · Warrior 34,7 · Finisher 12,5 · Sniper 13,9. Kdo obsadí Finishera
+nebo Snipera dobře, získá méně než polovinu toho co u druhé dvojice.
+
+**Návrh v2** (zbytek matice beze změny):
+
+| Pozice | Událost | v1 | v2 |
+|---|---|---:|---:|
+| Power | 180 | 5 | 4 |
+| Finisher | checkout 100–169 | 7 | 10 |
+| Finisher | checkout 170 | 16 | 20 |
+| Sniper | průměr 95+ | 4 | 6 |
+| Sniper | průměr 100+ | 10 | 12 |
+| Warrior | výhra v zápase | 18 | 16 |
+| Warrior | vyhraný leg | 2 | 1,5 |
+
+Výsledek: Power 22,0 · Warrior 21,9 · Finisher 20,0 · Sniper 18,7. Aktivní zůstává v1 ze zadání; v2 potvrdit na
+ověřené historii a pak založit v administraci (Body pozic → Nová verze). Platí až pro kola otevřená po aktivaci.
+
+### Nález 2: jeden hráč je v 82 % sestav
+
+Strategie v simulaci jsou deterministické a čtou stejná čísla, takže si vybírají stejné hráče. Skuteční manažeři se
+rozcházejí víc. Matice to neřeší (v2 dává totéž). Sledovat po startu na stránce Vyvážení; kdyby to trvalo, zvednout
+citlivost ceny na poptávku.
+
+### Síla karet (body navíc, průměr / 90. percentil)
+
+| Karta | v1 | Návrh v2 |
+|---|---:|---:|
+| All In | 144 / 216 | 142 / 213 |
+| Triple Captain | 90 / 192 | 90 / 196 |
+| Power Surge | 66 / 138 | 50 / 105 |
+| Warrior Mode | 38 / 76 | 30 / 63 |
+| Big Fish | 19 / 47 | 31 / 70 |
+| Perfect Aim | 11 / 26 | 14 / 30 |
+
+All In je proti ostatním příliš silná a Big Fish s Power Surge nemají bez statistik 180 a checkoutů žádný účinek.
+Nové karty (Power Surge, Warrior Mode, Big Fish, Perfect Aim, Wildcard) proto zůstávají vypnuté.
+All In, Triple Captain a Money Boost jsou z původní hry a zapnuté zůstávají; All In doporučuji před ostrou sezónou omezit nebo vypnout.
+
+```
+php scripts/fantasy-simulate-tactical.php --seeds=1,2,3 --managers=4
+php scripts/fantasy-simulate-tactical.php --seeds=1,2,3 --managers=4 --variant='{"position_scoring":{"POWER":{"MAXIMUM_180":4},"FINISHER":{"CHECKOUT_100_169":10,"CHECKOUT_170":20},"SNIPER":{"AVERAGE_95":6,"AVERAGE_100":12},"WARRIOR":{"MATCH_WIN":16,"LEG_WON":1.5}}}'
+php scripts/fantasy-simulate-tactical.php --seeds=1,2 --managers=4 --missing
+```

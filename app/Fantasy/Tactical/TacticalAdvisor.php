@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Fantasy\Tactical;
 
 use App\Core\Database;
+use App\Fantasy\Pro\PlayerPhoto;
 use App\Fantasy\Support\FantasyException;
 use App\Fantasy\Support\Money;
 
@@ -119,8 +120,8 @@ final class TacticalAdvisor
         $owned = array_column($view['players'], 'player_id');
         $free = $view['transfers']['initial_phase'] || $view['transfers']['free_left'] > 0 || ($view['chip']['code'] ?? null) === 'WILDCARD';
         $names = [];
-        foreach ($this->db->fetchAll("SELECT gp.player_id, p.display_name FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id WHERE gp.gameweek_id = ? AND gp.entry_status = 'CONFIRMED'", [(int) $view['gameweek']['id']]) as $r) {
-            $names[(int) $r['player_id']] = (string) $r['display_name'];
+        foreach ($this->db->fetchAll("SELECT gp.player_id, p.display_name, p.country_code, " . PlayerPhoto::columns('p') . " FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id WHERE gp.gameweek_id = ? AND gp.entry_status = 'CONFIRMED'", [(int) $view['gameweek']['id']]) as $r) {
+            $names[(int) $r['player_id']] = $r;
         }
         $out = [];
         foreach ($squad as $s) {
@@ -145,7 +146,8 @@ final class TacticalAdvisor
             }
             if ($best !== null) {
                 $out[] = ['position' => $pos, 'out' => ['player_id' => $s['player_id'], 'name' => $s['name'], 'expected_points' => $now, 'selling_price' => $s['selling_price']],
-                    'in' => ['player_id' => $best['id'], 'name' => $names[$best['id']], 'expected_points' => $best['expected'], 'price' => Money::payload($best['price'])],
+                    'in' => ['player_id' => $best['id'], 'name' => (string) $names[$best['id']]['display_name'], 'expected_points' => $best['expected'], 'price' => Money::payload($best['price']),
+                        'country' => $names[$best['id']]['country_code'], 'photo' => PlayerPhoto::payload($names[$best['id']]), 'tactical' => TacticalMarket::public($cards[$best['id']])],
                     'gain' => round($best['gain'], 1), 'penalty' => $penalty, 'mandatory' => $mandatory, 'cash_after' => Money::payload($budget - $best['price'])];
             }
         }

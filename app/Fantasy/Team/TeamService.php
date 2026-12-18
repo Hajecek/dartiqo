@@ -1095,20 +1095,22 @@ final class TeamService
     private function tacticalAutopick(array $gw, int $budget): array
     {
         $market = [];
-        foreach ($this->db->fetchAll("SELECT gp.player_id, gp.category_code, gp.price, p.display_name, " . PlayerPhoto::columns('p') . " FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id
+        foreach ($this->db->fetchAll("SELECT gp.player_id, gp.category_code, gp.price, p.display_name, p.country_code, " . PlayerPhoto::columns('p') . " FROM fantasy_gameweek_players gp JOIN pro_players p ON p.id = gp.player_id
              WHERE gp.gameweek_id = ? AND gp.entry_status = 'CONFIRMED'", [(int) $gw['id']]) as $r) {
             $market[(int) $r['player_id']] = $r;
         }
         $matrix = LineupOptimizer::matrix($this->db, (int) $gw['id'], array_keys($market));
         $team = LineupOptimizer::best($matrix, array_map(static fn (array $r): int => (int) $r['price'], $market), $budget)
             ?? throw FantasyException::conflict('NO_VALID_TEAM', 'Z dostupného rozpočtu nejde sestavit platný tým.');
+        $cards = (new TacticalMarket($this->db))->cards((int) $gw['season_id'], (int) $gw['id'], array_values($team));
         $cost = 0;
         $players = [];
         foreach (Positions::codes() as $code) {
             $r = $market[$team[$code]];
             $cost += (int) $r['price'];
             $players[] = ['player_id' => (int) $r['player_id'], 'name' => (string) $r['display_name'], 'photo' => PlayerPhoto::payload($r), 'category' => (string) $r['category_code'], 'position' => $code,
-                'price' => Money::payload((int) $r['price']), 'recent_points' => null, 'expected_points' => $matrix['source'] === 'EXPECTED' ? round($matrix['values'][$team[$code]][$code], 1) : null];
+                'price' => Money::payload((int) $r['price']), 'recent_points' => null, 'expected_points' => $matrix['source'] === 'EXPECTED' ? round($matrix['values'][$team[$code]][$code], 1) : null,
+                'country' => $r['country_code'], 'tactical' => isset($cards[$team[$code]]) ? TacticalMarket::public($cards[$team[$code]]) : null];
         }
 
         return ['players' => $players, 'cost' => Money::payload($cost), 'budget' => Money::payload($budget), 'basis' => $matrix['source']];

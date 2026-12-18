@@ -1,4 +1,4 @@
-# TACTICAL FIVE – předimplementační podklady
+# TACTICAL FIVE – podklady, stav a výsledky
 
 > Five players. Five roles. Endless strategies.
 
@@ -112,3 +112,33 @@ Návrat zpět: `game_mode = CLASSIC` pro novou sezónu; tabulky Tactical Five z�
 - karty: každý účinek jednou, nejvýš jedna za kolo, Money Boost bez trvalého kapitálu, Wildcard bez penalizace;
 - převod sestav z kategorií se zachováním hráčů, cen a hotovosti; neaktivní manažer hraje s poslední sestavou;
 - simulace sezóny: účetnictví sedí, stejný seed = stejný výsledek.
+
+## 8. Stav po implementaci (18. 12. 2026)
+
+| Fáze | Stav | Ověřeno |
+|---|---|---|
+| Databáze a pozice | hotovo, migrace `0017` a `0018` | `tests/fantasy/tactical.php`, migrace při každém testu |
+| Bodovací matice a její verze | hotovo, v1 = hodnoty ze zadání | referenční zápas 80 / 55 / 48 / 52 / 54 |
+| Ekonomika a ceny podle pozic | hotovo | testy + simulace |
+| Skills, vhodnost, očekávané body, optimizer, analýza, Smart Transfer | hotovo | testy, administrace Doporučení |
+| Karty Tactical Five | hotovo, **vypnuté** do simulace na ověřené historii | testy účinků |
+| API | hotovo | test + dotaz na každou novou adresu přes HTTP |
+| Administrace (Pozice, Body pozic, Dovednosti, Doporučení, Vyvážení) | hotovo | vykreslení všech stránek nad testovací DB |
+| iOS | hotovo | `FantasyTacticalUITests` (4 průchody), `FantasyTacticalDecodeTests` (odpovědi skutečného serveru) |
+
+Testy backendu spustíš `php tests/fantasy/run.php`, iOS schématem Dartiqo. UI testy běží na ukázkových datech bez účtu
+(`-fantasyDemo` + `DARTIQO_FANTASY_DEMO=club`, jen DEBUG). Klasický režim v aplikaci ukáže `DARTIQO_FANTASY_MODE=classic`.
+
+### Ochrana na serveru
+
+Podvržené požadavky přes HTTP skončí chybou 422 a nic nezapíšou: obsazená pozice (`POSITION_TAKEN`), neznámá pozice
+(`INVALID_POSITION`), stejný hráč dvakrát (`DUPLICATE_PLAYER`), staré role a samostatný kapitán (`NOT_IN_TACTICAL_FIVE`).
+Cenu ani body poslané klientem server nečte.
+
+### Co čeká
+
+1. **Ověřená historie.** Provozní DB má 12 dohraných zápasů, 2 ověřené, žádný se 180 ani checkoutem. Vyvážení je proto
+   změřené jen na syntetickém modelu (`BALANCING.md`, bod 7).
+2. **Karty** zapnout v administraci až po simulaci na ověřené historii.
+3. **Matice v2** (návrh v `BALANCING.md`) se zakládá v administraci jako koncept; sama se nezapne.
+4. Automatický sběr z webů PDC, PDPA a DartConnect zůstává vypnutý, dokud nebudou ověřené podmínky užití.

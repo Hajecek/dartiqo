@@ -442,6 +442,7 @@ test('tactical: trh podle pozice, odznaky jen z dat, optimizer, analýza a Smart
     $cs = game_club(1101);
     $auto = f()->teams->autopick(cs_fresh($cs));
     ok($auto['cost']['amount'] <= 100_000_000 && $auto['basis'] === 'EXPECTED');
+    ok(isset($auto['players'][0]['tactical']['positions']['CAPTAIN']) && array_key_exists('country', $auto['players'][0]), 'návrh nese kartu hráče');
     // Sestava poskládaná z nejlevnějších a schválně naopak
     $five = array_combine(Positions::codes(), array_map(static fn (array $p): int => $p['player_id'], array_slice($m->search($w['season_id'], ['sort' => 'price_asc'])['players'], 0, 5)));
     t5_team($cs, $five);
@@ -452,7 +453,7 @@ test('tactical: trh podle pozice, odznaky jen z dat, optimizer, analýza a Smart
     same(5, count($o['recommended']));
     same($five, t5_positions($cs), 'návrh nic nezměnil');
     $a = $adv->analysis($view, cs_fresh($cs));
-    ok($a['smart_transfers'] !== []);
+    ok($a['smart_transfers'] !== [] && isset($a['smart_transfers'][0]['in']['tactical']['positions']) && array_key_exists('photo', $a['smart_transfers'][0]['in']));
     foreach ($a['smart_transfers'] as $s) {
         $plan = f()->teams->preview(cs_fresh($cs), ['transfers' => [['out' => $s['out']['player_id'], 'in' => $s['in']['player_id']]]]);
         same([], $plan['errors']);

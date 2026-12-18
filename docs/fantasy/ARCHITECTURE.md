@@ -559,3 +559,19 @@ Migrace `0016_advanced.sql`. Vše je **kosmetické nebo samostatné** – nic z 
 ### Testy
 
 `tests/fantasy/advanced.php` (mise, trofeje a XP, konec sezóny + Hall of Fame, Head-to-Head, divize, Premier League Fantasy, Scout). Celá sada: 94/94.
+
+## 14. Tactical Five
+
+Pět unikátních hráčů na pozicích CAPTAIN, POWER, FINISHER, SNIPER, WARRIOR; kdokoli kamkoli. Nahrazuje povinné kategorie,
+role, vicekapitána a rotaci. Podrobnosti: `TACTICAL_FIVE.md`, vyvážení: `BALANCING.md`, bod 7.
+
+- **Režim** drží sezóna (`game_mode`) a otisk v kole (`lineup_template`). Odehraná i klasická kola se počítají původními pravidly.
+- **Matice bodů** (`Tactical/PositionScoring`) je verzovaná a po aktivaci neměnná; kolo si ji při otevření uloží. Hráč má
+  přesně jednu řadu bodů – podle uzamčené pozice. Role, kategorie ani násobič kapitána se nepřičítají.
+- **Náhradní řádek** (FALLBACK) platí jen pro pozici, jejíž statistiku zdroj u zápasu neuvádí.
+- **Doporučení** (`SkillEngine`, `PlayerIntelligence`, `LineupOptimizer`, `TacticalAdvisor`) jsou deterministická, jen z ověřených
+  zápasů. Pod minimálním vzorkem vrací `null` a `limited_data`. Do bodů ani cen nevstupují, GPT je nepočítá.
+- **Výměna pozic** není přestup: je zdarma, i cyklická, do uzávěrky. Hlídá ji stejný zámek klubu a verze sestavy jako přestupy.
+- **API:** `positions`, `positions/scoring`, `team/switch-positions`, `team/optimize-positions`, `team/analysis`, `market`,
+  `players/{id}/skills|position-fit|position-performance|tactical`, `gameweeks/{id}/position-points`, `club/tactical-stats`,
+  `leaderboards?scope=POSITION`.
