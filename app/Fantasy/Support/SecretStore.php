@@ -15,6 +15,7 @@ final class SecretStore
 {
     public const NAMES = [
         'openai_api_key' => ['label' => 'OpenAI API klíč', 'env' => 'OPENAI_API_KEY'],
+        'dartsapi_key' => ['label' => 'Darts API klíč (dartsapi.com)', 'env' => 'DARTSAPI_KEY'],
         'dartconnect_api_token' => ['label' => 'DartConnect API token (licencovaný přístup)', 'env' => 'DARTCONNECT_API_TOKEN'],
     ];
 

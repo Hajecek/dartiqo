@@ -17,6 +17,7 @@ use App\Fantasy\Automation\JobQueue;
 use App\Fantasy\Automation\JobRunner;
 use App\Fantasy\Automation\JobScheduler;
 use App\Fantasy\Data\DartConnectApiProvider;
+use App\Fantasy\Data\DartsApiProvider;
 use App\Fantasy\Data\DataCache;
 use App\Fantasy\Data\DataOrchestrator;
 use App\Fantasy\Data\DataValidator;
@@ -145,7 +146,7 @@ final class Fantasy
         $collector = $this->collector();
 
         return new DataOrchestrator($this->sources, $collector, $this->calendarImporter($collector), $this->rankingImporter($collector),
-            $search ?? $this->openAiProvider(), new DartConnectApiProvider($this->sources, $this->secrets), $this->settings->int('source_cooldown_hours'));
+            $search ?? $this->openAiProvider(), [new DartsApiProvider($this->sources, $this->secrets), new DartConnectApiProvider($this->sources, $this->secrets)], $this->settings->int('source_cooldown_hours'));
     }
 
     public function scheduler(): JobScheduler

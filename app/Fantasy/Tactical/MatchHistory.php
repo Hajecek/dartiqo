@@ -8,7 +8,7 @@ use App\Core\Database;
 use App\Fantasy\Scoring\ScoringEngine;
 
 /**
- * Ověřené odehrané zápasy hráčů od nejnovějšího (nejvýš 60 na hráče) s body všech pozic podle zadané matice.
+ * Odehrané zápasy z důvěryhodných zdrojů (TRUSTED) – hráčů od nejnovějšího (nejvýš 60 na hráče) s body všech pozic podle zadané matice.
  * Bere jen zápasy dokončené do okamžiku $until – výpočet k datu tak nikdy nevidí budoucí výsledky.
  *
  * Chybějící statistika zůstává null. Když klíčová statistika chybí u víc než 20 % zápasů, počítá se celé srovnání
@@ -16,6 +16,12 @@ use App\Fantasy\Scoring\ScoringEngine;
  */
 final class MatchHistory
 {
+    /**
+     * Zápasy pro přehledy a doporučení (dovednosti, forma, poslední výsledky): ověřené, a k nim výsledky z Darts API a Wikipedie,
+     * i když je ještě nepotvrdil druhý zdroj. Body, ceny po kole ani odměny tuto podmínku nepoužívají – ty berou jen VERIFIED.
+     */
+    public const TRUSTED = "(m.verification_status = 'VERIFIED' OR (m.verification_status = 'PROVISIONAL' AND m.source_id IN (SELECT id FROM pro_data_sources WHERE code IN ('dartsapi', 'wikipedia'))))";
+
     private const LIMIT = 60;
     private const MIN_COVERAGE = 0.8;
 
@@ -32,12 +38,12 @@ final class MatchHistory
                     IF(side.s = 'A', m.player_a_id, m.player_b_id) player_id, IF(side.s = 'A', m.player_b_id, m.player_a_id) opponent_id, (m.winner = IF(side.s = 'A', 'PLAYER_A', 'PLAYER_B')) won,
                     IF(side.s = 'A', m.legs_a, m.legs_b) legs_for, IF(side.s = 'A', m.legs_b, m.legs_a) legs_against
                 FROM pro_matches m JOIN pro_tournaments t ON t.id = m.tournament_id JOIN (SELECT 'A' s UNION ALL SELECT 'B') side
-                WHERE m.status = 'FINISHED' AND m.result_type = 'PLAYED' AND m.verification_status = 'VERIFIED' AND m.player_b_id IS NOT NULL AND COALESCE(m.finished_at, m.scheduled_at, m.updated_at) <= ?
+                WHERE m.status = 'FINISHED' AND m.result_type = 'PLAYED' AND " . self::TRUSTED . " AND m.player_b_id IS NOT NULL AND COALESCE(m.finished_at, m.scheduled_at, m.updated_at) <= ?
              ) x) y WHERE rn <= " . self::LIMIT . ' ORDER BY player_id, rn', [$until]
         );
         $stats = [];
         foreach ($db->fetchAll(
-            "SELECT s.* FROM pro_match_statistics s JOIN pro_matches m ON m.id = s.match_id WHERE m.status = 'FINISHED' AND m.verification_status = 'VERIFIED' AND COALESCE(m.finished_at, m.scheduled_at, m.updated_at) <= ?", [$until]
+            "SELECT s.* FROM pro_match_statistics s JOIN pro_matches m ON m.id = s.match_id WHERE m.status = 'FINISHED' AND " . self::TRUSTED . " AND COALESCE(m.finished_at, m.scheduled_at, m.updated_at) <= ?", [$until]
         ) as $s) {
             $stats[(int) $s['match_id']][(int) $s['player_id']] = $s;
         }

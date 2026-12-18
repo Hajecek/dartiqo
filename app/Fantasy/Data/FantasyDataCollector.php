@@ -89,7 +89,7 @@ final class FantasyDataCollector
                 $this->journal->review('MATCH', null, $item['reasons'][0] ?? 'MANUAL_REVIEW', 'Zápas nelze automaticky přiřadit: ' . implode(', ', $item['reasons']), $item['raw'] + ['_sources' => $item['sources'], '_tournament_id' => $tournamentId], $sourceId, $importId);
                 continue;
             }
-            [$outcome, $matchId, $becameFinished] = $this->persistMatch($item['match'], $item['sources'], $item['has_official'], $sourceId, $importId);
+            [$outcome, $matchId, $becameFinished] = $this->persistMatch($this->alignRound($item['match']), $item['sources'], $item['has_official'], $sourceId, $importId);
             $summary[$outcome]++;
             if ($becameFinished) {
                 $summary['finished_ids'][] = $matchId;
@@ -235,8 +235,13 @@ final class FantasyDataCollector
             $this->observe($id, $importId, $m['content_hash'], $payload, $sources, $official);
             $this->journal->cite('MATCH', $id, $importId, $sources);
             if ($existing['content_hash'] === $m['content_hash']) {
+                $this->sameResult($existing, $m, $sourceId); // doplní den zápasu
                 $this->maybeVerify($id, $m['content_hash'], $sourceId, $importId);
 
+                return ['confirmed', $id, false];
+            }
+            $same = $this->sameResult($existing, $m, $sourceId);
+            if ($same === 'confirm') {
                 return ['confirmed', $id, false];
             }
             $storedBasis = $this->verificationBasis($id, (string) $existing['content_hash']);
@@ -246,13 +251,16 @@ final class FantasyDataCollector
                 ['qualifies' => $this->qualifies($storedBasis), 'official' => $storedBasis['official']],
                 ['qualifies' => $this->qualifies($newBasis), 'official' => $newBasis['official'] || $official],
             );
+            if ($same === 'enrich') {
+                $decision = ConflictResolver::PROGRESS;
+            }
             if ($decision === ConflictResolver::PROGRESS || $decision === ConflictResolver::CORRECT) {
                 $kind = $decision === ConflictResolver::CORRECT ? 'CORRECTION' : 'STATUS_CHANGE';
                 $this->db->update('pro_matches', [
                     'status' => $m['status'], 'result_type' => $m['result_type'], 'legs_a' => $m['legs_a'], 'legs_b' => $m['legs_b'],
                     'sets_a' => $m['sets_a'], 'sets_b' => $m['sets_b'], 'winner' => $m['winner'], 'content_hash' => $m['content_hash'],
                     'best_of_legs' => $m['best_of_legs'] ?? $existing['best_of_legs'], 'best_of_sets' => $m['best_of_sets'] ?? $existing['best_of_sets'],
-                    'revision' => (int) $existing['revision'] + 1, 'import_id' => $importId,
+                    'revision' => (int) $existing['revision'] + 1, 'import_id' => $importId, 'source_id' => $same === 'enrich' ? $sourceId : $existing['source_id'],
                     'verification_status' => $existing['verification_status'] === 'VERIFIED' || $existing['verification_status'] === 'CONFLICT' ? 'PROVISIONAL' : $existing['verification_status'],
                     'verification_method' => null, 'verified_at' => null,
                     'finished_at' => $existing['finished_at'] ?? $finishedAt,
@@ -278,6 +286,83 @@ final class FantasyDataCollector
 
             return ['conflicts', $id, false];
         });
+    }
+
+    /**
+     * Stejný výsledek, jen jiná sada statistik – to není rozpor. Darts API doplní podrobnější statistiky k neověřenému zápasu,
+     * Wikipedie (jen průměry) nikdy nepřepíše podrobnější záznam.
+     *
+     * @param array<string, mixed> $existing
+     * @param array<string, mixed> $m
+     */
+    private function sameResult(array $existing, array $m, int $sourceId): ?string
+    {
+        $incomplete = false;
+        foreach (['status', 'winner', 'legs_a', 'legs_b', 'sets_a', 'sets_b'] as $k) {
+            if ((string) ($existing[$k] ?? '') === (string) ($m[$k] ?? '')) {
+                continue;
+            }
+            // Uloženému záznamu skóre chybí a zbytek souhlasí: doplnit, ne rozpor
+            if ($existing[$k] !== null) {
+                return null;
+            }
+            $incomplete = true;
+        }
+        $code = $this->sourceCode($sourceId);
+        if (!in_array($code, ['wikipedia', 'dartsapi'], true) || ($incomplete && $existing['verification_status'] !== 'PROVISIONAL')) {
+            return null;
+        }
+        if ($incomplete) {
+            return 'enrich';
+        }
+        if ($code === 'wikipedia') {
+            $patch = [];
+            if ($existing['verification_status'] === 'PROVISIONAL' && $this->sourceCode((int) $existing['source_id']) === 'openai_web_search') {
+                // Údaj z vyhledávače potvrzený stránkou turnaje: statistiky zůstanou, zdrojem je stránka
+                $patch['source_id'] = $sourceId;
+            }
+            // Bez dne zápasu ve zdroji se dřív uložil čas sběru; den z turnajové stránky je správně
+            if (($m['finished_at'] ?? null) !== null && substr((string) $existing['finished_at'], 0, 10) !== substr((string) $m['finished_at'], 0, 10)) {
+                $patch['finished_at'] = $m['finished_at'];
+            }
+            if ($patch !== []) {
+                $this->db->update('pro_matches', $patch, 'id = :wid', ['wid' => (int) $existing['id']]);
+            }
+
+            return 'confirm';
+        }
+
+        return $existing['verification_status'] === 'PROVISIONAL' ? ($m['stats_a']['average'] !== null ? 'enrich' : 'confirm') : null;
+    }
+
+    private function sourceCode(int $sourceId): string
+    {
+        return (string) ($this->db->fetch('SELECT code FROM pro_data_sources WHERE id = ?', [$sourceId])['code'] ?? '');
+    }
+
+    /**
+     * Zdroje pojmenují totéž kolo různě (ROUND_2 × LAST_64). Když v turnaji už je dohraný zápas stejné dvojice se stejným skóre,
+     * je to tentýž zápas a převezme se jeho kolo, aby se nezaložil podruhé.
+     *
+     * @param array<string, mixed> $m
+     * @return array<string, mixed>
+     */
+    private function alignRound(array $m): array
+    {
+        if ($m['status'] !== 'FINISHED' || $m['player_b_id'] === null || $this->exists($m['match_key'])) {
+            return $m;
+        }
+        $rows = $this->db->fetchAll("SELECT round_code, round_order FROM pro_matches WHERE tournament_id = ? AND player_a_id = ? AND player_b_id = ? AND status = 'FINISHED' AND winner = ?
+            AND legs_a <=> ? AND legs_b <=> ? AND sets_a <=> ? AND sets_b <=> ?", [$m['tournament_id'], $m['player_a_id'], $m['player_b_id'], $m['winner'], $m['legs_a'], $m['legs_b'], $m['sets_a'], $m['sets_b']]);
+        if (count($rows) !== 1) {
+            return $m;
+        }
+        $m['round_code'] = (string) $rows[0]['round_code'];
+        $m['round_order'] = (int) $rows[0]['round_order'];
+        $m['match_key'] = DataValidator::matchKey((int) $m['tournament_id'], $m['round_code'], (int) $m['player_a_id'], (int) $m['player_b_id']);
+        $m['content_hash'] = DataValidator::contentHash($m);
+
+        return $m;
     }
 
     /** @param array<string, mixed> $m */

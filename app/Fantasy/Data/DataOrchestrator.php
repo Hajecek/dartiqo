@@ -7,7 +7,7 @@ namespace App\Fantasy\Data;
 /**
  * FantasyDataOrchestrator: pro každý typ údaje vybere zdroje podle matice priorit a spustí sběr.
  *
- *  1. Licencované API (DartConnect), pokud je dostupné – jinak se přeskočí.
+ *  1. API s klíčem (Darts API, DartConnect), která jsou dostupná a daný údaj umí – jinak se přeskočí.
  *  2. Web search omezený na PRIMÁRNÍ zdroje typu údaje (PDC, PDPA, DartConnect…).
  *  3. Sekundární zdroje jen jako doplnění: když primární běh nic nepřinesl, selhal,
  *     nebo když je potřeba nezávislé potvrzení (verify_pending_results).
@@ -22,7 +22,8 @@ final class DataOrchestrator
         private readonly SeasonCalendarImporter $calendar,
         private readonly RankingImporter $rankings,
         private readonly ScopedProvider $search,
-        private readonly ?DataProvider $licensedApi = null,
+        /** @var list<DataProvider> API s klíčem nebo licencí v pořadí, v jakém se zkoušejí */
+        private readonly array $apis = [],
         private readonly int $cooldownHours = 0,
     ) {
     }
@@ -88,11 +89,18 @@ final class DataOrchestrator
         $plan = $this->registry->plan($dataType);
         $plan['primary'] = $this->registry->awake($plan['primary'], $this->cooldownHours);
         $runs = [];
-        if ($this->licensedApi !== null && in_array($this->licensedApi->sourceCode(), $plan['primary'], true)
-            && method_exists($this->licensedApi, 'available') && $this->licensedApi->available()) {
-            $runs[] = $this->attempt(null, $collect, $this->licensedApi);
+        $done = false;
+        foreach ($this->apis as $api) {
+            if ($done || !in_array($api->sourceCode(), $plan['primary'], true) || !method_exists($api, 'available') || !$api->available()
+                || (method_exists($api, 'supports') && !$api->supports($dataType))) {
+                continue;
+            }
+            $run = $this->attempt(null, $collect, $api);
+            $runs[] = $run;
+            $done = $run['ok'] && $useful($run['summary']);
         }
-        $done = $runs !== [] && $runs[0]['ok'] && $useful($runs[0]['summary']);
+        // Darts API je jen API: web search na jeho stránkách nic nehledá
+        $plan['primary'] = array_values(array_diff($plan['primary'], ['dartsapi']));
         if (!$done && $plan['primary'] !== []) {
             $run = $this->attempt($plan['primary'], $collect, null, $useful);
             $runs[] = $run;

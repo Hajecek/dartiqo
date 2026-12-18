@@ -251,7 +251,7 @@ final class TacticalMarket
             "SELECT t.name tournament, m.round_code, o.display_name opponent, (m.winner = IF(m.player_a_id = ?, 'PLAYER_A', 'PLAYER_B')) won, m.finished_at, s.average, s.maximums_180, s.checkouts_100_169, s.checkouts_170,
                 IF(m.format = 'SETS', IF(m.player_a_id = ?, m.sets_a, m.sets_b), IF(m.player_a_id = ?, m.legs_a, m.legs_b)) a, IF(m.format = 'SETS', IF(m.player_a_id = ?, m.sets_b, m.sets_a), IF(m.player_a_id = ?, m.legs_b, m.legs_a)) b
              FROM pro_matches m JOIN pro_tournaments t ON t.id = m.tournament_id LEFT JOIN pro_players o ON o.id = IF(m.player_a_id = ?, m.player_b_id, m.player_a_id) LEFT JOIN pro_match_statistics s ON s.match_id = m.id AND s.player_id = ?
-             WHERE (m.player_a_id = ? OR m.player_b_id = ?) AND m.status = 'FINISHED' AND m.result_type = 'PLAYED' AND m.verification_status = 'VERIFIED' ORDER BY COALESCE(m.finished_at, m.updated_at) DESC, m.id DESC LIMIT 10", array_fill(0, 9, $playerId)
+             WHERE (m.player_a_id = ? OR m.player_b_id = ?) AND m.status = 'FINISHED' AND m.result_type = 'PLAYED' AND " . MatchHistory::TRUSTED . " ORDER BY COALESCE(m.finished_at, m.updated_at) DESC, m.id DESC LIMIT 10", array_fill(0, 9, $playerId)
         ));
         $upcoming = array_map(static fn (array $t): array => ['name' => (string) $t['name'], 'category' => (string) $t['category'], 'start_date' => $t['start_date'], 'entry_status' => (string) $t['status']], $this->db->fetchAll(
             "SELECT t.name, t.category, t.start_date, e.status FROM pro_tournament_entries e JOIN pro_tournaments t ON t.id = e.tournament_id WHERE e.player_id = ? AND t.start_date >= ? AND t.status IN ('SCHEDULED', 'RESCHEDULED') ORDER BY t.start_date LIMIT 6",

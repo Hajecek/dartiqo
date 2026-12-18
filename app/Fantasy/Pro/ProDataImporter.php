@@ -102,11 +102,11 @@ final class ProDataImporter
                 continue;
             }
             $stmt = $this->db->query(
-                'INSERT INTO pro_player_rankings (player_id, ranking_system, as_of, position, amount_gbp, source_id, import_id, verification_status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE position = VALUES(position), amount_gbp = VALUES(amount_gbp), source_id = VALUES(source_id), import_id = VALUES(import_id)',
+                'INSERT INTO pro_player_rankings (player_id, ranking_system, as_of, position, amount_gbp, points, source_id, import_id, verification_status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE position = VALUES(position), amount_gbp = VALUES(amount_gbp), points = VALUES(points), source_id = VALUES(source_id), import_id = VALUES(import_id)',
                 [$playerId, (string) ($r['ranking_system'] ?? 'pdc_order_of_merit'), $asOf, $position,
-                    isset($r['amount']) ? (int) $r['amount'] : null, $sourceId, $importId, $this->verification($doc)]
+                    isset($r['amount']) ? (int) $r['amount'] : null, isset($r['points']) ? (int) $r['points'] : null, $sourceId, $importId, $this->verification($doc)]
             );
             // MariaDB: 1 = insert, 2 = update, 0 = beze změny
             $stmt->rowCount() === 1 ? $created++ : $updated++;

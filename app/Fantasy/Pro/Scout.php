@@ -7,6 +7,7 @@ namespace App\Fantasy\Pro;
 use App\Core\Database;
 use App\Fantasy\Support\FantasyException;
 use App\Fantasy\Support\Money;
+use App\Fantasy\Tactical\MatchHistory;
 use App\Fantasy\Team\RotationEngine;
 
 /**
@@ -83,8 +84,8 @@ final class Scout
         $stats = $this->db->fetch(
             "SELECT COUNT(*) matches, SUM(m.winner = IF(m.player_a_id = ?, 'PLAYER_A', 'PLAYER_B')) wins, AVG(s.average) avg, SUM(s.maximums_180) m180,
                     SUM(s.checkouts_100_169) co100, SUM(s.checkouts_170) co170, MAX(s.highest_checkout) hco, AVG(s.checkout_pct) copct, COUNT(s.id) with_stats
-             FROM pro_matches m LEFT JOIN pro_match_statistics s ON s.match_id = m.id AND s.player_id = ? AND s.verification_status = 'VERIFIED'
-             WHERE (m.player_a_id = ? OR m.player_b_id = ?) AND m.status = 'FINISHED' AND m.result_type IN ('PLAYED', 'RETIREMENT') AND m.verification_status = 'VERIFIED'",
+             FROM pro_matches m LEFT JOIN pro_match_statistics s ON s.match_id = m.id AND s.player_id = ?
+             WHERE (m.player_a_id = ? OR m.player_b_id = ?) AND m.status = 'FINISHED' AND m.result_type IN ('PLAYED', 'RETIREMENT') AND " . MatchHistory::TRUSTED,
             [$playerId, $playerId, $playerId, $playerId]
         );
         $matches = (int) $stats['matches'];
@@ -290,7 +291,7 @@ final class Scout
         }, $this->db->fetchAll(
             "SELECT m.id, m.player_a_id, m.player_b_id, m.winner, m.round_code, m.finished_at, IF(m.format = 'SETS', m.sets_a, m.legs_a) score_a, IF(m.format = 'SETS', m.sets_b, m.legs_b) score_b, t.name tname, pa.display_name a_name, pb.display_name b_name
              FROM pro_matches m JOIN pro_tournaments t ON t.id = m.tournament_id LEFT JOIN pro_players pa ON pa.id = m.player_a_id LEFT JOIN pro_players pb ON pb.id = m.player_b_id
-             WHERE (m.player_a_id = ? OR m.player_b_id = ?) AND m.status = 'FINISHED' AND m.verification_status = 'VERIFIED'
+             WHERE (m.player_a_id = ? OR m.player_b_id = ?) AND m.status = 'FINISHED' AND " . MatchHistory::TRUSTED . "
              ORDER BY COALESCE(m.finished_at, m.scheduled_at, m.updated_at) DESC, m.id DESC LIMIT " . max(1, min(10, $n)), [$playerId, $playerId]
         ));
     }

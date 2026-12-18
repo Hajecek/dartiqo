@@ -887,7 +887,7 @@ test('registr zdrojů: whitelist z administrace, validace a audit; vypnutý zdro
     same(false, f()->sources->isSearchAllowedUrl('https://omg.pdc.tv/x'));
     same(null, f()->sources->feedGroupForUrl('https://en.wikipedia.org/wiki/X'), 'Wikipedie nepotvrzuje');
     $plan = f()->sources->plan('results');
-    same(['dartconnect', 'pdc'], $plan['primary'], 'primární zdroje výsledků podle matice');
+    same(['dartconnect', 'dartsapi', 'pdc'], $plan['primary'], 'primární zdroje výsledků podle matice');
 });
 
 test('feed skupiny: Flashscore + Darts24 (stejný feed) neověří, Flashscore + Darts Orakel ano', function (): void {
@@ -1090,7 +1090,8 @@ test('orchestrátor: primární zdroje první, sekundární jen jako fallback ne
     $t = fixture_tournament();
     $f = f();
     $plan = $f->sources->plan('results');
-    $primary = 'results:' . $t['external_code'] . '@' . implode('+', $plan['primary']);
+    // Darts API se volá přímo, web search na jeho stránkách nehledá
+    $primary = 'results:' . $t['external_code'] . '@' . implode('+', array_values(array_diff($plan['primary'], ['dartsapi'])));
     $secondary = 'results:' . $t['external_code'] . '@' . implode('+', $plan['secondary']);
     $fx = new FixtureProvider([], 'openai_web_search');
     $fx->fail($primary, new ProviderUnavailable('Primární web nedostupný', true));
@@ -1239,6 +1240,63 @@ test('cache a deduplikace: stejný dotaz v okně TTL se nezaplatí podruhé', fu
     // Jiný rozsah zdrojů = jiný dotaz
     $f->openAiProvider($client)->withSources(['pdpa'])->matchResults($t);
     same(2, $calls);
+});
+
+/** Podvržené Darts API: $routes = cesta => [stav, data]. @param array<string, array{0: int, 1: mixed}> $routes */
+function darts_api(array $routes, ?array &$calls = null): \App\Fantasy\Data\DartsApiProvider
+{
+    $calls = [];
+    putenv('DARTSAPI_KEY=test-klic');
+
+    return new \App\Fantasy\Data\DartsApiProvider(f()->sources, f()->secrets, static function (string $path, array $query, string $key) use ($routes, &$calls): array {
+        $calls[] = $path;
+        same('test-klic', $key);
+        [$status, $data] = $routes[$path] ?? [404, null];
+
+        return ['status' => $status, 'body' => (string) json_encode($status === 200 ? ['data' => $data, 'meta' => ['next_cursor' => null]] : ['error' => ['message' => 'x']])];
+    });
+}
+
+test('Darts API: výsledek se statistikami, jiný turnaj přeskočí, bez klíče nedostupné, limit a placený plán', function (): void {
+    putenv('DARTSAPI_KEY');
+    seed_world();
+    same(false, (new \App\Fantasy\Data\DartsApiProvider(f()->sources, f()->secrets))->available());
+    $t = fixture_tournament('2026:test_open_1', 'PDC Test Darts Open 1', '2026-02-20');
+    $doc = json_decode((string) file_get_contents(__DIR__ . '/fixtures/fictional-players.json'), true);
+    [$a, $b] = array_map(static fn (array $p): string => $p['first_name'] . ' ' . $p['last_name'], array_slice($doc['players'], 0, 2));
+    $match = ['match_id' => 'mt_1', 'played_on' => '2026-02-20', 'round' => 'last_64', 'winner' => ['player_id' => 'pl_1', 'name' => $a, 'score' => 6], 'loser' => ['player_id' => 'pl_2', 'name' => $b, 'score' => 3],
+        'result_status' => 'final', 'event' => ['name' => 'Test Open 1', 'date' => '2026-02-20']];
+    $stat = static fn (string $id, float $avg, int $high): array => ['player_id' => $id, 'statistics' => ['scoring' => ['three_dart_avg' => $avg, 'first_9_avg' => 101.5], 'big_scores' => ['count_180' => 4],
+        'finishing' => ['checkout_pct' => 40.0, 'highest_checkout' => $high]]];
+    $routes = ['/v1/results' => [200, [$match, ['match_id' => 'mt_2', 'event' => ['name' => 'Test Open 2', 'date' => '2026-02-20']] + $match]],
+        '/v1/matches/mt_1/statistics' => [200, ['players' => [$stat('pl_1', 98.5, 121), $stat('pl_2', 91.2, 60)]]]];
+
+    // Výsledek z Wikipedie (jen průměr, jiný název kola) už v databázi je
+    $collector = new \App\Fantasy\Data\FantasyDataCollector(fantasy_db(), f()->validator(), f()->settings, null, null);
+    $file = ['url' => 'https://en.wikipedia.org/wiki/Test', 'matches' => [['a' => 'a', 'b' => 'b', 'round' => 'ROUND_2', 'date' => '2026-02-20', 'format' => 'LEGS', 'best_of' => 11, 'score' => [6, 3], 'avg' => [98.5, 91.2]]]];
+    $s = $collector->collectMatchResults((int) $t['id'], new \App\Fantasy\Data\ResultsFileProvider($file, ['a' => $doc['players'][0], 'b' => $doc['players'][1]]));
+    same([1, []], [$s['created'], $s['rejections']]);
+
+    $s = $collector->collectMatchResults((int) $t['id'], darts_api($routes, $calls));
+    same([0, 1, 0, 0], [$s['created'], $s['confirmed'], $s['conflicts'], $s['rejected']], 'doplnění není rozpor ani druhý zápas');
+    same(['/v1/results', '/v1/matches/mt_1/statistics'], $calls);
+    $m = fantasy_db()->fetchAll('SELECT m.*, d.code FROM pro_matches m JOIN pro_data_sources d ON d.id = m.source_id');
+    same([1, 'ROUND_2', 'dartsapi', 'PROVISIONAL'], [count($m), $m[0]['round_code'], $m[0]['code'], $m[0]['verification_status']]);
+    $high = fantasy_db()->fetch('SELECT * FROM pro_match_statistics WHERE highest_checkout = 121');
+    same([4, null, 0], [(int) $high['maximums_180'], $high['checkouts_100_169'], (int) $high['checkouts_170']], 'počet zavření 100+ API neuvádí a nedomýšlí se');
+    same(0, (int) fantasy_db()->fetch('SELECT checkouts_100_169 c FROM pro_match_statistics WHERE highest_checkout = 60')['c']);
+    // Opakování Wikipedie podrobnější záznam nepřepíše
+    same(1, $collector->collectMatchResults((int) $t['id'], new \App\Fantasy\Data\ResultsFileProvider($file, ['a' => $doc['players'][0], 'b' => $doc['players'][1]]))['confirmed']);
+    same(4, (int) fantasy_db()->fetch('SELECT MAX(maximums_180) m FROM pro_match_statistics')['m']);
+
+    // Plán bez statistik: výsledek zůstane, statistiky jsou prázdné
+    $r = darts_api(['/v1/matches/mt_1/statistics' => [402, null]] + $routes)->matchResults($t);
+    same([1, null], [count($r['data']['matches']), $r['data']['matches'][0]['player_a']['average']]);
+    same(true, throws(fn () => darts_api(['/v1/results' => [429, null]])->matchResults($t), ProviderUnavailable::class)->retryable);
+    same(false, throws(fn () => darts_api(['/v1/results' => [401, null]])->matchResults($t), ProviderUnavailable::class)->retryable);
+    $r = darts_api(['/v1/order-of-merit' => [200, ['date' => '2026-12-17', 'table' => [['position' => 1, 'name' => $a, 'country_code' => 'gb-eng', 'prize_money_gbp' => 5000]]]]])->rankings('pdc_order_of_merit');
+    same(['2026-12-17', 'ENG', 5000], [$r['data']['as_of'], $r['data']['entries'][0]['country'], $r['data']['entries'][0]['prize_money_gbp']]);
+    putenv('DARTSAPI_KEY');
 });
 
 test('DartConnect API: bez licence a tokenu nedostupné, orchestrátor ho přeskočí', function (): void {
