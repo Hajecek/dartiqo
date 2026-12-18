@@ -6,6 +6,7 @@ use App\Core\Application;
 use App\Fantasy\Data\FantasyDataCollector;
 use App\Fantasy\Data\ResultsFileProvider;
 use App\Fantasy\Fantasy;
+use App\Fantasy\Support\Text;
 use App\Fantasy\Tactical\PlayerIntelligence;
 
 /**
@@ -25,6 +26,19 @@ $load = static function (string $file): array {
 
     return [json_decode($raw, true, 512, JSON_THROW_ON_ERROR), hash('sha256', $raw)];
 };
+
+// Aliasy uložené dřívějším převodem diakritiky („jes us s alate“) srovnat s dnešním, jinak by se jméno nespárovalo
+foreach ($db->fetchAll('SELECT id, player_id, alias, alias_normalized FROM pro_player_aliases') as $a) {
+    $norm = mb_substr(Text::normalizeName((string) $a['alias']), 0, 160);
+    if ($norm === '' || $norm === $a['alias_normalized']) {
+        continue;
+    }
+    if ($db->fetch('SELECT id FROM pro_player_aliases WHERE player_id = ? AND alias_normalized = ?', [$a['player_id'], $norm]) !== null) {
+        $db->query('DELETE FROM pro_player_aliases WHERE id = ?', [$a['id']]);
+    } else {
+        $db->update('pro_player_aliases', ['alias_normalized' => $norm], 'id = :wid', ['wid' => (int) $a['id']]);
+    }
+}
 
 [$doc, $hash] = $load('rankings-2026.json');
 $r = $importer->importPlayers($doc, 'wikipedia', $hash);

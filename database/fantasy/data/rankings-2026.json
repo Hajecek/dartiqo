@@ -91,12 +91,6 @@
             "country": "ENG"
         },
         {
-            "slug": "adri-an-dudek",
-            "first_name": "Adrián",
-            "last_name": "Dudek",
-            "country": "SVK"
-        },
-        {
             "slug": "adrian-dudek",
             "first_name": "Adrian",
             "last_name": "Dudek",
@@ -197,12 +191,6 @@
             "first_name": "Anca",
             "last_name": "Zijlstra",
             "country": "NED"
-        },
-        {
-            "slug": "andr-as-borb-ely",
-            "first_name": "András",
-            "last_name": "Borbély",
-            "country": "HUN"
         },
         {
             "slug": "andras-borbely",
@@ -607,7 +595,7 @@
             "country": "NOR"
         },
         {
-            "slug": "corn-e-groeneveld",
+            "slug": "corne-groeneveld",
             "first_name": "Corné",
             "last_name": "Groeneveld"
         },
@@ -624,7 +612,7 @@
             "country": "ESP"
         },
         {
-            "slug": "dalibor-smol-ik",
+            "slug": "dalibor-smolik",
             "first_name": "Dalibor",
             "last_name": "Šmolík"
         },
@@ -1048,12 +1036,6 @@
             "country": "GER"
         },
         {
-            "slug": "gabriel-v-araljay",
-            "first_name": "Gabriel",
-            "last_name": "Váraljay",
-            "country": "SVK"
-        },
-        {
             "slug": "gabriel-varaljay",
             "first_name": "Gabriel",
             "last_name": "Varaljay",
@@ -1155,11 +1137,6 @@
             "country": "HUN"
         },
         {
-            "slug": "gy-orgy-jehirszki",
-            "first_name": "György",
-            "last_name": "Jehirszki"
-        },
-        {
             "slug": "gyorgy-jehirszki",
             "first_name": "Gyorgy",
             "last_name": "Jehirszki",
@@ -1257,8 +1234,8 @@
             "country": "GER"
         },
         {
-            "slug": "j-an-sliacky",
-            "first_name": "Ján",
+            "slug": "jan-sliacky",
+            "first_name": "Jan",
             "last_name": "Sliacky",
             "country": "SVK"
         },
@@ -1350,12 +1327,6 @@
             "first_name": "Jan",
             "last_name": "Schmidt",
             "country": "GER"
-        },
-        {
-            "slug": "jan-sliacky",
-            "first_name": "Jan",
-            "last_name": "Sliacky",
-            "country": "SVK"
         },
         {
             "slug": "jani-haavisto",
@@ -1457,25 +1428,15 @@
             "country": "BEL"
         },
         {
-            "slug": "jes-us-s-alate",
-            "first_name": "Jesús",
-            "last_name": "Sálate"
-        },
-        {
-            "slug": "jes-us-salate",
-            "first_name": "Jesús",
-            "last_name": "Salate"
+            "slug": "jesus-salate",
+            "first_name": "Jesus",
+            "last_name": "Salate",
+            "country": "ARG"
         },
         {
             "slug": "jessica-melton",
             "first_name": "Jessica",
             "last_name": "Melton"
-        },
-        {
-            "slug": "jesus-salate",
-            "first_name": "Jesus",
-            "last_name": "Salate",
-            "country": "ARG"
         },
         {
             "slug": "jim-long",
@@ -1513,7 +1474,7 @@
             "country": "CZE"
         },
         {
-            "slug": "jitka-c-isarov-a",
+            "slug": "jitka-cisarova",
             "first_name": "Jitka",
             "last_name": "Císařová",
             "country": "CZE"
@@ -1561,11 +1522,6 @@
             "country": "USA"
         },
         {
-            "slug": "johan-engstr-om",
-            "first_name": "Johan",
-            "last_name": "Engström"
-        },
-        {
             "slug": "johan-engstrom",
             "first_name": "Johan",
             "last_name": "Engstrom",
@@ -1607,7 +1563,7 @@
             "country": "ENG"
         },
         {
-            "slug": "jos-e-de-sousa",
+            "slug": "jose-de-sousa",
             "first_name": "José",
             "last_name": "de Sousa"
         },
@@ -1792,12 +1748,6 @@
             "country": "ENG"
         },
         {
-            "slug": "l-aszl-o-ak-ad-ar",
-            "first_name": "László",
-            "last_name": "Kádár",
-            "country": "HUN"
-        },
-        {
             "slug": "laszlo-kadar",
             "first_name": "Laszlo",
             "last_name": "Kadar",
@@ -1962,7 +1912,7 @@
             "country": "ENG"
         },
         {
-            "slug": "m-ursel-yavuz",
+            "slug": "mursel-yavuz",
             "first_name": "Mürsel",
             "last_name": "Yavuz"
         },
@@ -2159,7 +2109,7 @@
             "country": "JPN"
         },
         {
-            "slug": "melanie-m-ahr",
+            "slug": "melanie-mahr",
             "first_name": "Melanie",
             "last_name": "Mähr"
         },
@@ -2324,11 +2274,6 @@
             "first_name": "Motomu",
             "last_name": "Sakai",
             "country": "JPN"
-        },
-        {
-            "slug": "n-andor-major",
-            "first_name": "Nándor",
-            "last_name": "Major"
         },
         {
             "slug": "nandor-major",
@@ -2517,11 +2462,6 @@
             "first_name": "Patrick",
             "last_name": "Quinn",
             "country": "IRL"
-        },
-        {
-            "slug": "patrik-kov-acs",
-            "first_name": "Patrik",
-            "last_name": "Kovács"
         },
         {
             "slug": "patrik-kovacs",
@@ -2889,7 +2829,7 @@
             "country": "ENG"
         },
         {
-            "slug": "sami-h-ogst-om",
+            "slug": "sami-hogstom",
             "first_name": "Sami",
             "last_name": "Högstöm"
         },
@@ -3221,7 +3161,7 @@
             "country": "LAT"
         },
         {
-            "slug": "veronika-ih-asz",
+            "slug": "veronika-ihasz",
             "first_name": "Veronika",
             "last_name": "Ihász"
         },
@@ -6510,7 +6450,7 @@
             "points": 511
         },
         {
-            "player": "corn-e-groeneveld",
+            "player": "corne-groeneveld",
             "ranking_system": "wdf_open_ranking",
             "position": 7,
             "as_of": "2026-08-17",
@@ -6559,7 +6499,7 @@
             "points": 416
         },
         {
-            "player": "andr-as-borb-ely",
+            "player": "andras-borbely",
             "ranking_system": "wdf_open_ranking",
             "position": 14,
             "as_of": "2026-08-17",
@@ -6608,7 +6548,7 @@
             "points": 337
         },
         {
-            "player": "m-ursel-yavuz",
+            "player": "mursel-yavuz",
             "ranking_system": "wdf_open_ranking",
             "position": 21,
             "as_of": "2026-08-17",
@@ -7182,7 +7122,7 @@
             "points": 141
         },
         {
-            "player": "johan-engstr-om",
+            "player": "johan-engstrom",
             "ranking_system": "wdf_open_ranking",
             "position": 103,
             "as_of": "2026-08-17",
@@ -7224,7 +7164,7 @@
             "points": 129
         },
         {
-            "player": "dalibor-smol-ik",
+            "player": "dalibor-smolik",
             "ranking_system": "wdf_open_ranking",
             "position": 109,
             "as_of": "2026-08-17",
@@ -7602,7 +7542,7 @@
             "points": 80
         },
         {
-            "player": "sami-h-ogst-om",
+            "player": "sami-hogstom",
             "ranking_system": "wdf_open_ranking",
             "position": 163,
             "as_of": "2026-08-17",
@@ -7952,7 +7892,7 @@
             "points": 619
         },
         {
-            "player": "jitka-c-isarov-a",
+            "player": "jitka-cisarova",
             "ranking_system": "wdf_womens_ranking",
             "position": 13,
             "as_of": "2026-08-17",
@@ -8120,7 +8060,7 @@
             "points": 287
         },
         {
-            "player": "veronika-ih-asz",
+            "player": "veronika-ihasz",
             "ranking_system": "wdf_womens_ranking",
             "position": 37,
             "as_of": "2026-08-17",
@@ -8477,7 +8417,7 @@
             "points": 119
         },
         {
-            "player": "melanie-m-ahr",
+            "player": "melanie-mahr",
             "ranking_system": "wdf_womens_ranking",
             "position": 88,
             "as_of": "2026-08-17",

@@ -19,7 +19,10 @@ if (!str_ends_with($testDb, '_test')) {
     exit(1);
 }
 putenv('FANTASY_DB_DATABASE=' . $testDb);
+// Skutečné klíče z .env testy nesmí vidět, jinak by volaly placené služby
 putenv('OPENAI_API_KEY');
+putenv('DARTSAPI_KEY');
+putenv('DARTCONNECT_API_TOKEN');
 putenv('FANTASY_OPENAI_MODEL');
 
 use App\Career\Support\CareerMigrator;
@@ -212,6 +215,14 @@ function fx_results(array $matches, string $name = 'Test Open 1', ?string $date 
 }
 
 // ───────────────────────── Infrastruktura ─────────────────────────
+
+test('jména: diakritika nerozdělí slovo a nezaloží druhého hráče', function (): void {
+    foreach (['Jesús Sálate' => 'jesus salate', 'Mensur Suljović' => 'mensur suljovic', 'Dominik Grüllich' => 'dominik grullich', 'Sebastian Białecki' => 'sebastian bialecki', "Jose\u{301} de Sousa" => 'jose de sousa', "William O'Connor" => 'william o connor', 'Jitka Císařová' => 'jitka cisarova'] as $name => $want) {
+        if (App\Fantasy\Support\Text::normalizeName((string) $name) !== $want) {
+            throw new RuntimeException($name . ' → ' . App\Fantasy\Support\Text::normalizeName((string) $name));
+        }
+    }
+});
 
 test('migrace: odmítne cizí DB a hlavní DB Dartiqo', function () use ($db, $root, $testDb): void {
     $m = new CareerMigrator($db, 'dartiqo_fantasy_jina', 'dartiqo', $root . '/database/fantasy/migrations', 'fantasy_schema_migrations');
