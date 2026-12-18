@@ -178,9 +178,9 @@ final class TeamService
             $sell = Money::sellingPrice((int) $sp['purchase_price'], $price);
             $selling += $sell;
             $market += $price;
-            $pro = $gp ?? $this->db->fetch('SELECT display_name, ' . PlayerPhoto::columns('p') . ' FROM pro_players p WHERE id = ?', [$p]);
+            $pro = $gp ?? $this->db->fetch('SELECT display_name, country_code, ' . PlayerPhoto::columns('p') . ' FROM pro_players p WHERE id = ?', [$p]);
             $players[] = [
-                'player_id' => $p, 'name' => (string) ($pro['display_name'] ?? ''), 'photo' => PlayerPhoto::payload($pro), 'slot' => (string) $sp['slot_code'], 'position' => Positions::code($sp['position_id']),
+                'player_id' => $p, 'name' => (string) ($pro['display_name'] ?? ''), 'photo' => PlayerPhoto::payload($pro), 'slot' => (string) $sp['slot_code'], 'position' => Positions::code($sp['position_id']), 'country' => $pro['country_code'] ?? null,
                 'category' => $gp['category_code'] ?? ($sp['position_id'] === null ? $sp['slot_code'] : $this->seasonCategory((int) $clubSeason['season_id'], $p)),
                 'role' => $sp['role_code'], 'is_captain' => (int) $squad['captain_player_id'] === $p, 'is_vice_captain' => (int) $squad['vice_captain_player_id'] === $p,
                 'purchase_price' => Money::payload((int) $sp['purchase_price']), 'market_price' => Money::payload($price), 'selling_price' => Money::payload($sell),

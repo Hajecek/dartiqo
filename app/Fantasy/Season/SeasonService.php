@@ -160,6 +160,7 @@ final class SeasonService
             'id' => (int) $s['id'], 'code' => (string) $s['code'], 'name' => (string) $s['name'], 'pro_season' => (int) $s['pro_season'],
             'status' => (string) $s['status'], 'starts_on' => $s['starts_on'], 'ends_on' => $s['ends_on'],
             'starting_budget' => Money::payload((int) $s['starting_budget']), 'max_reward_total' => Money::payload((int) $s['max_reward_total']),
+            'game_mode' => (string) (json_decode((string) ($s['rules_json'] ?? '{}'), true)['game_mode'] ?? \App\Fantasy\Tactical\Positions::CLASSIC),
         ];
     }
 }
