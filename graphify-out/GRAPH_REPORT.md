@@ -1,24 +1,23 @@
-# Graph Report - fantasy-phase1  (2026-12-17)
+# Graph Report - tactical-five  (2026-12-18)
 
 ## Corpus Check
-- 646 files · ~575,212 words
+- 671 files · ~606,978 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: (none) 11, .example 1, .plist 1)
 
 ## Summary
-- 7541 nodes · 21535 edges · 297 communities (133 shown, 164 thin omitted)
-- Extraction: 78% EXTRACTED · 22% INFERRED · 0% AMBIGUOUS · INFERRED: 4644 edges (avg confidence: 0.85)
+- 7918 nodes · 22718 edges · 313 communities (140 shown, 173 thin omitted)
+- Extraction: 78% EXTRACTED · 22% INFERRED · 0% AMBIGUOUS · INFERRED: 4992 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `69ecc26a`
+- Built from commit: `d6678855`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - chart.umd.min.js
 - social/run.php
-- .insert
 - .requireUser
 - An
 - fantasy/run.php
@@ -38,66 +37,67 @@
 - AbstractCard
 - MessageService
 - MessageInvites
-- .transaction
+- .nowSql
 - DuelService
 - engagement.php
 - SocialPeople
 - Request
 - BattleService
 - no
-- SocialOpponents
+- .transaction
 - FantasySettings
 - TrustCenter
 - SocialChallenges
 - RankedLeagues
 - SafetySettings
 - CareerDiagnostics
-- engine
+- tactical.php
 - TournamentSettings
 - Fantasy
 - TournamentRepository
 - SafetyShield
-- App\Social\Messages\MessageService
+- MessageRepository
 - app.js
 - f
 - TextNormalizer
 - jn
-- WatchMatchCard
-- ManagerXp
+- WatchService
+- .fetchAll
 - CreateContext
 - TeamService
 - DiscoveryResult
 - TournamentController.php
 - Zt
 - PushService
-- engine
+- TournamentHub
 - NotificationService
 - .scanVideo
 - tn
 - rs
-- SocialRepository
+- MatchRepository
 - MatchInsights
 - PlayerStats
 - DuelCard
+- ClubService
 - SocialService.php
 - Application
-- career/dashboard.php
+- n
 - App\Repositories\OnlineMatchRepository
 - .json
 - CardContext
 - RadarAdmin
 - DataValidator
-- .users
+- .count
 - ContentSnapshot
 - .input
-- SafetyException
+- StrikeService
 - e
 - LiveMatchPayload
 - NewsArticleWriter
 - DartiqoLiveProvider
 - tournaments/run.php
 - OpenAiWebSearchProvider
-- n
+- bn
 - .present
 - FriendDossier
 - PlayerXp
@@ -105,26 +105,26 @@
 - SocialService
 - Closure
 - .edit
-- 4. Doménové služby
+- GroupService
 - renderRegister
 - package.json
-- .query
+- .fetch
 - url
 - checkout.js
 - ui.php
 - community.php
 - .sendToGroup
-- same
+- engine
 - App\Social\SocialPeople
-- RuntimeException
-- ScoringEngine
+- App\Fantasy\Support\FantasyException
+- SeasonSimulator
 - fantasy/admin.php
 - DARTIQO FANTASY – architektura
 - App\Safety\SafetyShield
 - VerifiedHistoryDataset
 - BattleView
-- MatchEngine
-- SeasonSimulator
+- .clean
+- SyntheticDataset
 - Cs
 - SecretStore
 - battles.php
@@ -133,9 +133,9 @@
 - PdcDatasetValidator
 - .time
 - ranked-ui.php
-- StrikeService
-- MessageRepository
-- PremierLeagueFantasy
+- Eo
+- SocialPush
+- Submissions
 - intro
 - En
 - MomentRepository
@@ -146,12 +146,12 @@
 - player-games.php
 - app-career.php
 - public/dashboard.php
-- SocialPayload
+- .mean
 - DataAdmin
 - Auth
-- ClubLogoAdapter
+- PriceEngine
 - .nowSql
-- App\Repositories\OnlineMatchRepository
+- MatchStats
 - MessageAttachments
 - tournaments/admin/_helpers.php
 - ClubLogos
@@ -169,63 +169,72 @@
 - career.js
 - keywords.php
 - e2e-api.php
-- .canMessage
+- b
 - applyHit
 - ProDataImporter
 - announce-local.sh
 - board.js
-- Provider
+- PlayerIntelligence.php
+- OnlineMatchRepository
+- groups.php
 - MissionEngine.php
-- f
+- ok
 - App\Core\Request
 - data.php
 - CareerException
-- OnlineX01
-- .fetchAll
+- InvalidArgumentException
+- RankingEngine
 - TournamentEngine.php
 - admin/tournament.php
-- .register
+- AvatarAdapter
 - fantasy/admin/sources.php
 - app
-- WatchService
-- 1. Výchozí stav projektu (analýza)
-- CareerQueries
-- CareerMigrator
-- Career Difficulty Scaling Implementation Plan
-- PlayerProfileFactory
-- MessageAdapter
+- security.php
+- TrophyEngine.php
+- BlockService
+- RuntimeException
+- 4. Moduly (`app/Career`)
+- 2. Rozhodnutí (ADR)
+- Schemas
 - App\Core\Database
-- WatchProviders
+- TACTICAL FIVE – podklady, stav a výsledky
 - DuelType
-- Community
-- SocialNotifications
-- sn
-- App\Fantasy\Season\CategoryEngine
-- WatchProvider
+- DartiqoCommunity
+- .run
+- App\Controllers\Api\SocialWatchController
+- .show
 - DARTIQO FANTASY – fáze 8: historická simulace, balancování, zátěž a bezpečnost
-- UnconfiguredProProvider
-- {closure#1}
-- .react
+- PdcDataImporter.php
+- 13. Pokročilé funkce (fáze 9)
+- FantasyType
+- 12. Herní jádro, ekonomika a bodování (fáze 3–4)
+- fantasy-loadtest.php
+- FakeCommunity
+- SyntheticDataset.php
+- OnlinePresence
+- DartiqoStatsReader
+- schedule.php
+- matrix.php
 
 ## God Nodes (most connected - your core abstractions)
 1. `Database` - 276 edges
 2. `Request` - 240 edges
-3. `f()` - 119 edges
-4. `MessageService` - 103 edges
-5. `fantasy_db()` - 103 edges
-6. `uuid()` - 98 edges
-7. `OnlineMatchRepository` - 97 edges
-8. `same()` - 94 edges
-9. `MessageRepository` - 87 edges
-10. `Fantasy` - 86 edges
+3. `f()` - 132 edges
+4. `fantasy_db()` - 132 edges
+5. `same()` - 111 edges
+6. `MessageService` - 103 edges
+7. `uuid()` - 98 edges
+8. `OnlineMatchRepository` - 97 edges
+9. `FantasyController` - 87 edges
+10. `MessageRepository` - 87 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `ADR-F10: Server rozhoduje, klient zobrazuje` --references--> `Clock`  [INFERRED]
-  docs/fantasy/ARCHITECTURE.md → app/Fantasy/Support/Clock.php
-- `7. Fáze 1 – Foundation (výsledek)` --references--> `game_open()`  [INFERRED]
-  docs/fantasy/ARCHITECTURE.md → tests/fantasy/game.php
 - `Herní kolo` --references--> `GameweekReadiness`  [INFERRED]
   docs/fantasy/ARCHITECTURE.md → app/Fantasy/Data/GameweekReadiness.php
+- `7. Fáze 1 – Foundation (výsledek)` --references--> `game_open()`  [INFERRED]
+  docs/fantasy/ARCHITECTURE.md → tests/fantasy/game.php
+- `ADR-F10: Server rozhoduje, klient zobrazuje` --references--> `Clock`  [INFERRED]
+  docs/fantasy/ARCHITECTURE.md → app/Fantasy/Support/Clock.php
 - `5. API` --references--> `CareerEngine`  [INFERRED]
   CAREER_ARCHITECTURE.md → app/Career/CareerEngine.php
 - `ADR‑7: Normalizace oproti návrhu v zadání` --references--> `CalendarEngine`  [INFERRED]
@@ -234,23 +243,19 @@
 ## Import Cycles
 - None detected.
 
-## Communities (297 total, 164 thin omitted)
+## Communities (313 total, 173 thin omitted)
 
 ### Community 0 - "chart.umd.min.js"
-Cohesion: 0.03
-Nodes (98): addElements(), ai(), an(), ao(), beforeDatasetDraw(), beforeDatasetsDraw(), beforeDraw(), beforeLayout() (+90 more)
+Cohesion: 0.02
+Nodes (120): addElements(), ai(), an(), ao(), be(), beforeDatasetDraw(), beforeDatasetsDraw(), beforeDraw() (+112 more)
 
 ### Community 1 - "social/run.php"
 Cohesion: 0.02
-Nodes (105): {closure#10}(), {closure#101}(), {closure#103}(), {closure#106}(), {closure#107}(), {closure#108}(), {closure#11}(), {closure#110}() (+97 more)
-
-### Community 2 - ".insert"
-Cohesion: 0.08
-Nodes (14): {closure#2}(), {closure#1}(), {closure#1}(), {closure#3}(), {closure#6}(), {closure#3}(), {closure#1}(), {closure#2}() (+6 more)
+Nodes (126): {closure#10}(), {closure#101}(), {closure#103}(), {closure#106}(), {closure#107}(), {closure#108}(), {closure#11}(), {closure#110}() (+118 more)
 
 ### Community 3 - ".requireUser"
-Cohesion: 0.04
-Nodes (9): ApiController, SocialController, SocialMessagesController, {closure#1}(), {closure#2}(), {closure#3}(), SocialWatchController, TournamentController (+1 more)
+Cohesion: 0.05
+Nodes (3): SocialController, SocialMessagesController, TournamentController
 
 ### Community 4 - "An"
 Cohesion: 0.05
@@ -258,67 +263,63 @@ Nodes (14): An, bt, dt(), fe(), Ie(), ke(), ks(), Mn() (+6 more)
 
 ### Community 5 - "fantasy/run.php"
 Cohesion: 0.06
-Nodes (70): FixtureProvider, fantasy_db(), {closure#11}(), {closure#2}(), {closure#1}(), {closure#10}(), {closure#100}(), {closure#102}() (+62 more)
+Nodes (72): FixtureProvider, {closure#35}(), {closure#2}(), AssertionFailed, {closure#10}(), {closure#100}(), {closure#102}(), {closure#11}() (+64 more)
 
 ### Community 6 - "TournamentEngine"
-Cohesion: 0.08
-Nodes (7): FinanceEngine, {closure#1}(), TournamentEngine, TournamentStages, {closure#2}(), {closure#3}(), {closure#59}()
-
-### Community 7 - "GameAdmin"
 Cohesion: 0.07
-Nodes (7): {closure#3}(), {closure#4}(), {closure#6}(), {closure#8}(), GameAdmin, ShareCards, {closure#2}()
+Nodes (5): CareerRules, FinanceEngine, {closure#1}(), TournamentEngine, TournamentStages
 
 ### Community 8 - "messages.php"
-Cohesion: 0.03
-Nodes (51): ContentRejectedException, {closure#10}(), {closure#18}(), {closure#19}(), {closure#6}(), {closure#7}(), {closure#8}(), {closure#9}() (+43 more)
+Cohesion: 0.04
+Nodes (52): ContentRejectedException, {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#24}(), {closure#25}() (+44 more)
 
 ### Community 9 - ".all"
 Cohesion: 0.07
-Nodes (30): CareerJson, CareerViews, CareerController, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}() (+22 more)
+Nodes (28): CareerJson, CareerController, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}() (+20 more)
 
 ### Community 10 - "safety/run.php"
 Cohesion: 0.04
-Nodes (60): {closure#1}(), {closure#5}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+52 more)
+Nodes (47): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+39 more)
 
 ### Community 11 - "SocialMediaStorage"
-Cohesion: 0.04
-Nodes (29): SocialCareerAchievements, SocialMediaStorage, SocialPhotoStorage, SocialQuotaExceeded, StoryCleaner, StoryRepository, StoryService, CreateContext (+21 more)
+Cohesion: 0.03
+Nodes (38): SocialCareerAchievements, SocialMediaStorage, SocialPhotoStorage, SocialQuotaExceeded, StoryCleaner, StoryRepository, StoryService, {closure#10}() (+30 more)
 
 ### Community 12 - "Js"
-Cohesion: 0.06
-Nodes (8): Ae(), d(), Di(), js(), Js, qs(), Xs(), Y()
+Cohesion: 0.07
+Nodes (4): Ae(), d(), Js, Xs()
 
 ### Community 13 - "SocialController.php"
 Cohesion: 0.07
-Nodes (52): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+44 more)
+Nodes (53): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+45 more)
 
 ### Community 14 - "Ns"
-Cohesion: 0.06
-Nodes (11): As(), Bn(), _calculateBarValuePixels(), initialize(), Ls(), Ns, g(), Rs() (+3 more)
+Cohesion: 0.07
+Nodes (10): As(), Bn(), _calculateBarValuePixels(), Ls(), Ns, g(), Rs(), rt() (+2 more)
 
 ### Community 15 - "DeterministicRandom"
 Cohesion: 0.07
-Nodes (11): {closure#1}(), DartAI, MatchSimulator, {closure#1}(), PlayerProfileFactory, VisitSimulator, WorldSeeder, DeterministicRandom (+3 more)
+Nodes (8): DartAI, MatchEngine, MatchSimulator, {closure#1}(), VisitSimulator, DeterministicRandom, {closure#1}(), {closure#3}()
 
 ### Community 16 - "FriendRepository"
-Cohesion: 0.12
-Nodes (3): FriendController, View, FriendRepository
+Cohesion: 0.09
+Nodes (4): FriendController, FriendController, GameController, FriendRepository
 
 ### Community 18 - "va"
-Cohesion: 0.06
-Nodes (15): _a(), Ci(), Eo, f(), generateLabels(), getCenterPoint(), Hs, ki() (+7 more)
+Cohesion: 0.08
+Nodes (12): _a(), f(), generateLabels(), Hs, initialize(), ki(), Oi(), Si() (+4 more)
 
 ### Community 19 - "AbstractCard"
 Cohesion: 0.10
 Nodes (3): AbstractCard, MatchResultCard, SystemEventCard
 
 ### Community 20 - "MessageService"
-Cohesion: 0.06
-Nodes (16): {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#6}(), MessageService, {closure#10}() (+8 more)
+Cohesion: 0.07
+Nodes (13): {closure#1}(), {closure#10}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+5 more)
 
-### Community 22 - ".transaction"
-Cohesion: 0.09
-Nodes (8): {closure#3}(), ClubService, {closure#3}(), {closure#7}(), GameweekEngine, {closure#33}(), {closure#40}(), {closure#42}()
+### Community 22 - ".nowSql"
+Cohesion: 0.05
+Nodes (16): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#6}(), {closure#3}(), {closure#4}(), {closure#5}() (+8 more)
 
 ### Community 23 - "DuelService"
 Cohesion: 0.11
@@ -329,35 +330,31 @@ Cohesion: 0.05
 Nodes (13): MessageReactions, {closure#10}(), {closure#11}(), {closure#25}(), {closure#26}(), {closure#27}(), {closure#31}(), {closure#32}() (+5 more)
 
 ### Community 25 - "SocialPeople"
-Cohesion: 0.11
-Nodes (18): SocialPeople, StoryLayers, {closure#236}(), {closure#237}(), {closure#238}(), {closure#239}(), {closure#240}(), {closure#241}() (+10 more)
+Cohesion: 0.07
+Nodes (20): MessageRules, SocialNotifications, SocialPeople, StoryLayers, {closure#236}(), {closure#237}(), {closure#238}(), {closure#239}() (+12 more)
 
 ### Community 26 - "Request"
-Cohesion: 0.04
-Nodes (13): AuthController, DeviceController, FriendController, LiveMatchController, MatchController, PeopleController, RankedController, GameController (+5 more)
+Cohesion: 0.14
+Nodes (3): DeviceController, PageController, Request
 
 ### Community 28 - "no"
-Cohesion: 0.03
-Nodes (32): a(), aa(), afterDatasetsUpdate(), bo, buildLookupTable(), buildTicks(), ca(), configure() (+24 more)
+Cohesion: 0.06
+Nodes (14): Bo(), buildLookupTable(), configure(), eo(), et(), Fo(), _generate(), _getTimestampsForTable() (+6 more)
 
-### Community 29 - "SocialOpponents"
-Cohesion: 0.17
-Nodes (6): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), SocialOpponents
+### Community 29 - ".transaction"
+Cohesion: 0.07
+Nodes (10): CategoryEngine, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), SocialOpponents, {closure#33}() (+2 more)
 
 ### Community 30 - "FantasySettings"
-Cohesion: 0.13
-Nodes (4): GameweekReadiness, UsageMeter, FantasySettings, SeasonService
-
-### Community 31 - "TrustCenter"
-Cohesion: 0.16
-Nodes (3): {closure#4}(), TrustCenter, {closure#36}()
+Cohesion: 0.08
+Nodes (6): {closure#2}(), {closure#6}(), JobScheduler, GameweekReadiness, UsageMeter, FantasySettings
 
 ### Community 32 - "SocialChallenges"
 Cohesion: 0.09
 Nodes (7): ChallengeRecorder, MatchAudit, SocialChallenges, SocialMatchReader, {closure#188}(), {closure#189}(), {closure#190}()
 
 ### Community 33 - "RankedLeagues"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (3): {closure#2}(), RankedRepository, RankedLeagues
 
 ### Community 34 - "SafetySettings"
@@ -366,39 +363,39 @@ Nodes (5): {closure#1}(), DecisionEngine, SafetySettings, Severity, SpamGuard
 
 ### Community 35 - "CareerDiagnostics"
 Cohesion: 0.12
-Nodes (9): CareerDiagnostics, 2. Rozhodnutí (ADR), ADR‑1: Oddělená databáze `dartiqo_carreer`, ADR‑2: Integrita mezi databázemi v aplikační vrstvě, ADR‑3: Migrace jen pro kariérní DB, ADR‑4: Virtuální čas, ADR‑5: Ukládání, souběh a idempotence, ADR‑6: Referenční data PDC vs. herní svět (+1 more)
+Nodes (11): CareerDiagnostics, CareerMigrator, 2. Rozhodnutí (ADR), ADR‑1: Oddělená databáze `dartiqo_carreer`, ADR‑2: Integrita mezi databázemi v aplikační vrstvě, ADR‑3: Migrace jen pro kariérní DB, ADR‑5: Ukládání, souběh a idempotence, ADR‑6: Referenční data PDC vs. herní svět (+3 more)
 
-### Community 36 - "engine"
-Cohesion: 0.08
-Nodes (36): {closure#1}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#19}(), {closure#20}(), {closure#21}() (+28 more)
+### Community 36 - "tactical.php"
+Cohesion: 0.07
+Nodes (19): TacticalAdmin, {closure#10}(), {closure#12}(), {closure#13}(), {closure#20}(), {closure#21}(), {closure#24}(), {closure#25}() (+11 more)
 
 ### Community 37 - "TournamentSettings"
 Cohesion: 0.03
-Nodes (19): BudgetExceeded, Cache, Extractor, JobRunner, OpenAiClient, ProviderRegistry, ApifyProvider, PosterVisionProvider (+11 more)
+Nodes (19): BudgetExceeded, Cache, Extractor, OpenAiClient, ProviderRegistry, ApifyProvider, FacebookDiscoveryProvider, ManualImportProvider (+11 more)
 
 ### Community 38 - "Fantasy"
-Cohesion: 0.04
-Nodes (19): {closure#1}(), {closure#8}(), {closure#9}(), Fantasy, SimulationCommunity, SimulationDatabase, Clock, {closure#1}() (+11 more)
+Cohesion: 0.07
+Nodes (10): {closure#9}(), Fantasy, SimulationCommunity, {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+2 more)
 
 ### Community 39 - "TournamentRepository"
-Cohesion: 0.06
-Nodes (9): Distance, Geocoder, Deduplicator, ImportContext, {closure#1}(), ImportPipeline, VerificationEngine, Text (+1 more)
+Cohesion: 0.07
+Nodes (9): Distance, Deduplicator, ImportContext, {closure#1}(), ImportPipeline, VerificationEngine, {closure#1}(), Text (+1 more)
 
 ### Community 40 - "SafetyShield"
 Cohesion: 0.07
-Nodes (6): ContentAdapter, {closure#1}(), SafetyMaintenance, {closure#1}(), SafetyShield, {closure#1}()
+Nodes (9): OpenAiTranscriber, SafetyMaintenance, {closure#1}(), SafetyShield, {closure#27}(), {closure#28}(), {closure#36}(), {closure#37}() (+1 more)
 
-### Community 41 - "App\Social\Messages\MessageService"
-Cohesion: 0.07
-Nodes (15): {closure#1}(), {closure#4}(), {closure#5}(), {closure#6}(), GroupService, {closure#1}(), {closure#17}(), {closure#18}() (+7 more)
+### Community 41 - "MessageRepository"
+Cohesion: 0.04
+Nodes (16): {closure#2}(), {closure#4}(), {closure#6}(), MessageRepository, {closure#1}(), {closure#17}(), {closure#18}(), {closure#19}() (+8 more)
 
 ### Community 42 - "app.js"
 Cohesion: 0.05
 Nodes (34): aliases, applyServerUser(), appTitles, BASE, currentUser, dashNode, demo, demoTargets (+26 more)
 
 ### Community 43 - "f"
-Cohesion: 0.19
-Nodes (47): {closure#15}(), adv_missions(), adv_trophies(), adv_xp(), {closure#1}(), {closure#12}(), {closure#14}(), {closure#22}() (+39 more)
+Cohesion: 0.15
+Nodes (67): fantasy_db(), {closure#15}(), adv_missions(), adv_trophies(), adv_xp(), {closure#1}(), {closure#14}(), {closure#22}() (+59 more)
 
 ### Community 44 - "TextNormalizer"
 Cohesion: 0.10
@@ -408,25 +405,29 @@ Nodes (13): ProfanityFilter, TextNormalizer, API pro aplikaci, CSAM podezření,
 Cohesion: 0.10
 Nodes (10): Fn(), getLabelAndValue(), getMaxOverflow(), jn, $n, parseArrayData(), parseObjectData(), parsePrimitiveData() (+2 more)
 
-### Community 47 - "ManagerXp"
-Cohesion: 0.06
-Nodes (6): {closure#1}(), ManagerLevel, ManagerXp, Divisions, TrophyEngine, XpLedger
+### Community 46 - "WatchService"
+Cohesion: 0.11
+Nodes (3): WatchMatchCard, WatchProviders, WatchService
+
+### Community 47 - ".fetchAll"
+Cohesion: 0.04
+Nodes (12): {closure#1}(), Divisions, GameweekCatalog, PlayerMarket, Scout, MissionEngine, TrophyEngine, TacticalReport (+4 more)
 
 ### Community 48 - "CreateContext"
 Cohesion: 0.02
-Nodes (17): AbstractType, AchievementType, ChallengeType, FantasyType, FindOpponentType, MatchType, MomentType, PhotoType (+9 more)
+Nodes (22): SocialPayload, {closure#4}(), AbstractType, AchievementType, ChallengeType, CreateContext, FindOpponentType, MatchType (+14 more)
 
 ### Community 49 - "TeamService"
-Cohesion: 0.11
-Nodes (11): {closure#2}(), Ledger, {closure#4}(), {closure#2}(), {closure#1}(), {closure#5}(), {closure#6}(), TeamService (+3 more)
+Cohesion: 0.05
+Nodes (20): {closure#3}(), {closure#5}(), {closure#7}(), {closure#1}(), PlayerPhoto, {closure#9}(), Money, {closure#1}() (+12 more)
 
 ### Community 50 - "DiscoveryResult"
-Cohesion: 0.06
-Nodes (11): DiscoveryResult, {closure#1}(), HtmlText, CalendarImportProvider, FacebookDiscoveryProvider, OpenAIWebSearchProvider, SourceProvider, {closure#1}() (+3 more)
+Cohesion: 0.07
+Nodes (9): DiscoveryResult, {closure#1}(), HtmlText, CalendarImportProvider, SourceProvider, {closure#1}(), WebsiteImportProvider, SafeHttp (+1 more)
 
 ### Community 52 - "TournamentController.php"
-Cohesion: 0.04
-Nodes (35): {closure#10}(), {closure#11}(), {closure#13}(), {closure#15}(), {closure#19}(), {closure#20}(), {closure#21}(), {closure#22}() (+27 more)
+Cohesion: 0.09
+Nodes (27): {closure#10}(), {closure#11}(), {closure#14}(), {closure#15}(), {closure#19}(), {closure#20}(), {closure#21}(), {closure#22}() (+19 more)
 
 ### Community 53 - "Zt"
 Cohesion: 0.09
@@ -436,109 +437,109 @@ Nodes (14): Bt(), Ft(), Gt(), It(), jt(), kt(), mt(), qt() (+6 more)
 Cohesion: 0.12
 Nodes (4): {closure#37}(), FcmTokenRepository, FriendNotifier, PushService
 
-### Community 55 - "engine"
-Cohesion: 0.05
-Nodes (24): {closure#10}(), {closure#11}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}(), {closure#18}() (+16 more)
+### Community 55 - "TournamentHub"
+Cohesion: 0.07
+Nodes (5): TournamentPublicController, Geocoder, JobRunner, Audit, TournamentHub
 
 ### Community 56 - "NotificationService"
-Cohesion: 0.16
+Cohesion: 0.14
 Nodes (4): NotificationService, {closure#1}(), {closure#6}(), NotificationSweep
 
 ### Community 57 - ".scanVideo"
 Cohesion: 0.15
-Nodes (5): ExternalTools, ImageInspector, Ocr, VideoInspector, ModerationProvider
+Nodes (4): ExternalTools, ImageInspector, Ocr, VideoInspector
 
 ### Community 58 - "tn"
-Cohesion: 0.12
-Nodes (4): at(), Qs, tn, w()
+Cohesion: 0.11
+Nodes (6): at(), nn(), on(), sn, tn, w()
 
 ### Community 59 - "rs"
 Cohesion: 0.08
-Nodes (14): be(), ct(), ge(), gs(), ls, ms(), pe(), ps() (+6 more)
+Nodes (12): ct(), ge(), gs(), ls, ms(), ps(), rs, _s() (+4 more)
 
-### Community 60 - "SocialRepository"
-Cohesion: 0.05
-Nodes (12): SocialRepository, {closure#18}(), {closure#19}(), {closure#20}(), {closure#209}(), {closure#42}(), {closure#48}(), {closure#51}() (+4 more)
+### Community 60 - "MatchRepository"
+Cohesion: 0.08
+Nodes (5): LiveMatchController, MatchController, LiveController, MatchRepository, {closure#177}()
 
 ### Community 62 - "PlayerStats"
 Cohesion: 0.13
 Nodes (4): StatsCard, HeadToHead, MatchLogStats, PlayerStats
 
-### Community 65 - "SocialService.php"
-Cohesion: 0.06
-Nodes (4): {closure#12}(), {closure#31}(), {closure#5}(), {closure#9}()
+### Community 64 - "ClubService"
+Cohesion: 0.10
+Nodes (7): {closure#65}(), {closure#2}(), {closure#3}(), ClubService, ManagerLevel, ManagerXp, XpLedger
 
-### Community 67 - "career/dashboard.php"
-Cohesion: 0.12
-Nodes (3): {closure#13}(), {closure#6}(), career_label()
+### Community 65 - "SocialService.php"
+Cohesion: 0.05
+Nodes (4): {closure#12}(), {closure#31}(), {closure#9}(), SocialPostTypes
+
+### Community 67 - "n"
+Cohesion: 0.10
+Nodes (19): a(), aa(), afterDatasetsUpdate(), Di(), Do(), g(), _i(), ko (+11 more)
 
 ### Community 68 - "App\Repositories\OnlineMatchRepository"
-Cohesion: 0.11
-Nodes (13): {closure#10}(), {closure#11}(), {closure#12}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+5 more)
+Cohesion: 0.12
+Nodes (14): Database, {closure#10}(), {closure#11}(), {closure#12}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+6 more)
 
 ### Community 69 - ".json"
-Cohesion: 0.13
-Nodes (3): OnlineMatchController, {closure#9}(), SafetyController
+Cohesion: 0.09
+Nodes (8): ApiController, OnlineMatchController, RankedController, {closure#6}(), {closure#7}(), {closure#9}(), SafetyController, 1. Analýza existujícího projektu
 
 ### Community 71 - "RadarAdmin"
-Cohesion: 0.06
-Nodes (13): {closure#3}(), TournamentAdminController, {closure#4}(), RadarAdmin, Claims, {closure#1}(), {closure#14}(), {closure#15}() (+5 more)
+Cohesion: 0.09
+Nodes (7): {closure#3}(), TournamentAdminController, {closure#4}(), RadarAdmin, {closure#50}(), {closure#51}(), {closure#52}()
 
 ### Community 72 - "DataValidator"
-Cohesion: 0.07
-Nodes (11): JobQueue, JobScheduler, DataValidator, FantasyDataCollector, ImportJournal, RankingImporter, ScopedProvider, {closure#1}() (+3 more)
+Cohesion: 0.03
+Nodes (33): JobQueue, ConflictResolver, {closure#1}(), {closure#3}(), {closure#6}(), {closure#7}(), {closure#8}(), DataOrchestrator (+25 more)
 
-### Community 73 - ".users"
-Cohesion: 0.13
-Nodes (6): {closure#186}(), {closure#187}(), {closure#272}(), {closure#277}(), {closure#34}(), {closure#95}()
+### Community 73 - ".count"
+Cohesion: 0.10
+Nodes (12): SimulationReport, {closure#2}(), {closure#5}(), {closure#8}(), {closure#9}(), {closure#4}(), {closure#9}(), fresh_db() (+4 more)
 
 ### Community 74 - "ContentSnapshot"
-Cohesion: 0.04
-Nodes (10): AvatarAdapter, BioAdapter, CommentAdapter, PostAdapter, ProfileAdapter, ProfileNameAdapter, ContentSnapshot, ModerationState (+2 more)
+Cohesion: 0.03
+Nodes (12): BioAdapter, CommentAdapter, ContentAdapter, MessageAdapter, PostAdapter, ProfileAdapter, ProfileNameAdapter, ReporterScoped (+4 more)
 
 ### Community 75 - ".input"
-Cohesion: 0.11
-Nodes (27): {closure#1}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}() (+19 more)
+Cohesion: 0.10
+Nodes (35): {closure#9}(), {closure#1}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+27 more)
 
-### Community 76 - "SafetyException"
-Cohesion: 0.08
-Nodes (6): {closure#6}(), {closure#7}(), ForbiddenException, RateLimitedException, RestrictedException, SafetyException
+### Community 76 - "StrikeService"
+Cohesion: 0.07
+Nodes (7): {closure#5}(), AuditLog, {closure#1}(), ForbiddenException, RestrictedException, SafetyException, StrikeService
 
 ### Community 77 - "e"
 Cohesion: 0.08
-Nodes (23): e(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}() (+15 more)
+Nodes (23): e(), {closure#1}(), {closure#2}(), {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}(), {closure#1}() (+15 more)
 
 ### Community 79 - "NewsArticleWriter"
 Cohesion: 0.13
-Nodes (4): NewsArticleWriter, {closure#1}(), {closure#2}(), {closure#3}()
+Nodes (3): NewsArticleWriter, {closure#2}(), {closure#3}()
+
+### Community 80 - "DartiqoLiveProvider"
+Cohesion: 0.08
+Nodes (4): DartiqoLiveProvider, UnconfiguredProProvider, WatchProvider, {closure#1}()
 
 ### Community 81 - "tournaments/run.php"
 Cohesion: 0.10
-Nodes (43): Engagement, aiReply(), AssertionFailed, {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#18}() (+35 more)
+Nodes (43): aiReply(), AssertionFailed, {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#16}(), {closure#18}() (+35 more)
 
-### Community 82 - "OpenAiWebSearchProvider"
-Cohesion: 0.06
-Nodes (17): ConflictResolver, DataCache, OpenAiResponsesClient, OpenAiWebSearchProvider, Schemas, 11. Datové zdroje a automatický engine (fáze 2), 6. Fáze 0 – Data Feasibility (výsledek), Administrace `/app/admin/fantasy` (+9 more)
-
-### Community 83 - "n"
-Cohesion: 0.06
-Nodes (29): b(), bn, ce(), de, Do(), e(), ei(), g() (+21 more)
-
-### Community 87 - "TournamentEngine.php"
-Cohesion: 0.09
-Nodes (4): {closure#4}(), SeasonCloser, {closure#7}(), {closure#8}()
+### Community 83 - "bn"
+Cohesion: 0.13
+Nodes (6): bn, dn(), pn(), un(), xn(), Ye()
 
 ### Community 88 - "SocialService"
-Cohesion: 0.05
-Nodes (42): {closure#28}(), SocialService, {closure#30}(), {closure#31}(), {closure#5}(), {closure#162}(), {closure#17}(), {closure#202}() (+34 more)
+Cohesion: 0.04
+Nodes (31): SocialNotFound, SocialRepository, {closure#28}(), SocialService, {closure#35}(), {closure#18}(), {closure#19}(), {closure#20}() (+23 more)
 
 ### Community 90 - ".edit"
 Cohesion: 0.09
 Nodes (17): SocialText, {closure#104}(), {closure#163}(), {closure#164}(), {closure#165}(), {closure#206}(), {closure#207}(), {closure#208}() (+9 more)
 
-### Community 91 - "4. Doménové služby"
-Cohesion: 0.07
-Nodes (11): {closure#1}(), {closure#3}(), {closure#6}(), {closure#7}(), {closure#8}(), DataOrchestrator, DataProvider, DARTIQO FANTASY – test datové proveditelnosti (Data Engine) (+3 more)
+### Community 91 - "GroupService"
+Cohesion: 0.14
+Nodes (3): {closure#1}(), {closure#5}(), GroupService
 
 ### Community 92 - "renderRegister"
 Cohesion: 0.18
@@ -548,9 +549,9 @@ Nodes (18): api(), appPage(), avatarMarkup(), bindAvatar(), load(), bindCommon()
 Cohesion: 0.14
 Nodes (15): fs, postcss, tw, devDependencies, postcss@8.5.23, tailwindcss@4.2.1, @tailwindcss/postcss@4.2.1, name (+7 more)
 
-### Community 94 - ".query"
+### Community 94 - ".fetch"
 Cohesion: 0.05
-Nodes (17): JobRunner, {closure#2}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#10}(), {closure#11}() (+9 more)
+Nodes (28): {closure#9}(), {closure#1}(), JobRunner, {closure#1}(), {closure#2}(), {closure#3}(), {closure#8}(), {closure#1}() (+20 more)
 
 ### Community 95 - "url"
 Cohesion: 0.21
@@ -566,123 +567,139 @@ Nodes (11): dartiqo_bars(), dartiqo_empty_page(), dartiqo_empty_panel(), dartiqo
 
 ### Community 98 - "community.php"
 Cohesion: 0.05
-Nodes (51): {closure#15}(), {closure#16}(), {closure#17}(), {closure#18}(), {closure#19}(), {closure#2}(), {closure#20}(), {closure#23}() (+43 more)
+Nodes (50): {closure#12}(), {closure#15}(), {closure#16}(), {closure#17}(), {closure#18}(), {closure#19}(), {closure#2}(), {closure#20}() (+42 more)
 
 ### Community 99 - ".sendToGroup"
 Cohesion: 0.18
 Nodes (3): MessageCard, {closure#11}(), {closure#20}()
 
-### Community 100 - "same"
-Cohesion: 0.14
-Nodes (47): career_db(), advanceUntilType(), {closure#10}(), {closure#15}(), {closure#16}(), {closure#17}(), {closure#18}(), {closure#28}() (+39 more)
+### Community 100 - "engine"
+Cohesion: 0.05
+Nodes (111): career_db(), advanceUntilType(), {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}() (+103 more)
 
 ### Community 101 - "App\Social\SocialPeople"
-Cohesion: 0.05
-Nodes (16): {closure#10}(), {closure#2}(), {closure#8}(), {closure#9}(), {closure#25}(), {closure#28}(), {closure#7}(), {closure#1}() (+8 more)
+Cohesion: 0.07
+Nodes (4): MessageCards, {closure#1}(), {closure#1}(), Engagement
 
-### Community 102 - "RuntimeException"
-Cohesion: 0.11
-Nodes (3): BudgetExceeded, ProviderUnavailable, {closure#1}()
+### Community 102 - "App\Fantasy\Support\FantasyException"
+Cohesion: 0.03
+Nodes (9): {closure#3}(), {closure#4}(), {closure#6}(), {closure#8}(), {closure#9}(), {closure#7}(), {closure#1}(), Clock (+1 more)
 
-### Community 103 - "ScoringEngine"
-Cohesion: 0.04
-Nodes (11): {closure#12}(), {closure#3}(), {closure#6}(), GameweekCatalog, {closure#1}(), PlayerMarket, {closure#7}(), Scout (+3 more)
+### Community 103 - "SeasonSimulator"
+Cohesion: 0.14
+Nodes (3): ManagerStrategy, {closure#15}(), SeasonSimulator
 
 ### Community 104 - "fantasy/admin.php"
 Cohesion: 0.15
 Nodes (28): audits(), {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#16}() (+20 more)
 
 ### Community 105 - "DARTIQO FANTASY – architektura"
-Cohesion: 0.05
-Nodes (37): 10. Provoz, 12. Herní jádro, ekonomika a bodování (fáze 3–4), 13. Pokročilé funkce (fáze 9), 2. Rozhodnutí (ADR), 3. ER diagram, 5. API kontrakty, 7. Fáze 1 – Foundation (výsledek), 8. Rizika a otevřené otázky (+29 more)
+Cohesion: 0.15
+Nodes (12): 10. Provoz, 14. Tactical Five, 3. ER diagram, 5. API kontrakty, 7. Fáze 1 – Foundation (výsledek), 8. Rizika a otevřené otázky, 9. Roadmapa, DARTIQO FANTASY – architektura (+4 more)
 
 ### Community 106 - "App\Safety\SafetyShield"
-Cohesion: 0.10
-Nodes (7): OpenAiModeration, OpenAiTranscriber, ProviderRejected, ProviderUnavailable, Testy, FakeModeration, {closure#13}()
+Cohesion: 0.09
+Nodes (8): ModerationProvider, OpenAiModeration, ProviderRejected, ProviderUnavailable, Testy, FakeModeration, {closure#1}(), {closure#13}()
 
 ### Community 107 - "VerifiedHistoryDataset"
-Cohesion: 0.15
-Nodes (6): SimulationReport, VerifiedHistoryDataset, fresh_db(), {closure#1}(), {closure#4}(), sim_run()
+Cohesion: 0.13
+Nodes (3): VerifiedHistoryDataset, {closure#2}(), {closure#4}()
 
 ### Community 108 - "BattleView"
 Cohesion: 0.14
 Nodes (3): BattleView, BattleCard, {closure#14}()
 
-### Community 109 - "MatchEngine"
-Cohesion: 0.13
-Nodes (9): MatchEngine, Dartiqo Career – roadmapa, Formát dat pro importér (`dartiqo.pdc/1`), Fáze 2 – Playable Career ✅, Fáze 3 – Professional World ✅, Fáze 4 – Career Immersion ✅, Fáze 5 – Production Readiness, Rizika a závislosti zjištěné při analýze (+1 more)
-
-### Community 110 - "SeasonSimulator"
-Cohesion: 0.06
-Nodes (6): Dataset, ManagerStrategy, Rng, {closure#8}(), SeasonSimulator, SyntheticDataset
+### Community 109 - ".clean"
+Cohesion: 0.10
+Nodes (6): {closure#1}(), Finder, Preferences, {closure#14}(), {closure#15}(), {closure#17}()
 
 ### Community 112 - "SecretStore"
-Cohesion: 0.14
-Nodes (3): DartConnectApiProvider, SecretStore, {closure#101}()
+Cohesion: 0.08
+Nodes (7): DartConnectApiProvider, DataCache, OpenAiResponsesClient, SecretStore, {closure#101}(), {closure#96}(), {closure#97}()
 
 ### Community 113 - "battles.php"
-Cohesion: 0.05
-Nodes (11): {closure#4}(), CheckoutCard, {closure#1}(), CheckoutCoach, CheckoutSolver, {closure#17}(), {closure#13}(), {closure#14}() (+3 more)
+Cohesion: 0.09
+Nodes (7): {closure#4}(), CheckoutCard, {closure#1}(), CheckoutCoach, CheckoutSolver, {closure#17}(), {closure#14}()
 
 ### Community 114 - "TurnajeOrgProvider"
 Cohesion: 0.06
 Nodes (3): CsoTerminovkaProvider, ListingProvider, TurnajeOrgProvider
 
 ### Community 115 - "FantasyController.php"
-Cohesion: 0.07
-Nodes (61): {closure#1}(), {closure#10}(), {closure#11}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}() (+53 more)
+Cohesion: 0.06
+Nodes (72): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+64 more)
 
 ### Community 117 - ".time"
-Cohesion: 0.09
-Nodes (5): {closure#14}(), Notifier, Submissions, Facts, {closure#2}()
+Cohesion: 0.10
+Nodes (9): {closure#13}(), {closure#34}(), {closure#4}(), {closure#41}(), {closure#9}(), Notifier, Facts, TournamentPayload (+1 more)
 
 ### Community 118 - "ranked-ui.php"
 Cohesion: 0.24
 Nodes (6): ranked_badge(), ranked_colors(), ranked_emblem(), ranked_palette(), ranked_roman(), ranked_shape()
 
-### Community 120 - "MessageRepository"
-Cohesion: 0.06
-Nodes (6): {closure#2}(), MessageRepository, SocialPush, {closure#15}(), {closure#63}(), {closure#72}()
+### Community 119 - "Eo"
+Cohesion: 0.12
+Nodes (5): Bi(), Ci(), Eo, Fi(), zi()
+
+### Community 121 - "Submissions"
+Cohesion: 0.14
+Nodes (3): Comments, Submissions, RateLimit
 
 ### Community 122 - "intro"
 Cohesion: 0.20
 Nodes (11): career(), chart(), heatmap(), intro(), lobbyRows(), modeDetail(), online(), other() (+3 more)
 
 ### Community 124 - "MomentRepository"
-Cohesion: 0.13
-Nodes (5): MomentController, MomentRepository, FileResponse, MomentPayload, MomentStorage
+Cohesion: 0.14
+Nodes (4): MomentController, MomentRepository, MomentPayload, MomentStorage
+
+### Community 125 - "App\Safety\Admin\TrustCenter"
+Cohesion: 0.08
+Nodes (3): ClubLogoAdapter, {closure#4}(), Quarantine
+
+### Community 128 - "UserRepository"
+Cohesion: 0.07
+Nodes (7): AuthController, PeopleController, AuthController, ProfileController, View, UserRepository, ProfileService
 
 ### Community 129 - "player-games.php"
 Cohesion: 0.24
 Nodes (4): dartiqo_board_shape(), dartiqo_scale_board(), dartiqo_game(), dartiqo_games()
 
-### Community 132 - "SocialPayload"
-Cohesion: 0.06
-Nodes (7): SocialPayload, {closure#4}(), PostType, ThisOrThatType, {closure#35}(), {closure#50}(), {closure#54}()
+### Community 132 - ".mean"
+Cohesion: 0.26
+Nodes (4): MatchHistory, {closure#5}(), SkillEngine, Stats
 
 ### Community 133 - "DataAdmin"
-Cohesion: 0.07
-Nodes (6): {closure#3}(), DataAdmin, {closure#2}(), {closure#6}(), {closure#103}(), {closure#104}()
+Cohesion: 0.13
+Nodes (4): {closure#3}(), DataAdmin, {closure#103}(), {closure#104}()
+
+### Community 135 - "PriceEngine"
+Cohesion: 0.16
+Nodes (3): {closure#1}(), {closure#7}(), PriceEngine
 
 ### Community 136 - ".nowSql"
-Cohesion: 0.07
-Nodes (10): HeadToHead, {closure#1}(), {closure#2}(), {closure#3}(), {closure#8}(), LeagueService, {closure#13}(), {closure#4}() (+2 more)
+Cohesion: 0.06
+Nodes (8): {closure#1}(), ClubProfiles, Community, HeadToHead, {closure#1}(), LeagueService, ShareCards, FantasyException
 
 ### Community 139 - "tournaments/admin/_helpers.php"
 Cohesion: 0.14
 Nodes (12): {closure#1}(), fa_form(), fa_reason(), tr_ago(), tr_btn(), tr_date(), tr_form(), tr_here() (+4 more)
 
+### Community 140 - "ClubLogos"
+Cohesion: 0.17
+Nodes (3): ClubLogos, LogoModeration, ShieldLogoModeration
+
+### Community 141 - "career/_helpers.php"
+Cohesion: 0.25
+Nodes (4): {closure#13}(), career_avatar(), career_label(), career_player_photo()
+
 ### Community 143 - "PdcDataImporter"
-Cohesion: 0.09
-Nodes (7): PdcCatalogAdapter, {closure#1}(), {closure#4}(), PdcDataImporter, 5a. Data a simulační hodnoty, {closure#58}(), {closure#59}()
+Cohesion: 0.08
+Nodes (14): PdcCatalogAdapter, PdcDataImporter, 1. Výchozí stav projektu (analýza), 3. Datový model (fáze 1), 5. API, 5a. Data a simulační hodnoty, 6. Bezpečnost, 7. Provoz (+6 more)
 
 ### Community 145 - "Obtížnost kariéry podle úrovně hráče"
 Cohesion: 0.29
 Nodes (6): Cíl, Na stavitele, Návrh, Obtížnost kariéry podle úrovně hráče, Proč, Přístupy
-
-### Community 146 - "RadarJobs"
-Cohesion: 0.13
-Nodes (3): {closure#1}(), RadarJobs, SourceCatalog
 
 ### Community 147 - "fantasy/admin/_helpers.php"
 Cohesion: 0.14
@@ -693,98 +710,118 @@ Cohesion: 0.33
 Nodes (6): bars(), phoneUI(), queueScrollComposition(), renderStory(), setScreen(), updateScrollComposition()
 
 ### Community 153 - "TournamentCard"
-Cohesion: 0.12
-Nodes (4): TournamentCard, TournamentType, tournaments_db(), TournamentShare
+Cohesion: 0.15
+Nodes (3): TournamentCard, TournamentType, TournamentShare
 
 ### Community 154 - "career.js"
 Cohesion: 0.83
 Nodes (3): act(), send(), showError()
 
-### Community 236 - "f"
-Cohesion: 0.11
-Nodes (22): {closure#34}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+14 more)
+### Community 161 - "b"
+Cohesion: 0.17
+Nodes (6): b(), ce(), de, he(), Qs, te()
 
-### Community 237 - "App\Core\Request"
-Cohesion: 0.10
-Nodes (3): FantasyController, {closure#1}(), SocialGroupsController
+### Community 234 - "groups.php"
+Cohesion: 0.03
+Nodes (12): {closure#10}(), {closure#14}(), {closure#18}(), {closure#19}(), {closure#6}(), {closure#7}(), {closure#8}(), {closure#9}() (+4 more)
+
+### Community 236 - "ok"
+Cohesion: 0.32
+Nodes (13): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+5 more)
 
 ### Community 238 - "data.php"
 Cohesion: 0.33
 Nodes (3): {closure#1}(), {closure#4}(), tr_link()
 
 ### Community 239 - "CareerException"
-Cohesion: 0.06
-Nodes (14): CareerEngine, {closure#1}(), {closure#10}(), {closure#3}(), {closure#4}(), {closure#6}(), {closure#7}(), {closure#8}() (+6 more)
+Cohesion: 0.04
+Nodes (21): CareerEngine, {closure#1}(), {closure#10}(), {closure#3}(), {closure#4}(), {closure#6}(), {closure#7}(), {closure#8}() (+13 more)
 
-### Community 241 - ".fetchAll"
-Cohesion: 0.05
-Nodes (9): CareerStateReader, {closure#2}(), {closure#3}(), QualificationEngine, RankingEngine, {closure#4}(), {closure#1}(), BlockService (+1 more)
+### Community 240 - "InvalidArgumentException"
+Cohesion: 0.06
+Nodes (7): CareerPhotos, {closure#5}(), {closure#3}(), OnlineX01, {closure#2}(), {closure#2}(), {closure#3}()
+
+### Community 241 - "RankingEngine"
+Cohesion: 0.07
+Nodes (13): {closure#2}(), {closure#3}(), QualificationEngine, RankingEngine, Dartiqo Career – roadmapa, Formát dat pro importér (`dartiqo.pdc/1`), Fáze 1 – Foundation ✅ (tato větev), Fáze 2 – Playable Career ✅ (+5 more)
 
 ### Community 242 - "TournamentEngine.php"
-Cohesion: 0.10
-Nodes (10): {closure#1}(), {closure#3}(), {closure#1}(), {closure#4}(), {closure#5}(), {closure#6}(), SeasonEngine, GameDate (+2 more)
+Cohesion: 0.05
+Nodes (16): CalendarEngine, {closure#4}(), {closure#1}(), {closure#3}(), {closure#1}(), {closure#4}(), {closure#5}(), {closure#6}() (+8 more)
 
 ### Community 259 - "app"
-Cohesion: 0.22
-Nodes (8): FantasyAdminController, app(), asset(), auth(), bot_photo(), load_env_file(), url(), tsc_here()
+Cohesion: 0.14
+Nodes (9): FantasyAdminController, app(), asset(), auth(), bot_photo(), load_env_file(), tournaments_db(), url() (+1 more)
 
-### Community 261 - "1. Výchozí stav projektu (analýza)"
+### Community 260 - "security.php"
+Cohesion: 0.13
+Nodes (5): {closure#10}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#6}()
+
+### Community 264 - "RuntimeException"
 Cohesion: 0.18
-Nodes (9): 1. Výchozí stav projektu (analýza), 3. Datový model (fáze 1), 5. API, 7. Provoz, Dartiqo Career – architektura, Dartiqo, Databáze, Kariéra (Dartiqo Career) (+1 more)
+Nodes (3): BudgetExceeded, ProviderUnavailable, {closure#1}()
 
-### Community 262 - "CareerQueries"
+### Community 266 - "4. Moduly (`app/Career`)"
 Cohesion: 0.07
-Nodes (9): CareerPhotos, CareerQueries, {closure#11}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}(), {closure#5}() (+1 more)
+Nodes (17): {closure#2}(), CareerCalibration, {closure#1}(), CareerChronicle, CareerWorld, PlayerProfileFactory, SeasonCloser, WorldGenerator (+9 more)
 
-### Community 263 - "CareerMigrator"
-Cohesion: 0.24
-Nodes (6): CareerMigrator, {closure#2}(), {closure#3}(), {closure#5}(), {closure#2}(), {closure#3}()
+### Community 269 - "2. Rozhodnutí (ADR)"
+Cohesion: 0.17
+Nodes (11): 2. Rozhodnutí (ADR), ADR-F10: Server rozhoduje, klient zobrazuje, ADR-F1: Oddělená DB `dartiqo_fantasy`, ADR-F2: Integrita napříč DB v aplikační vrstvě, ADR-F3: Sdílená profesionální vrstva `pro_*`, ADR-F4: Peníze jako celé libry v `BIGINT`, ADR-F5: Append-only ledger, ADR-F6: Jeden klub na uživatele navždy (+3 more)
 
-### Community 264 - "Career Difficulty Scaling Implementation Plan"
-Cohesion: 0.29
-Nodes (6): Career Difficulty Scaling Implementation Plan, Global Constraints, Review Focus, Task 1: Scale function and migration, Task 2: Apply the scale at creation and for later talents, Task 3: Show real values and difficulty labels in the app
-
-### Community 266 - "PlayerProfileFactory"
-Cohesion: 0.05
-Nodes (13): CareerCalibration, CareerChronicle, CareerRules, CareerWorld, DartiqoStatsReader, SaveGameEngine, WorldGenerator, CareerAccess (+5 more)
+### Community 270 - "Schemas"
+Cohesion: 0.23
+Nodes (6): Schemas, 6. Fáze 0 – Data Feasibility (výsledek), {closure#64}(), {closure#65}(), {closure#66}(), {closure#68}()
 
 ### Community 284 - "App\Core\Database"
-Cohesion: 0.04
-Nodes (12): {closure#1}(), MatchContract, {closure#7}(), {closure#5}(), {closure#6}(), PriceEngine, RewardEngine, Audit (+4 more)
+Cohesion: 0.03
+Nodes (25): {closure#1}(), MatchContract, {closure#2}(), {closure#3}(), {closure#1}(), Ledger, {closure#1}(), {closure#2}() (+17 more)
 
-### Community 287 - "Community"
-Cohesion: 0.11
-Nodes (4): {closure#1}(), ClubProfiles, Community, DartiqoCommunity
+### Community 285 - "TACTICAL FIVE – podklady, stav a výsledky"
+Cohesion: 0.18
+Nodes (10): 2. Seznam změněných mechanik, 3. Návrh databázových migrací, 4. Seznam ovlivněných souborů, 5. Technický plán, 6. Analýza rizik migrace, 7. Návrh automatizovaných testů, 8. Stav po implementaci (18. 12. 2026), Co čeká (+2 more)
 
-### Community 289 - "sn"
-Cohesion: 0.33
-Nodes (3): nn(), on(), sn
+### Community 290 - "App\Controllers\Api\SocialWatchController"
+Cohesion: 0.39
+Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), SocialWatchController
+
+### Community 291 - ".show"
+Cohesion: 0.22
+Nodes (8): {closure#30}(), {closure#31}(), {closure#5}(), {closure#17}(), {closure#41}(), {closure#43}(), {closure#45}(), {closure#46}()
 
 ### Community 292 - "DARTIQO FANTASY – fáze 8: historická simulace, balancování, zátěž a bezpečnost"
-Cohesion: 0.20
-Nodes (9): 1. Ověřená historie – BLOKUJE, 2. Výsledky syntetického modelu (3 semínka × 30 kol × 72 manažerů), 3. Návrhy změn pravidel (k rozhodnutí, NEJSOU zapnuté), 3a. Cenový index v2 (zapnuto), 4. Varianta: kapitál £88M + Major ×1,25 + rotace 4/10 (index v1, 3 semínka), 5. Zátěžový test (2 000 klubů, 3 kola, 8 souběžných procesů), 6. Bezpečnost (bod 29 zadání), DARTIQO FANTASY – fáze 8: historická simulace, balancování, zátěž a bezpečnost (+1 more)
+Cohesion: 0.15
+Nodes (12): 1. Ověřená historie – BLOKUJE, 2. Výsledky syntetického modelu (3 semínka × 30 kol × 72 manažerů), 3. Návrhy změn pravidel (k rozhodnutí, NEJSOU zapnuté), 3a. Cenový index v2 (zapnuto), 4. Varianta: kapitál £88M + Major ×1,25 + rotace 4/10 (index v1, 3 semínka), 5. Zátěžový test (2 000 klubů, 3 kola, 8 souběžných procesů), 6. Bezpečnost (bod 29 zadání), 7. Tactical Five (syntetický model, 128 hráčů, 24 kol, 52 manažerů) (+4 more)
 
-### Community 296 - ".react"
+### Community 294 - "13. Pokročilé funkce (fáze 9)"
+Cohesion: 0.25
+Nodes (8): 13. Pokročilé funkce (fáze 9), Divize (`Community/Divisions`), Head-to-Head (`Community/HeadToHead`), Manager XP a trofeje (`Club/ManagerXp`, `Progression/XpLedger`, `Progression/TrophyEngine`), Mise kola (`Progression/MissionEngine`), Premier League Fantasy (`Special/PremierLeagueFantasy`), Scout (`Pro/Scout`), Testy
+
+### Community 297 - "12. Herní jádro, ekonomika a bodování (fáze 3–4)"
+Cohesion: 0.29
+Nodes (7): 12. Herní jádro, ekonomika a bodování (fáze 3–4), Bodování, Herní kolo, Karty, Odměny, ceny, žebříčky, Rotace, Sestava a přestupy
+
+### Community 307 - "schedule.php"
 Cohesion: 0.50
-Nodes (3): {closure#271}(), {closure#273}(), {closure#276}()
+Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 
 ## Knowledge Gaps
-- **164 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **173 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Database` connect `PlayerProfileFactory` to `UserRepository`, `social/run.php`, `.insert`, `.requireUser`, `1. Výchozí stav projektu (analýza)`, `TournamentEngine`, `CareerQueries`, `messages.php`, `CareerMigrator`, `App\Repositories\OnlineMatchRepository`, `SocialMediaStorage`, `DateTimeImmutable`, `MessageAdapter`, `DeterministicRandom`, `PdcDataImporter`, `FriendRepository`, `MessageInvites`, `.transaction`, `DuelService`, `engagement.php`, `SocialPeople`, `Request`, `BattleService`, `App\Core\Database`, `SocialOpponents`, `TrustCenter`, `SocialChallenges`, `RankedLeagues`, `SafetySettings`, `CareerDiagnostics`, `SocialNotifications`, `Fantasy`, `SafetyShield`, `PushService`, `SocialRepository`, `PlayerStats`, `Application`, `App\Repositories\OnlineMatchRepository`, `ContentSnapshot`, `SafetyException`, `NewsArticleWriter`, `FriendDossier`, `PlayerXp`, `TournamentEngine.php`, `Closure`, `.query`, `App\Social\SocialPeople`, `DARTIQO FANTASY – architektura`, `App\Safety\SafetyShield`, `VerifiedHistoryDataset`, `MatchEngine`, `CareerException`, `OnlineX01`, `.fetchAll`, `TournamentEngine.php`, `StrikeService`, `MessageRepository`, `MomentRepository`, `App\Safety\Admin\TrustCenter`?**
-  _High betweenness centrality (0.163) - this node is a cross-community bridge._
+- **Why does `Database` connect `App\Repositories\OnlineMatchRepository` to `UserRepository`, `AvatarAdapter`, `MatchRepository.php`, `social/run.php`, `TournamentEngine`, `BlockService`, `4. Moduly (`app/Career`)`, `safety/run.php`, `SocialMediaStorage`, `2. Rozhodnutí (ADR)`, `DeterministicRandom`, `PdcDataImporter`, `FriendRepository`, `MessageInvites`, `DuelService`, `engagement.php`, `SocialPeople`, `BattleService`, `App\Core\Database`, `.transaction`, `TrustCenter`, `DartiqoCommunity`, `RankedLeagues`, `SafetySettings`, `CareerDiagnostics`, `SocialChallenges`, `PdcDataImporter.php`, `SocialNotifications.php`, `SafetyShield`, `OnlineMatchRepository`, `DartiqoStatsReader`, `CareerDiagnostics.php`, `.fetchAll`, `MomentRepository.php`, `App\Social\Stories\StoryRepository`, `PushService`, `MatchRepository`, `PlayerStats`, `Application`, `.json`, `CardContext`, `.count`, `ContentSnapshot`, `StrikeService`, `NewsArticleWriter`, `FriendDossier`, `PlayerXp`, `TournamentEngine.php`, `SocialService`, `Closure`, `.fetch`, `App\Social\SocialPeople`, `App\Fantasy\Support\FantasyException`, `groups.php`, `App\Safety\SafetyShield`, `VerifiedHistoryDataset`, `CareerException`, `InvalidArgumentException`, `RankingEngine`, `TournamentEngine.php`, `MomentRepository`, `App\Safety\Admin\TrustCenter`?**
+  _High betweenness centrality (0.173) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `Database` (e.g. with `1. Výchozí stav projektu (analýza)` and `1. Analýza existujícího projektu`) actually correct?**
   _`Database` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **Should `chart.umd.min.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.02586206896551724 - nodes in this community are weakly interconnected._
-- **Why does `e()` connect `e` to `ui.php`, `Application`, `app`, `fantasy/admin/sources.php`, `app-career.php`, `public/dashboard.php`, `{closure#1}`, `tournaments/admin/_helpers.php`, `career/_helpers.php`, `data.php`, `app-nav.php`, `fantasy/admin/_helpers.php`, `admin/tournament.php`, `app-statistics.php`, `safety/settings.php`, `keywords.php`?**
-  _High betweenness centrality (0.029) - this node is a cross-community bridge._
-- **Are the 71 inferred relationships involving `f()` (e.g. with `{closure#24}()` and `{closure#9}()`) actually correct?**
-  _`f()` has 71 INFERRED edges - model-reasoned connections that need verification._
+  _Cohesion score 0.021507447354904983 - nodes in this community are weakly interconnected._
+- **Why does `Application` connect `Application` to `social/run.php`, `CareerDiagnostics`, `App\Repositories\OnlineMatchRepository`, `app`, `Auth`, `.json`, `SafetyShield`, `engine`, `groups.php`, `safety/run.php`, `2. Rozhodnutí (ADR)`, `PdcDataImporter`, `PushService`, `TournamentHub`, `Request`, `MomentRepository`, `Router`?**
+  _High betweenness centrality (0.043) - this node is a cross-community bridge._
+- **Are the 84 inferred relationships involving `f()` (e.g. with `{closure#24}()` and `{closure#9}()`) actually correct?**
+  _`f()` has 84 INFERRED edges - model-reasoned connections that need verification._
 - **Should `social/run.php` be split into smaller, more focused modules?**
-  _Cohesion score 0.022857142857142857 - nodes in this community are weakly interconnected._
-- **Why does `Request` connect `Request` to `RankedLeagues`, `.register`, `.requireUser`, `Application`, `.json`, `.all`, `safety/run.php`, `.input`, `SocialController.php`, `App\Core\Request`, `CareerException`, `FriendRepository`, `PdcDataImporter`, `MomentRepository`, `SafetyAdminController`, `Router`?**
-  _High betweenness centrality (0.026) - this node is a cross-community bridge._
+  _Cohesion score 0.019846708288919344 - nodes in this community are weakly interconnected._
+- **Why does `Request` connect `Request` to `UserRepository`, `Application`, `.requireUser`, `.json`, `.all`, `safety/run.php`, `SocialController.php`, `App\Core\Request`, `CareerException`, `FriendRepository`, `MomentRepository`, `InvalidArgumentException`, `TournamentController.php`, `MatchRepository`, `SafetyAdminController`, `Router`?**
+  _High betweenness centrality (0.043) - this node is a cross-community bridge._
