@@ -101,6 +101,9 @@ test('tactical: celé kolo – body uzamčené pozice, pásma průměru se nesč
     same(40.0, (float) fantasy_db()->fetch('SELECT normalized_points v FROM fantasy_player_gameweek_points WHERE gameweek_id = ? AND player_id = ?', [$gw, $five['CAPTAIN']])['v'], 'cena a forma vidí základ, ne dvojnásobek');
     f()->scoring()->scorePlayers($gw);
     f()->scoring()->scoreLineups($gw, true);
+    $mine = f()->catalog()->results($w['season_id'], $gw, cs_fresh($cs))['my_lineup'];
+    $power = array_column($mine['players'], null, 'position')['POWER'];
+    same([1, '6:4', true, 55.0, 'VERIFIED'], [count($power['matches']), $power['matches'][0]['score'], $power['matches'][0]['won'], $power['matches'][0]['points'], $power['matches'][0]['verification']]);
     same(289.0, (float) fantasy_db()->fetch('SELECT players_points v FROM fantasy_club_gameweek_points WHERE gameweek_id = ?', [$gw])['v']);
     // Uzamčenou pozici nejde změnit ani přímo v databázi
     throws(fn () => fantasy_db()->query('UPDATE fantasy_gameweek_lineup_players SET position_id = 1 WHERE player_id = ?', [$five['POWER']]), PDOException::class);

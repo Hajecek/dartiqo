@@ -158,7 +158,49 @@ final class GameweekCatalog
             }
         }
 
+        if ($mine !== null && $g['lineup_template'] === Positions::MODE) {
+            $matches = $this->lineupMatches($gwId, array_column($mine['players'], 'position', 'player_id'));
+            $mine['players'] = array_map(static fn (array $p): array => $p + ['matches' => $matches[$p['player_id']] ?? []], $mine['players']);
+            $mine['updated_at'] = $this->db->fetch('SELECT MAX(computed_at) t FROM fantasy_player_gameweek_position_points WHERE gameweek_id = ?', [$gwId])['t'] ?? null;
+        }
+
         return ['gameweek' => self::payload($g), 'top_players' => $top, 'my_lineup' => $mine];
+    }
+
+    /**
+     * Zápasy hráčů sestavy v turnajích kola s body na jejich pozici (průběh kola).
+     *
+     * @param array<int, string|null> $positions hráč => pozice
+     * @return array<int, list<array<string, mixed>>>
+     */
+    private function lineupMatches(int $gwId, array $positions): array
+    {
+        if ($positions === []) {
+            return [];
+        }
+        $out = [];
+        $in = implode(',', array_map('intval', array_keys($positions)));
+        $points = [];
+        foreach ($this->db->fetchAll("SELECT match_id, player_id, position_id, points FROM fantasy_player_match_position_points WHERE gameweek_id = ? AND player_id IN ($in)", [$gwId]) as $r) {
+            $points[(int) $r['match_id']][(int) $r['player_id']][(string) Positions::code($r['position_id'])] = (float) $r['points'];
+        }
+        foreach ($this->db->fetchAll(
+            "SELECT m.*, t.name tournament, a.display_name a_name, b.display_name b_name FROM pro_matches m JOIN fantasy_gameweek_tournaments gt ON gt.tournament_id = m.tournament_id AND gt.gameweek_id = ? JOIN pro_tournaments t ON t.id = m.tournament_id
+             JOIN pro_players a ON a.id = m.player_a_id LEFT JOIN pro_players b ON b.id = m.player_b_id WHERE (m.player_a_id IN ($in) OR m.player_b_id IN ($in)) AND m.status <> 'CANCELLED' ORDER BY COALESCE(m.finished_at, m.scheduled_at), m.round_order, m.id", [$gwId]
+        ) as $m) {
+            foreach (['a' => 'b', 'b' => 'a'] as $me => $other) {
+                $p = (int) $m["player_{$me}_id"];
+                if (!array_key_exists($p, $positions)) {
+                    continue;
+                }
+                $unit = $m['format'] === 'SETS' ? 'sets' : 'legs';
+                $out[$p][] = ['id' => (int) $m['id'], 'tournament' => (string) $m['tournament'], 'round' => (string) $m['round_code'], 'opponent' => $m[$other . '_name'], 'status' => (string) $m['status'], 'result_type' => $m['result_type'],
+                    'won' => $m['winner'] === null ? null : $m['winner'] === 'PLAYER_' . strtoupper($me), 'score' => $m["{$unit}_{$me}"] === null ? null : $m["{$unit}_{$me}"] . ':' . $m["{$unit}_{$other}"],
+                    'verification' => (string) $m['verification_status'], 'scheduled_at' => $m['scheduled_at'], 'points' => $points[(int) $m['id']][$p][(string) $positions[$p]] ?? null];
+            }
+        }
+
+        return $out;
     }
 
     /**
