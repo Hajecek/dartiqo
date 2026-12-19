@@ -1,7 +1,7 @@
 # Graph Report - fantasy-tour-players  (2026-12-19)
 
 ## Corpus Check
-- 694 files · ~696,692 words
+- 694 files · ~703,679 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: (none) 11, .example 1, .plist 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `72d39fc3`
+- Built from commit: `d7cbc616`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -246,12 +246,12 @@
 ## Surprising Connections (you probably didn't know these)
 - `ADR-F10: Server rozhoduje, klient zobrazuje` --references--> `Clock`  [INFERRED]
   docs/fantasy/ARCHITECTURE.md → app/Fantasy/Support/Clock.php
-- `5. API` --references--> `CareerEngine`  [INFERRED]
-  CAREER_ARCHITECTURE.md → app/Career/CareerEngine.php
 - `ADR‑7: Normalizace oproti návrhu v zadání` --references--> `CalendarEngine`  [INFERRED]
   CAREER_ARCHITECTURE.md → app/Career/Engine/CalendarEngine.php
 - `ADR‑6: Referenční data PDC vs. herní svět` --references--> `SeasonEngine`  [INFERRED]
   CAREER_ARCHITECTURE.md → app/Career/Engine/SeasonEngine.php
+- `5. API` --references--> `CareerEngine`  [INFERRED]
+  CAREER_ARCHITECTURE.md → app/Career/CareerEngine.php
 - `Workflow` --references--> `DecisionEngine`  [INFERRED]
   docs/SAFETY_SHIELD.md → app/Safety/Decision/DecisionEngine.php
 
@@ -847,16 +847,16 @@ Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Database` connect `Database` to `UserRepository`, `AvatarStorage`, `social/run.php`, `.requireUser`, `CareerQueries.php`, `TournamentEngine`, `messages.php`, `MatchRepository`, `SeasonEngine`, `2. Rozhodnutí (ADR)`, `SocialMediaStorage`, `DateTimeImmutable`, `PdcDataImporter`, `FriendRepository`, `DuelService`, `engagement.php`, `App\Safety\Admin\TrustCenter`, `SafetyShield`, `BattleService`, `SocialPeople`, `.fetchAll`, `TrustCenter`, `SocialChallenges`, `RankedLeagues`, `SafetySettings`, `MessageInvites`, `App\Fantasy\Fantasy`, `DartiqoCommunity`, `OnlineMatchRepository`, `PdcDataImporter.php`, `PlayerProfileFactory`, `QualificationEngine.php`, `PushService`, `MatchRepository`, `MatchInsights`, `PlayerStats`, `StrikeService`, `Application`, `App\Repositories\OnlineMatchRepository`, `CardContext`, `.transaction`, `.count`, `ContentSnapshot`, `NewsArticleWriter`, `FriendDossier`, `PlayerXp`, `TournamentEngine.php`, `SocialService`, `Closure`, `.fetch`, `4. Moduly (`app/Career`)`, `App\Social\SocialPeople`, `App\Core\Database`, `App\Safety\SafetyShield`, `CareerException`, `MatchEngine`, `BlockService`, `RankingEngine`, `RuntimeException`?**
-  _High betweenness centrality (0.160) - this node is a cross-community bridge._
+  _High betweenness centrality (0.158) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `Database` (e.g. with `1. Výchozí stav projektu (analýza)` and `1. Analýza existujícího projektu`) actually correct?**
   _`Database` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **Should `chart.umd.min.js` be split into smaller, more focused modules?**
   _Cohesion score 0.021507447354904983 - nodes in this community are weakly interconnected._
-- **Why does `e()` connect `e` to `keywords.php`, `ui.php`, `Application`, `app`, `schedule.php`, `fantasy/admin/sources.php`, `app-career.php`, `public/dashboard.php`, `tournaments/admin/_helpers.php`, `career/_helpers.php`, `data.php`, `app-nav.php`, `admin/tournament.php`, `app-statistics.php`, `safety/settings.php`, `matrix.php`, `fantasy/admin/_helpers.php`?**
-  _High betweenness centrality (0.048) - this node is a cross-community bridge._
+- **Why does `Application` connect `Application` to `social/run.php`, `Database`, `app`, `4. Moduly (`app/Career`)`, `.requireUser`, `TournamentHub`, `same`, `Auth`, `2. Rozhodnutí (ADR)`, `Request`, `safety/run.php`, `Router`, `PushService`, `SafetyShield`, `RuntimeException`, `MatchInsights`, `App\Fantasy\Support\FantasyException`?**
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
 - **Are the 138 inferred relationships involving `fantasy_db()` (e.g. with `{closure#50}()` and `{closure#51}()`) actually correct?**
   _`fantasy_db()` has 138 INFERRED edges - model-reasoned connections that need verification._
 - **Should `social/run.php` be split into smaller, more focused modules?**
   _Cohesion score 0.020248480042294476 - nodes in this community are weakly interconnected._
-- **Why does `Application` connect `Application` to `social/run.php`, `Database`, `app`, `4. Moduly (`app/Career`)`, `.requireUser`, `TournamentHub`, `same`, `Auth`, `2. Rozhodnutí (ADR)`, `Request`, `safety/run.php`, `Router`, `PushService`, `SafetyShield`, `RuntimeException`, `MatchInsights`, `App\Fantasy\Support\FantasyException`?**
-  _High betweenness centrality (0.033) - this node is a cross-community bridge._
+- **Why does `Request` connect `Request` to `UserRepository`, `AvatarStorage`, `Database`, `.requireUser`, `.register`, `MatchRepository`, `SocialController.php`, `PdcDataImporter`, `FriendRepository`, `.json`, `RankedLeagues`, `.update`, `SafetyAdminController`, `Router`, `PushService`, `.all`, `.instance`, `Application`, `.input`, `App\Core\Request`, `CareerException`, `RuntimeException`?**
+  _High betweenness centrality (0.028) - this node is a cross-community bridge._

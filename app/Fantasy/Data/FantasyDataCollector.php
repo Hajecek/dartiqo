@@ -352,7 +352,7 @@ final class FantasyDataCollector
         if ($existing['verification_status'] !== 'PROVISIONAL') {
             return null;
         }
-        if (($m['stats_a']['average'] ?? $m['stats_a']['maximums_180'] ?? null) !== null) {
+        if (($m['stats_a']['average'] ?? $m['stats_a']['maximums_180'] ?? $m['stats_b']['average'] ?? $m['stats_b']['maximums_180'] ?? null) !== null) {
             return 'enrich';
         }
         if ($this->sourceCode((int) $existing['source_id']) === 'wikipedia') {

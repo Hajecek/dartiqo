@@ -2784,9 +2784,9 @@
     "semantic_hash": ""
   },
   "app/Fantasy/Data/FantasyDataCollector.php": {
-    "mtime": 1797680503.6965253,
-    "seen": 1797680847.268199,
-    "ast_hash": "0a76941f191ca1dae49aff622f84a5b7",
+    "mtime": 1797683072.3798206,
+    "seen": 1797683384.0726771,
+    "ast_hash": "5b633c87ce6bb81ed5e47f0b24b7c9f4",
     "semantic_hash": ""
   },
   "app/Fantasy/Data/FixtureProvider.php": {
@@ -2958,9 +2958,9 @@
     "semantic_hash": ""
   },
   "docs/fantasy/ARCHITECTURE.md": {
-    "mtime": 1797682290.46952,
-    "seen": 1797682444.499072,
-    "ast_hash": "a7a9371c8420378bd5c74007bbd42e91",
+    "mtime": 1797683072.3804498,
+    "seen": 1797683384.08206,
+    "ast_hash": "912c23bbed7a9c28d7599ad059f19d42",
     "semantic_hash": ""
   },
   "scripts/fantasy-reverify.php": {
@@ -3738,15 +3738,15 @@
     "semantic_hash": ""
   },
   "database/fantasy/data/dartscores-2026.json": {
-    "mtime": 1797682239.8783784,
-    "seen": 1797682444.49504,
+    "mtime": 1797683080.971859,
+    "seen": 1797683384.078413,
     "ast_hash": "494748dbfaaacd8c04ce26ef69bda17c",
     "semantic_hash": ""
   },
   "database/fantasy/data/extra-results-2026.json": {
-    "mtime": 1797682108.4950585,
-    "seen": 1797682444.49504,
-    "ast_hash": "fcf369a981508acff877df9e8bb319e7",
+    "mtime": 1797683072.339784,
+    "seen": 1797683384.078414,
+    "ast_hash": "924f651d1ca0735e75b59e6bfdf8e50e",
     "semantic_hash": ""
   },
   "scripts/fantasy-fetch-dartscores.php": {
