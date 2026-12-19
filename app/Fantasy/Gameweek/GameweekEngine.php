@@ -38,6 +38,7 @@ use App\Fantasy\Team\TeamService;
  * - LOCKED: po uzávěrce (server) se uzamknou sestavy všech klubů, rezervují nasazení a karty.
  * - IN_PROGRESS → VERIFYING → COMPLETED podle turnajů; COMPLETED až z ověřených dat
  *   (finální body, rotace, odměny, ceny, žebříčky – každý krok idempotentní).
+ * - Výjimka importPast(): kola odehraná před otevřením sezóny jdou z DRAFT rovnou do COMPLETED/IN_PROGRESS bez sestav a odměn.
  */
 final class GameweekEngine
 {
@@ -178,35 +179,7 @@ final class GameweekEngine
             if ($gw['deadline_at'] === null || (string) $gw['deadline_at'] <= Clock::nowSql()) {
                 throw FantasyException::conflict('DEADLINE_PASSED', 'Uzávěrka kola už proběhla.');
             }
-            $season = $this->db->fetch('SELECT * FROM fantasy_seasons WHERE id = ?', [(int) $gw['season_id']]);
-            $seasonRules = (array) json_decode((string) $season['rules_json'], true);
-            $rule = $this->db->fetch("SELECT id, version FROM fantasy_scoring_rules WHERE profile = ? AND status = 'ACTIVE' ORDER BY version DESC LIMIT 1", [(string) $gw['scoring_profile']])
-                ?? throw FantasyException::conflict('NO_SCORING_RULES', 'Chybí aktivní bodovací profil ' . $gw['scoring_profile'] . '.');
-            // Tactical Five: slot = pozice; samostatné soutěže mají vlastní pravidla a zůstávají STANDARD
-            $tactical = !self::isSpecial($gw) && ($seasonRules['game_mode'] ?? Positions::CLASSIC) === Positions::MODE;
-            $template = $tactical ? Positions::MODE : 'STANDARD';
-            $slots = $tactical ? Positions::codes() : array_column($this->db->fetchAll('SELECT code FROM fantasy_player_categories ORDER BY sort_order'), 'code');
-            $rules = [
-                'squad_size' => (int) ($seasonRules['squad_size'] ?? 5), 'slots' => $slots, 'template' => $template,
-                'free_transfers_per_gameweek' => (int) ($seasonRules['free_transfers_per_gameweek'] ?? 2), 'paid_transfer_penalty' => (float) ($seasonRules['paid_transfer_penalty'] ?? 4),
-                'rotation' => ['enabled' => (bool) ($seasonRules['rotation']['enabled'] ?? true), 'max_uses' => (int) ($seasonRules['rotation']['max_uses'] ?? 3), 'window' => (int) ($seasonRules['rotation']['window'] ?? 10)],
-                'scoring_profile' => (string) $gw['scoring_profile'], 'scoring_rule_id' => (int) $rule['id'], 'scoring_rule_version' => (int) $rule['version'],
-                'tournament_multiplier' => (float) $gw['tournament_multiplier'], 'deadline_at' => (string) $gw['deadline_at'],
-            ];
-            if ($tactical) {
-                // Celá matice ve snímku: pozdější změna v administraci kolo neovlivní
-                $rules['position_scoring'] = PositionScoring::current($this->db, (int) $gw['sequence'])->snapshot;
-            }
-            $json = Text::json($rules);
-            $this->db->query('INSERT INTO fantasy_gameweek_rules (gameweek_id, scoring_rule_id, rules_json, rules_hash, locked_at) VALUES (?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE scoring_rule_id = VALUES(scoring_rule_id), rules_json = VALUES(rules_json), rules_hash = VALUES(rules_hash), locked_at = VALUES(locked_at)',
-                [$gwId, (int) $rule['id'], $json, hash('sha256', $json), Clock::nowSql()]);
-            $this->db->query('DELETE FROM fantasy_gameweek_players WHERE gameweek_id = ?', [$gwId]);
-            $this->db->query(
-                'INSERT INTO fantasy_gameweek_players (gameweek_id, player_id, category_code, price) SELECT ?, player_id, category_code, price FROM fantasy_player_prices WHERE season_id = ?',
-                [$gwId, (int) $gw['season_id']]
-            );
-            $this->refreshAvailability($gwId);
+            [$rules, $template, $tactical] = $this->snapshot($gw);
             if (!self::isSpecial($gw)) {
                 // Mise kola (stejné pro všechny, od otevření se nemění) a zařazení nových klubů do divizí
                 (new MissionEngine($this->db))->createFor(['lineup_template' => $template] + $gw);
@@ -220,6 +193,94 @@ final class GameweekEngine
 
             return $this->move($gw, 'OPEN', $actor, $userId, $forceReason === null ? null : 'Vynucené otevření: ' . $forceReason, ['opened_at' => $now, 'price_snapshot_at' => $now, 'lineup_template' => $template]);
         });
+    }
+
+    /**
+     * Snímek pravidel (matice pozic, násobič, uzávěrka) a hráčů s cenou a kategorií pro jedno kolo.
+     *
+     * @param array<string, mixed> $gw
+     * @return array{0: array<string, mixed>, 1: string, 2: bool} pravidla, šablona, Tactical Five
+     */
+    private function snapshot(array $gw): array
+    {
+        $season = $this->db->fetch('SELECT * FROM fantasy_seasons WHERE id = ?', [(int) $gw['season_id']]);
+        $seasonRules = (array) json_decode((string) $season['rules_json'], true);
+        $rule = $this->db->fetch("SELECT id, version FROM fantasy_scoring_rules WHERE profile = ? AND status = 'ACTIVE' ORDER BY version DESC LIMIT 1", [(string) $gw['scoring_profile']])
+            ?? throw FantasyException::conflict('NO_SCORING_RULES', 'Chybí aktivní bodovací profil ' . $gw['scoring_profile'] . '.');
+        // Tactical Five: slot = pozice; samostatné soutěže mají vlastní pravidla a zůstávají STANDARD
+        $tactical = !self::isSpecial($gw) && ($seasonRules['game_mode'] ?? Positions::CLASSIC) === Positions::MODE;
+        $template = $tactical ? Positions::MODE : 'STANDARD';
+        $slots = $tactical ? Positions::codes() : array_column($this->db->fetchAll('SELECT code FROM fantasy_player_categories ORDER BY sort_order'), 'code');
+        $rules = [
+            'squad_size' => (int) ($seasonRules['squad_size'] ?? 5), 'slots' => $slots, 'template' => $template,
+            'free_transfers_per_gameweek' => (int) ($seasonRules['free_transfers_per_gameweek'] ?? 2), 'paid_transfer_penalty' => (float) ($seasonRules['paid_transfer_penalty'] ?? 4),
+            'rotation' => ['enabled' => (bool) ($seasonRules['rotation']['enabled'] ?? true), 'max_uses' => (int) ($seasonRules['rotation']['max_uses'] ?? 3), 'window' => (int) ($seasonRules['rotation']['window'] ?? 10)],
+            'scoring_profile' => (string) $gw['scoring_profile'], 'scoring_rule_id' => (int) $rule['id'], 'scoring_rule_version' => (int) $rule['version'],
+            'tournament_multiplier' => (float) $gw['tournament_multiplier'], 'deadline_at' => (string) $gw['deadline_at'],
+        ];
+        if ($tactical) {
+            // Celá matice ve snímku: pozdější změna v administraci kolo neovlivní
+            $rules['position_scoring'] = PositionScoring::current($this->db, (int) $gw['sequence'])->snapshot;
+        }
+        $json = Text::json($rules);
+        $this->db->query('INSERT INTO fantasy_gameweek_rules (gameweek_id, scoring_rule_id, rules_json, rules_hash, locked_at) VALUES (?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE scoring_rule_id = VALUES(scoring_rule_id), rules_json = VALUES(rules_json), rules_hash = VALUES(rules_hash), locked_at = VALUES(locked_at)',
+            [(int) $gw['id'], (int) $rule['id'], $json, hash('sha256', $json), Clock::nowSql()]);
+        $this->db->query('DELETE FROM fantasy_gameweek_players WHERE gameweek_id = ?', [(int) $gw['id']]);
+        $this->db->query(
+            'INSERT INTO fantasy_gameweek_players (gameweek_id, player_id, category_code, price) SELECT ?, player_id, category_code, price FROM fantasy_player_prices WHERE season_id = ?',
+            [(int) $gw['id'], (int) $gw['season_id']]
+        );
+        $this->refreshAvailability((int) $gw['id']);
+
+        return [$rules, $template, $tactical];
+    }
+
+    /**
+     * Historické kolo: turnaje začaly dřív, než Fantasy sezónu otevřela, takže v něm nikdo nemohl hrát.
+     * Přeskočí UPCOMING–LOCKED (žádné sestavy, mise, karty ani přestupy) a spočítá body hráčů ze stažených výsledků.
+     *
+     * Není to náhrada za settle(): výsledky zůstanou, jak je zdroj dodal (data_verification = PROVISIONAL, dokud je nikdo neověří),
+     * odměny ani změny cen se nepočítají. Dohrané kolo je COMPLETED, běžící IN_PROGRESS a dál jde běžnou cestou.
+     *
+     * @return array<string, mixed> výsledek score()
+     */
+    public function importPast(int $gwId, string $reason, string $actor = 'SYSTEM', ?int $userId = null): array
+    {
+        $this->db->transaction(function () use ($gwId, $reason, $actor, $userId): void {
+            $gw = $this->db->fetch('SELECT * FROM fantasy_gameweeks WHERE id = ? FOR UPDATE', [$gwId]) ?? throw FantasyException::notFound('Herní kolo neexistuje.');
+            if ($gw['status'] !== 'DRAFT' || self::isSpecial($gw)) {
+                throw FantasyException::conflict('INVALID_TRANSITION', 'Jako historické jde uložit jen rozpracované (DRAFT) kolo hlavní soutěže.');
+            }
+            $ts = $this->db->fetchAll('SELECT t.* FROM fantasy_gameweek_tournaments gt JOIN pro_tournaments t ON t.id = gt.tournament_id WHERE gt.gameweek_id = ? ORDER BY t.start_date', [$gwId]);
+            if ($ts === [] || array_filter($ts, static fn (array $t): bool => $t['start_date'] === null || $t['end_date'] === null) !== []) {
+                throw FantasyException::conflict('DATES_MISSING', 'Kolo nemá turnaje s termínem.');
+            }
+            $timing = $this->timing($ts, $this->seasonMode((int) $gw['season_id']) === Positions::MODE ? (int) $gw['sequence'] : null);
+            if ($timing['starts_at'] > Clock::nowSql()) {
+                throw FantasyException::conflict('GAMEWEEK_NOT_PAST', 'Kolo ještě nezačalo, patří do běžné cesty (publish → open).');
+            }
+            [$rules, $template, $tactical] = $this->snapshot($timing + $gw);
+            if ($tactical) {
+                // Očekávané body k začátku kola: výpočet vidí jen zápasy odehrané před ním
+                $now = Clock::now();
+                $frozen = Clock::isFrozen();
+                Clock::freeze($timing['starts_at']);
+                try {
+                    (new PlayerIntelligence($this->db))->update((int) $gw['season_id'], $gwId, $rules);
+                } finally {
+                    Clock::freeze($frozen ? $now->format('Y-m-d H:i:s') : null);
+                }
+            }
+            $done = $this->allTournamentsComplete($gwId);
+            $to = $done ? 'COMPLETED' : 'IN_PROGRESS';
+            // TRANSITIONS zůstávají přísné pro běžný provoz; tohle je jediná cesta mimo ně a je v auditu
+            $set = $timing + ['status' => $to, 'status_reason' => mb_substr($reason, 0, 255), 'lineup_template' => $template, 'price_snapshot_at' => Clock::nowSql(), 'completed_at' => $done ? $timing['ends_at'] : null];
+            $this->db->update('fantasy_gameweeks', $set, 'id = :wid', ['wid' => $gwId]);
+            $this->audit->record($actor, $userId, 'gameweek.import_past', 'gameweek', $gwId, ['status' => 'DRAFT'], $set, $reason);
+        });
+
+        return $this->score($gwId);
     }
 
     /**

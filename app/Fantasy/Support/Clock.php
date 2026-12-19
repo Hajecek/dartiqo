@@ -22,6 +22,11 @@ final class Clock
         return self::now()->format('Y-m-d H:i:s');
     }
 
+    public static function isFrozen(): bool
+    {
+        return self::$frozen !== null;
+    }
+
     public static function freeze(?string $utc): void
     {
         self::$frozen = $utc === null ? null : new DateTimeImmutable($utc, new DateTimeZone('UTC'));

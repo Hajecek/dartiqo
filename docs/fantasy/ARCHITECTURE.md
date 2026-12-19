@@ -388,6 +388,7 @@ Každý import si teď ukládá model, citace a surovou odpověď (`pro_data_imp
 php scripts/fantasy-setup-db.php          # jednorázově (admin DB), heslo z FANTASY_DB_PASSWORD
 php scripts/fantasy-migrate.php
 php scripts/fantasy-import.php --create-season=2027
+php scripts/fantasy-import-season.php --season=2026   # sezóna z odehraného ročníku (kola, účast, body), rovnou ACTIVE; opakovatelné
 php tests/fantasy/run.php                 # 58 testů, vlastní DB *_test, bez sítě
 php scripts/fantasy-cron.php tick         # CRON každých 5 min: plánovač + dávka fronty
 php scripts/fantasy-cron.php job 123      # jedna úloha
@@ -493,6 +494,8 @@ Viz `docs/fantasy/DATA_FEASIBILITY.md`.
 - **Uzávěrka (server):** sestavy všech klubů se uzamknou (`fantasy_gameweek_lineups`), nasazení se rezervují, aktivní karta se zamkne, nevyužitá povinná práva vyprší. Neúplná sestava kolo vynechá.
 - **Uzavření:** jen když jsou všechny turnaje dokončené a všechny zápasy ověřené. Pořadí kroků: finální body → rotace (nastoupil = CONSUMED, jinak RELEASED) → odměny → ceny → žebříčky. Každý krok je idempotentní.
 - **Zrušení:** sestavy VOID, nasazení uvolněná, karty vrácené, žebříček přepočítaný.
+- **Odehraný ročník** (`PastSeasonImporter`, `GameweekEngine::importPast`): kola, která začala před otevřením Fantasy, jdou z `DRAFT` rovnou do `COMPLETED` (běžící do `IN_PROGRESS`) mimo běžné přechody, s auditem `gameweek.import_past`. Spočítají se body hráčů a očekávané body k začátku kola (jen ze zápasů před ním). Nevznikají sestavy, mise, odměny ani změny cen a `data_verification` zůstává `PROVISIONAL`, protože výsledky nikdo neověřil. Účast plyne ze zápasů; u Players Championship zná zdroj jen čtvrtfinále a dál, takže body z dřívějších kol chybí a ostatní hráči zůstávají `UNCONFIRMED`. Ceny všech importovaných kol jsou ceny ze dne importu, ne dobové.
+- **Sezóna 2026** (založená 19. 12. 2026): 40 kol z 57 turnajů od World Masters po probíhající World Darts Championship. MS 2026 (12/2025–1/2026) patří do ročníku 2025, proto v ní není.
 
 ### Sestava a přestupy
 

@@ -343,3 +343,52 @@ test('Scout: indikátory počítá server z ověřených dat, rotace jen pro vla
     throws(fn () => f()->scout()->detail(sid(), 999999, null, f()->market), FantasyException::class);
     unset($gw2);
 });
+
+test('import odehraného ročníku: sezóna ACTIVE, kola z výsledků, body předběžné, bez sestav a odměn, opakování nic nezdvojí', function (): void {
+    $w = game_world(3, 1, 'TACTICAL_FIVE');
+    $db = fantasy_db();
+    $p = $w['p'];
+    // Vlastní kolo testovacího světa zrušit, ročník se zakládá jen z výsledků
+    $db->query('DELETE FROM fantasy_gameweeks WHERE season_id = ?', [$w['season_id']]);
+    $db->query('DELETE FROM pro_tournament_entries');
+    $db->query("UPDATE fantasy_seasons SET status = 'DRAFT' WHERE id = ?", [$w['season_id']]);
+    $mk = static function (string $code, string $start, string $end, string $category): int {
+        $t = fixture_tournament('2099:' . $code, $code, $start);
+        fantasy_db()->query("UPDATE pro_tournaments SET end_date = ?, category = ?, status = 'SCHEDULED', fantasy_eligible = NULL WHERE id = ?", [$end, $category, (int) $t['id']]);
+
+        return (int) $t['id'];
+    };
+    $past = $mk('past_open', '2099-03-11', '2099-03-12', 'EUROPEAN_TOUR');
+    $now = $mk('running_major', '2099-04-01', '2099-04-20', 'MAJOR');
+    $mk('future_open', '2099-06-01', '2099-06-02', 'EUROPEAN_TOUR');
+    $stats = ['avg' => 95.0];
+    foreach ([['SUPERSTAR', 'ELITE'], ['CHALLENGER', 'CONTENDER'], ['UNDERDOG', 'SUPERSTAR'], ['ELITE', 'UNDERDOG']] as $i => [$a, $b]) {
+        game_match($past, $p[$a][intdiv($i, 2)], $p[$b][1 + intdiv($i, 2)], 6, 3, 'LAST_16', $stats, $stats);
+    }
+    game_match($past, $p['CHALLENGER'][1], $p['ELITE'][2], 6, 1, 'LAST_16', $stats, $stats);
+    game_match($past, $p['SUPERSTAR'][0], $p['CHALLENGER'][2], 6, 4, 'SEMI_FINAL', $stats, $stats);
+    game_match($past, $p['SUPERSTAR'][0], $p['CHALLENGER'][0], 6, 2, 'FINAL', $stats, $stats);
+    game_match($now, $p['SUPERSTAR'][0], $p['ELITE'][0], 6, 5, 'LAST_64', $stats, $stats);
+    $db->query("UPDATE pro_matches SET verification_status = 'PROVISIONAL'");
+    Clock::freeze('2099-04-05 10:00:00');
+    $run = static fn (): array => (new App\Fantasy\Data\PastSeasonImporter(f()))->import(2099);
+    $r = $run();
+    $gws = $db->fetchAll('SELECT * FROM fantasy_gameweeks WHERE season_id = ? ORDER BY sequence', [$w['season_id']]);
+    same('ACTIVE', f()->seasons->current()['status']);
+    same(['past_open' => 'COMPLETED', 'GW Open 1' => 'DRAFT', 'running_major' => 'IN_PROGRESS', 'future_open' => 'DRAFT'], array_column($gws, 'status', 'name'), 'kolo bez výsledků ani budoucí kolo se neimportuje');
+    $gws = [$gws[0], $gws[2]];
+    same('PROVISIONAL', $gws[0]['data_verification'], 'import nic neověřuje');
+    ok($gws[0]['rewards_at'] === null && $gws[0]['prices_at'] === null, 'bez odměn a změn cen');
+    same(0, (int) $db->fetch('SELECT COUNT(*) c FROM fantasy_gameweek_lineups')['c']);
+    same(5, count($db->fetchAll('SELECT 1 FROM fantasy_player_gameweek_position_points WHERE gameweek_id = ? AND player_id = ?', [(int) $gws[0]['id'], $p['SUPERSTAR'][0]])));
+    $status = static fn (int $gw, int $player): string => (string) fantasy_db()->fetch('SELECT entry_status s FROM fantasy_gameweek_players WHERE gameweek_id = ? AND player_id = ?', [$gw, $player])['s'];
+    same('CONFIRMED', $status((int) $gws[0]['id'], $p['SUPERSTAR'][0]));
+    same('NOT_PARTICIPATING', $status((int) $gws[0]['id'], $p['CONTENDER'][0]), 'v úplném pavouku chybí');
+    same('UNCONFIRMED', $status((int) $gws[1]['id'], $p['CONTENDER'][0]), 'běžící turnaj: neznámé se nedomýšlí');
+    $count = static fn (): array => array_map(static fn (string $t): int => (int) fantasy_db()->fetch("SELECT COUNT(*) c FROM $t")['c'], ['fantasy_gameweeks', 'pro_tournament_entries', 'fantasy_player_gameweek_points', 'fantasy_player_prices']);
+    $before = $count();
+    $again = $run();
+    same($before, $count(), 'opakování nic nezdvojí');
+    same([0, 2], [$again['imported'], $again['rescored']]);
+    ok($r['imported'] === 2 && Clock::now()->format('Y-m-d') === '2099-04-05', 'čas se po výpočtu vrátil');
+});
