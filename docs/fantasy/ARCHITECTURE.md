@@ -395,8 +395,9 @@ php scripts/fantasy-setup-db.php          # jednorázově (admin DB), heslo z FA
 php scripts/fantasy-migrate.php
 php scripts/fantasy-import.php --create-season=2027
 php scripts/fantasy-import-season.php --season=2026   # sezóna z odehraného ročníku (kola, účast, body), rovnou ACTIVE; opakovatelné
-php tests/fantasy/run.php                 # 58 testů, vlastní DB *_test, bez sítě
-php scripts/fantasy-cron.php tick         # CRON každých 5 min: plánovač + dávka fronty
+php scripts/fantasy-prepare-season.php 2027   # příští ročník z ručně sepsaného kalendáře, opakovatelné
+php tests/fantasy/run.php                 # 125 testů, vlastní DB *_test, bez sítě
+php scripts/fantasy-cron.php tick         # CRON každou minutu: plánovač + dávka fronty
 php scripts/fantasy-cron.php job 123      # jedna úloha
 php scripts/fantasy-cron.php enqueue sync_season_calendar season=2027
 php scripts/fantasy-reverify.php          # po změně zdrojů / feed skupin / official_hosts (neplacené)
@@ -449,6 +450,7 @@ Jednotlivé „providery“ ze zadání jsou profily jednoho poskytovatele omeze
 - Každý sběr je pozorování s otiskem obsahu (otisk ignoruje neuvedené statistiky, takže nová pole neruší shodu se starými sběry).
 - **VERIFIED** = aspoň `auto_verify_min_sources` (2) sběrů se stejným otiskem **a** buď citace přesného oficiálního hostu (`official_hosts`), nebo aspoň `corroborating_min_domains` (2) různých **feed skupin**.
 - Feed skupina: weby přebírající stejný feed jsou jeden zdroj (flashscore + livesport + darts24 = `livesport`). Darts Rankings, Darters a Wikipedie nepotvrzují.
+- Statistiky uvádí každý web jinak, proto stačí i shoda samotného výsledku (vítěz, typ a skóre) ze dvou feed skupin; statistiky zůstanou ze zdroje, který je uložil.
 - `ConflictResolver`: rozpracovaný zápas se smí posunout; sekundární nesouhlas s ověřeným výsledkem nic nemění (jen Review Queue `SECONDARY_DISAGREES`); první oficiální nesouhlas = CONFLICT; oprava potvrzená druhým oficiálním sběrem = revize `CORRECTION` + úloha `calculate_fantasy_points`.
 - Totéž platí pro termíny turnajů (změna ověřeného termínu → `RESCHEDULED`, revize, upozornění) a snímky žebříčků.
 - Testovací fixtures nikdy nejsou VERIFIED. Ruční ověření adminem vyžaduje poznámku se zdrojem (`verification_method = ADMIN`).
@@ -463,21 +465,33 @@ Jednotlivé „providery“ ze zadání jsou profily jednoho poskytovatele omeze
 
 ### CRON
 
-| Úloha | Výchozí interval | Rozsah |
-|---|---|---|
-| sync_season_calendar | 24 h | aktuální sezóna, od října i příští |
-| sync_professional_players / sync_pdc_rankings | 24 h | Tour Card / Order of Merit |
-| sync_upcoming_tournaments | 6 h | jen když něco začíná do 21 dnů (změny termínů) |
-| sync_entry_lists | 6 h | turnaje do 14 dnů bez ověřené listiny |
-| sync_withdrawals | 1 h | turnaje do 3 dnů a běžící |
-| sync_tournament_draws | 30 min | do 2 dnů bez losování a běžící |
-| sync_active_matches | 15 min | běžící turnaje (prioritní – běží i nad 80 % rozpočtu) |
-| verify_pending_results | 30 min | turnaje s neověřenými zápasy (sekundární potvrzení) |
-| sync_match_statistics, verify_completed_tournament | událost | dokončený zápas / konec turnaje |
-| advance_gameweeks | 5 min | posun kol: otevření (když je kolo připravené a předchozí zamčené), uzávěrka, průběh, ověřování |
-| calculate_fantasy_points | událost / 30 min v běžícím kole | průběžné (PROVISIONAL) body; po opravě výsledku přepočet |
-| settle_gameweek | událost | uzavření kola z ověřených dat: finální body, rotace, odměny, ceny, žebříčky |
-| update_leaderboards, update_player_prices | událost | ruční přepočet (idempotentní) |
+Na serveru stačí jeden řádek crontabu (`fantasy-cron.php tick` každou minutu); kdy která úloha běží, určuje `fantasy_sync_schedule`. `INTERVAL` = po uplynutí minut, `DAILY` = v `run_at` pásma `cron_timezone` (Europe/Prague), s `weekday` jen v daný den týdne. Zmeškaný termín se dožene při dalším spuštění.
+
+| Úloha | Kdy | Rozsah | Cena |
+|---|---|---|---|
+| advance_gameweeks | 5 min | posun kol (otevření, uzávěrka, průběh, ověřování) + `SeasonPlanner` (kola z kalendáře, ceny, přechod ročníku) | zdarma |
+| fantasy_notifications | 5 min | notifikace ze stavu hry | zdarma |
+| sync_season_calendar | pondělí 5:00 | ročník, kde ještě něco začne; od října i příští | GPT |
+| sync_pdc_rankings | pondělí 5:10 | Order of Merit (Darts API, jinak GPT) | zdarma |
+| sync_professional_players | pondělí 5:20, leden–únor | Tour Card po Q-School | GPT |
+| sync_dartscores | denně 6:00 | los od 7 dnů předem, výsledky a statistiky, dokud turnaj není COMPLETED (nejvýš 30 dnů) | zdarma |
+| sync_entry_lists | denně 6:15 | turnaje do 7 dnů, dokud není známé celé pole; ne Players Championship | GPT |
+| verify_pending_results | denně 6:30 | neověřené zápasy posledních 14 dnů: nejdřív Darts API, GPT jen na zbytek; skončený turnaj hned uzavře | zdarma / GPT |
+| verify_completed_tournament | denně 6:45 | skončený turnaj → COMPLETED, až je vše ověřené; jinak zítra znovu | zdarma |
+| sync_withdrawals | jednou, do 2 h před uzávěrkou | turnaje otevřeného kola | GPT |
+| calculate_fantasy_points | událost / 30 min v běžícím kole | průběžné (PROVISIONAL) body; po opravě výsledku přepočet | zdarma |
+| settle_gameweek | událost | uzavření kola z ověřených dat | zdarma |
+| update_leaderboards, update_player_prices | událost | ruční přepočet (idempotentní) | zdarma |
+
+Vypnuté, jen ručně (nahrazuje je denní sběr): `sync_upcoming_tournaments`, `sync_tournament_draws`, `sync_active_matches`, `sync_match_statistics`.
+
+**Denní sběr (`DartScoresSync`)** stáhne stránku turnaje a průběh legů jen u zápasů, které databáze nemá, má s jiným skóre, nebo jim do 3 dnů po odehrání chybí statistiky. Když nic nového není, nezaloží ani import. `DartScoresEvent` (adresy, pojmenování kol, opravy) sdílí s hromadným stažením ročníku. Darts API na bezplatném plánu ukazuje jen včerejší výsledky, proto ověření běží hned po sběru.
+
+**Startovní listina:** dartscores ani GPT nejsou oficiální zdroj, takže listinu potvrzuje administrátor jedním tlačítkem (přehled Fantasy › Startovní listiny k potvrzení). Potvrzení udělá z hráčů na listině `CONFIRMED` + `VERIFIED`, zdroj se zapíše do auditu a další sběr ho nezruší.
+
+**Players Championship** se losuje až v den turnaje. Kolo se proto otevře bez listiny, jakmile je ověřený termín: rozpočet se kontroluje na držitelích Tour Card a účast všech zůstává `UNCONFIRMED`.
+
+**Sezóna (`SeasonPlanner`):** `php scripts/fantasy-prepare-season.php 2027` připraví ročník z `database/fantasy/data/calendar-2027.json` (ručně sepsaný, každý termín ze dvou zdrojů). CRON pak sám zveřejňuje nová kola na konci sezóny, posouvá uzávěrky po změně termínu nebo zveřejnění začátku prvního zápasu a přecení hráče podle nového Order of Merit, dokud do sezóny nevstoupí první klub. Aktivní ročník ukončí po posledním kole a spustí další. PDPA v podmínkách zakazuje automatické stahování, proto se její stránky čtou jen ručně.
 
 ### Administrace `/app/admin/fantasy`
 
@@ -496,7 +510,7 @@ Viz `docs/fantasy/DATA_FEASIBILITY.md`.
 `DRAFT → UPCOMING → OPEN → LOCKED → IN_PROGRESS → VERIFYING → COMPLETED`, mimořádně `POSTPONED`, `CANCELLED`, `SUSPENDED` (jen admin s důvodem).
 
 - **Publikace:** jen z ověřeného termínu turnaje. Uzávěrka = první zápas − `deadline_minutes_before` (30 min); bez známého času zápasu půlnoc místního času prvního dne − 30 min. Major → násobič 1,5.
-- **Otevření:** jen když `GameweekReadiness` pustí (ověřená listina, ověřený termín, platný tým v rozpočtu). Současně se zafixují pravidla kola (`fantasy_gameweek_rules`, hash) a cenový snapshot (`fantasy_gameweek_players`); během kola se ceny nemění. Otevřené je vždy jen jedno kolo hlavní soutěže.
+- **Otevření:** jen když `GameweekReadiness` pustí (ověřená listina, ověřený termín, platný tým v rozpočtu). Současně se zafixují pravidla kola (`fantasy_gameweek_rules`, hash) a cenový snapshot (`fantasy_gameweek_players`); během kola se ceny nemění. Otevřené je vždy jen jedno kolo hlavní soutěže. Kolo, které se do uzávěrky neotevřelo, další neblokuje a administrátor dostane upozornění `GAMEWEEK_MISSED`.
 - **Uzávěrka (server):** sestavy všech klubů se uzamknou (`fantasy_gameweek_lineups`), nasazení se rezervují, aktivní karta se zamkne, nevyužitá povinná práva vyprší. Neúplná sestava kolo vynechá.
 - **Uzavření:** jen když jsou všechny turnaje dokončené a všechny zápasy ověřené. Pořadí kroků: finální body → rotace (nastoupil = CONSUMED, jinak RELEASED) → odměny → ceny → žebříčky. Každý krok je idempotentní.
 - **Zrušení:** sestavy VOID, nasazení uvolněná, karty vrácené, žebříček přepočítaný.

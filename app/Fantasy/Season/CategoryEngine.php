@@ -58,6 +58,45 @@ final class CategoryEngine
         return $row['d'] ?? null;
     }
 
+    /** Smaže kategorie a ceny sezóny před novým naceněním. Jen dokud v sezóně nikdo nehraje. */
+    public function resetPrices(int $seasonId): void
+    {
+        $this->db->transaction(function () use ($seasonId): void {
+            if ($this->db->fetch('SELECT 1 FROM fantasy_club_seasons WHERE season_id = ? LIMIT 1', [$seasonId]) !== null) {
+                throw FantasyException::conflict('SEASON_IN_USE', 'Sezóna už má kluby, ceny nejde počítat znovu.');
+            }
+            foreach (['fantasy_player_category_history', 'fantasy_player_price_history', 'fantasy_player_prices'] as $table) {
+                $this->db->query("DELETE FROM $table WHERE season_id = ?", [$seasonId]);
+            }
+        });
+    }
+
+    /** Kategorie a počáteční cena pro držitele Tour Card, kteří v sezóně ještě nejsou. Ostatním se nic nezmění. @return int počet doplněných */
+    public function addMissing(int $seasonId, string $rankingAsOf, string $effectiveFrom): int
+    {
+        $cats = array_column($this->categories(), null, 'code');
+        $n = 0;
+        foreach ($this->db->fetchAll(
+            "SELECT p.id, r.position FROM pro_players p LEFT JOIN pro_player_rankings r ON r.player_id = p.id AND r.ranking_system = ? AND r.as_of = ?
+             WHERE p.status = 'ACTIVE' AND p.has_tour_card = 1 AND NOT EXISTS (SELECT 1 FROM fantasy_player_prices pp WHERE pp.season_id = ? AND pp.player_id = p.id)", [self::RANKING_SYSTEM, $rankingAsOf, $seasonId]
+        ) as $p) {
+            $code = $this->categoryForRank($p['position'] === null ? null : (int) $p['position']);
+            $price = Money::clampPrice((int) $cats[$code]['price_min']);
+            $this->db->transaction(function () use ($seasonId, $rankingAsOf, $effectiveFrom, $p, $code, $price): void {
+                if ($this->db->fetch('SELECT 1 FROM fantasy_player_category_history WHERE season_id = ? AND player_id = ? AND effective_to IS NULL', [$seasonId, (int) $p['id']]) === null) {
+                    $this->db->insert('fantasy_player_category_history', ['season_id' => $seasonId, 'player_id' => (int) $p['id'], 'category_code' => $code, 'effective_from' => $effectiveFrom,
+                        'ranking_system' => self::RANKING_SYSTEM, 'ranking_as_of' => $rankingAsOf, 'ranking_position' => $p['position'], 'reason' => 'Nový držitel Tour Card']);
+                }
+                $this->db->insert('fantasy_player_prices', ['season_id' => $seasonId, 'player_id' => (int) $p['id'], 'price' => $price, 'category_code' => $code]);
+                $this->db->insert('fantasy_player_price_history', ['season_id' => $seasonId, 'player_id' => (int) $p['id'], 'old_price' => null, 'new_price' => $price,
+                    'change_amount' => 0, 'kind' => 'INITIAL', 'reason' => 'Nový držitel Tour Card']);
+            });
+            $n++;
+        }
+
+        return $n;
+    }
+
     /**
      * Přiřadí kategorie všem aktivním hráčům podle žebříčku k datu $rankingAsOf a založí počáteční ceny (jen chybějící).
      * Opakované spuštění se stejným datem nic nezmění (idempotentní).

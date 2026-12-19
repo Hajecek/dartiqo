@@ -58,7 +58,7 @@ $r = $detail['readiness'];
 <?php foreach ($detail['entry_lists'] as $t): ?>
 <div class="mt-3 border-t border-white/5 pt-3 first:border-0 first:pt-0">
 <div class="flex flex-wrap items-center justify-between gap-2"><b class="text-sm"><?= e($t['name']) ?><?php if (in_array($g['status'], ['DRAFT', 'UPCOMING'], true) && count($detail['entry_lists']) > 1): ?> <?= fa_form('gw_remove_tournament', tr_hidden(['gameweek' => (int) $g['id'], 'tournament' => (int) $t['id']]) . tr_btn('odebrat z kola', 'text-[11px] text-rose-300 hover:underline'), 'inline', 'Odebrat turnaj z kola?') ?><?php endif; ?></b>
-<?php if ($t['pending'] > 0): ?><?= fa_form('entry_approve', tr_hidden(['tournament' => (int) $t['id']]) . '<div class="flex gap-1"><input name="note" required minlength="5" maxlength="400" placeholder="Zdroj (URL oficiální listiny)" class="h-8! w-56 text-xs">' . tr_btn('Schválit (' . $t['pending'] . ')', 'btn-primary h-8!') . '</div>', 'inline', 'Schválit startovní listinu jako VERIFIED? Ověř ji podle oficiálního zdroje.') ?><?php endif; ?></div>
+<?php if ($t['pending'] > 0): ?><?= fa_form('entry_approve', tr_hidden(['tournament' => (int) $t['id']]) . '<div class="flex gap-1"><input name="note" maxlength="400" placeholder="Poznámka (nepovinná)" class="h-8! w-56 text-xs">' . tr_btn('Potvrdit listinu (' . $t['pending'] . ')', 'btn-primary h-8!') . '</div>', 'inline', 'Potvrdit startovní listinu? Hráči, kteří v ní nejsou, budou v tomto kole označení jako neúčastníci.') ?><?php endif; ?></div>
 <p class="mt-1 text-xs text-zinc-400"><?php foreach ($t['counts'] as $c): ?><?= e($c['status']) ?> <?= fa_badge($c['verification']) ?> <?= (int) $c['n'] ?> &nbsp; <?php endforeach; ?><?= $t['counts'] === [] ? 'zatím nezveřejněná' : '' ?></p>
 </div>
 <?php endforeach; ?>

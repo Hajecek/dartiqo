@@ -30,9 +30,10 @@ final class DataOrchestrator
 
     /**
      * @param list<string> $rounds
+     * @param (callable(): bool)|null $satisfied sbírat zdroj po zdroji, dokud podmínka neplatí (ověření: nejdřív API zdarma, placené hledání jen na zbytek)
      * @return array{runs: list<array<string, mixed>>, total: array<string, int>}
      */
-    public function results(int $tournamentId, ?int $jobId = null, bool $priority = false, array $rounds = [], string $mode = DataProvider::MODE_RESULTS, bool $corroborate = false): array
+    public function results(int $tournamentId, ?int $jobId = null, bool $priority = false, array $rounds = [], string $mode = DataProvider::MODE_RESULTS, bool $corroborate = false, ?callable $satisfied = null): array
     {
         $type = match ($mode) {
             DataProvider::MODE_DRAW => 'draws',
@@ -40,8 +41,9 @@ final class DataOrchestrator
             default => 'results',
         };
 
-        return $this->run($type, fn (DataProvider $p): array => $this->collector->collectMatchResults($tournamentId, $p, $jobId, $priority, $rounds, $mode),
-            static fn (array $s): bool => $s['created'] + $s['confirmed'] + $s['corrected'] > 0, $corroborate);
+        // Kola omezují jen placené hledání; API pojmenuje totéž kolo jinak (LAST_64 × ROUND_2) a vrací turnaj celý
+        return $this->run($type, fn (DataProvider $p): array => $this->collector->collectMatchResults($tournamentId, $p, $jobId, $priority, in_array($p, $this->apis, true) ? [] : $rounds, $mode),
+            $satisfied !== null ? static fn (array $s): bool => $satisfied() : static fn (array $s): bool => $s['created'] + $s['confirmed'] + $s['corrected'] > 0, $corroborate && $satisfied === null);
     }
 
     /** @return array{runs: list<array<string, mixed>>, total: array<string, int>} */

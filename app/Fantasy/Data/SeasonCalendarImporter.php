@@ -22,6 +22,9 @@ final class SeasonCalendarImporter
     /** Kategorie, ze kterých se skládají běžná fantasy kola. */
     public const FANTASY_CATEGORIES = ['PLAYERS_CHAMPIONSHIP', 'EUROPEAN_TOUR', 'MAJOR'];
 
+    /** Důvod stavu kola založeného z kalendáře; podle něj pozná SeasonPlanner, že ho smí sám zveřejnit. */
+    public const PROPOSED = 'Návrh z kalendáře; čeká na ověřenou startovní listinu.';
+
     public function __construct(
         private readonly Database $db,
         private readonly DataValidator $validator,
@@ -55,6 +58,11 @@ final class SeasonCalendarImporter
         foreach ($report['items'] as $item) {
             if ($item['status'] !== DataValidator::ACCEPTED) {
                 $sum['rejected']++;
+                continue;
+            }
+            // MS v prosinci patří k ročníku, ve kterém začíná, i když ho weby jmenují podle následujícího roku
+            if ($item['row']['start_date'] !== null && $this->belongsToPrevious($season, $item['row'])) {
+                $sum['kept']++;
                 continue;
             }
             if ($item['row']['start_date'] === null) {
@@ -126,14 +134,17 @@ final class SeasonCalendarImporter
     /**
      * Založí z návrhu herní kola ve stavu DRAFT (jen turnaje, které ještě v žádném kole nejsou).
      * Otevřít je jde až po ověření startovní listiny (FantasyReadiness).
+     * $automatic (CRON): jen ověřené budoucí termíny a jen na konec sezóny; turnaj, který by patřil doprostřed, ohlásí administrátorovi.
      *
      * @return array{created: int, skipped: int}
      */
-    public function applyProposal(int $fantasySeasonId, int $proSeason): array
+    public function applyProposal(int $fantasySeasonId, int $proSeason, bool $automatic = false): array
     {
         $proposal = $this->proposeGameweeks($proSeason);
 
-        return $this->db->transaction(function () use ($proposal, $fantasySeasonId): array {
+        return $this->db->transaction(function () use ($proposal, $fantasySeasonId, $automatic): array {
+            $last = (string) $this->db->fetch("SELECT COALESCE(MAX(DATE(ends_at)), '') d FROM fantasy_gameweeks WHERE season_id = ? AND competition = 'MAIN'", [$fantasySeasonId])['d'];
+            $today = Clock::now()->format('Y-m-d');
             $seq = (int) ($this->db->fetch('SELECT COALESCE(MAX(sequence), 0) s FROM fantasy_gameweeks WHERE season_id = ? FOR UPDATE', [$fantasySeasonId])['s'] ?? 0);
             $created = $skipped = 0;
             foreach ($proposal['gameweeks'] as $gw) {
@@ -144,10 +155,19 @@ final class SeasonCalendarImporter
                     $skipped++;
                     continue;
                 }
+                if ($automatic && ($gw['starts_on'] <= $today || in_array(false, array_column($gw['tournaments'], 'verified'), true))) {
+                    $skipped++;
+                    continue;
+                }
+                if ($automatic && $last !== '' && $gw['starts_on'] < $last) {
+                    $this->queue?->alert('WARN', 'ROUND_MISSING', 'Turnaj ' . $gw['name'] . ' (' . $gw['starts_on'] . ') přibyl doprostřed sezóny a nemá herní kolo. Přidej ho v administraci.', 'round:' . $ids[0]);
+                    $skipped++;
+                    continue;
+                }
                 $gwId = $this->db->insert('fantasy_gameweeks', [
                     'season_id' => $fantasySeasonId, 'sequence' => ++$seq, 'name' => mb_substr($gw['name'], 0, 120), 'status' => 'DRAFT',
                     'starts_at' => $gw['starts_on'] . ' 00:00:00', 'ends_at' => $gw['ends_on'] . ' 23:59:59', 'month_key' => substr($gw['starts_on'], 0, 7),
-                    'scoring_profile' => $gw['scoring_profile'], 'status_reason' => 'Návrh z kalendáře; čeká na ověřenou startovní listinu.',
+                    'scoring_profile' => $gw['scoring_profile'], 'status_reason' => self::PROPOSED,
                 ]);
                 foreach ($ids as $tid) {
                     $this->db->insert('fantasy_gameweek_tournaments', ['gameweek_id' => $gwId, 'tournament_id' => $tid, 'is_major' => $gw['is_major'] ? 1 : 0]);
@@ -260,6 +280,18 @@ final class SeasonCalendarImporter
         $this->maybeVerify($id, $hash, $sourceId, $importId);
 
         return 'updated';
+    }
+
+    /** @param array<string, mixed> $row */
+    private function belongsToPrevious(int $season, array $row): bool
+    {
+        foreach ($this->db->fetchAll('SELECT name FROM pro_tournaments WHERE season = ? AND category = ? AND ABS(DATEDIFF(start_date, ?)) <= 10', [$season - 1, $row['category'], $row['start_date']]) as $t) {
+            if ($row['category'] === 'MAJOR' || Text::normalizeName((string) $t['name']) === Text::normalizeName((string) $row['name'])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @return array<string, mixed>|null */

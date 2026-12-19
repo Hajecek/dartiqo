@@ -11,6 +11,8 @@ use App\Fantasy\FantasySettings;
  * Smí se herní kolo otevřít? Jen když:
  *  - všechny turnaje kola mají potvrzený (VERIFIED) termín,
  *  - startovní listina každého turnaje je ověřená (potvrzení hráči VERIFIED z oficiální finální listiny),
+ *    (Players Championship se losuje až v den turnaje a hrají ho držitelé Tour Card: bez listiny se kolo otevře
+ *    pro ně a jejich účast zůstane nepotvrzená),
  *  - z potvrzených hráčů s cenou jde sestavit platný tým (squad_size hráčů, aspoň jeden v každé kategorii,
  *    nejlevnější takový tým se vejde do počátečního kapitálu sezóny).
  * Nic se tu nedomýšlí: chybějící údaj = kolo není připravené a důvod se vypíše.
@@ -35,6 +37,7 @@ final class GameweekReadiness
             $reasons[] = 'Kolo nemá žádný turnaj.';
         }
         $ids = [];
+        $byTourCard = false;
         foreach ($rows as $t) {
             $ids[] = (int) $t['id'];
             $e = $this->db->fetch(
@@ -52,7 +55,9 @@ final class GameweekReadiness
             if ($t['start_date'] === null || $t['verification_status'] !== 'VERIFIED') {
                 $reasons[] = $t['name'] . ': termín není ověřený.';
             }
-            if ($confirmed === 0) {
+            if ($confirmed === 0 && $t['category'] === 'PLAYERS_CHAMPIONSHIP') {
+                $byTourCard = true;
+            } elseif ($confirmed === 0) {
                 $reasons[] = $t['name'] . ': startovní listina není zveřejněná.';
             } elseif ($verified < $confirmed) {
                 $reasons[] = $t['name'] . ': startovní listina není ověřená (' . $verified . ' z ' . $confirmed . ' potvrzených hráčů ověřeno).';
@@ -65,6 +70,11 @@ final class GameweekReadiness
              WHERE p.season_id = ? AND e.status = 'CONFIRMED' AND e.verification_status = 'VERIFIED'",
             [...$ids, (int) $gw['season_id']]
         );
+        if ($byTourCard) {
+            $players = array_values(array_column([...$players, ...$this->db->fetchAll(
+                'SELECT p.player_id, p.price, p.category_code FROM fantasy_player_prices p JOIN pro_players pl ON pl.id = p.player_id WHERE p.season_id = ? AND pl.has_tour_card = 1', [(int) $gw['season_id']]
+            )], null, 'player_id'));
+        }
         $tactical = $gw['competition'] === 'MAIN' && ((json_decode((string) $gw['rules_json'], true)['game_mode'] ?? '') === \App\Fantasy\Tactical\Positions::MODE);
         $cheapest = $tactical ? self::cheapestFive($players) : $this->cheapestTeam($players);
         $budget = (int) $gw['starting_budget'];

@@ -1,17 +1,17 @@
-<?php /** @var list<array<string, mixed>> $schedule @var list<array<string, mixed>> $jobs @var list<array<string, mixed>> $tournaments @var array<string, mixed> $estimate @var string $statusFilter */
+<?php /** @var list<array<string, mixed>> $schedule @var list<array<string, mixed>> $jobs @var list<array<string, mixed>> $tournaments @var array<string, mixed> $estimate @var string $statusFilter @var string $cron_timezone */
 $tOptions = '<option value="">– turnaj –</option>' . implode('', array_map(static fn (array $t): string => '<option value="' . (int) $t['id'] . '">' . e($t['season'] . ' · ' . $t['name'] . ' (' . ($t['start_date'] ?? 'TBC') . ')') . '</option>', $tournaments));
 ?>
 <section class="panel mt-6 overflow-x-auto">
 <h2 class="text-lg">Plán úloh</h2>
-<p class="mt-1 text-xs text-zinc-500">Interval = jak často plánovač úlohu zařadí; turnajové úlohy se zařadí jen pro turnaje, které právě běží nebo brzy začínají. Události (EVENT) zařazuje engine sám. Úlohy bodování, žebříčků, uzávěrky a cen patří do dalších fází – runner je přeskočí.</p>
+<p class="mt-1 text-xs text-zinc-500">Interval = jak často plánovač úlohu zařadí; denní a týdenní úlohy běží v uvedený čas (<?= e($cron_timezone) ?>); turnajové úlohy se zařadí jen pro turnaje, které právě běží nebo brzy začínají. Události (EVENT) zařazuje engine sám. Úlohy bodování, žebříčků, uzávěrky a cen patří do dalších fází – runner je přeskočí.</p>
 <table class="mt-3 <?= tr_table_class() ?> min-w-[900px]">
 <tr><th>Úloha</th><th>Spouštění</th><th>OpenAI</th><th>Naposledy</th><th>Interval (min) · priorita · zapnuto</th></tr>
 <?php foreach ($schedule as $s): ?>
 <tr><td><b><?= e($s['label']) ?></b><div class="text-[11px] text-zinc-500"><?= e($s['job_type']) ?><?= (int) $s['implemented'] ? '' : ' · další fáze' ?></div></td>
-<td class="text-xs"><?= $s['trigger_kind'] === 'EVENT' ? 'událost' : 'každých ' . (int) $s['interval_minutes'] . ' min' ?></td>
+<td class="text-xs"><?= $s['trigger_kind'] === 'EVENT' ? 'událost' : ($s['trigger_kind'] === 'DAILY' ? ($s['weekday'] === null ? 'denně' : ['', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota', 'neděle'][(int) $s['weekday']]) . ' ' . substr((string) $s['run_at'], 0, 5) : 'každých ' . (int) $s['interval_minutes'] . ' min') ?></td>
 <td class="text-xs"><?= (int) $s['uses_openai'] ? 'placené' : '–' ?></td>
 <td class="text-xs"><?= e(tr_ago($s['last_run_at'])) ?> <?= $s['last_status'] ? fa_badge($s['last_status']) : '' ?><div class="text-zinc-500">zařazeno <?= e(tr_ago($s['last_enqueued_at'])) ?></div></td>
-<td><?= fa_form('schedule', tr_hidden(['job_type' => $s['job_type']]) . '<div class="flex items-center gap-2"><input name="interval_minutes" type="number" min="5" max="43200" value="' . (int) $s['interval_minutes'] . '" class="h-8! w-24 text-xs"' . ($s['trigger_kind'] === 'EVENT' ? ' disabled' : '') . '><input name="priority" type="number" min="1" max="9" value="' . (int) $s['priority'] . '" class="h-8! w-14 text-xs"><input type="checkbox" name="enabled" value="1"' . ((int) $s['enabled'] ? ' checked' : '') . '>' . tr_btn('OK', 'btn-ghost h-8!') . '</div>') ?></td></tr>
+<td><?= fa_form('schedule', tr_hidden(['job_type' => $s['job_type']]) . '<div class="flex items-center gap-2"><input name="interval_minutes" type="number" min="5" max="43200" value="' . (int) $s['interval_minutes'] . '" class="h-8! w-24 text-xs"' . ($s['trigger_kind'] !== 'INTERVAL' ? ' disabled' : '') . '><input name="priority" type="number" min="1" max="9" value="' . (int) $s['priority'] . '" class="h-8! w-14 text-xs"><input type="checkbox" name="enabled" value="1"' . ((int) $s['enabled'] ? ' checked' : '') . '>' . tr_btn('OK', 'btn-ghost h-8!') . '</div>') ?></td></tr>
 <?php endforeach; ?>
 </table>
 <p class="mt-3 text-xs text-zinc-400">Odhad měsíčních nákladů plánu: ~<?= (int) $estimate['calls'] ?> volání × <?= tr_usd((float) $estimate['per_call']) ?> ≈ <b><?= tr_usd((float) $estimate['cost']) ?></b> (hrubý odhad z průměrné ceny volání za 30 dní; rozpočet ho stejně ořízne).</p>

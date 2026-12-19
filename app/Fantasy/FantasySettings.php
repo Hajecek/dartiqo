@@ -29,7 +29,7 @@ final class FantasySettings
         'openai_timeout_seconds' => ['type' => 'int', 'default' => 180, 'min' => 10, 'max' => 600, 'label' => 'Timeout volání (s)', 'group' => 'OpenAI'],
         // Domény pro web search, feed skupiny a nezávislost zdrojů jsou v registru zdrojů (Administrace › Fantasy › Datové zdroje).
         // Přesné hosty, žádné subdomény: web search vrací i hosty jako omg.pdc.tv nebo store.pdc.tv, které nejsou oficiální stránkou PDC.
-        'official_hosts' => ['type' => 'list', 'default' => 'www.pdc.tv,pdc.tv,www.pdpa.co.uk,pdpa.co.uk,tv.dartconnect.com', 'label' => 'Oficiální hosty, přesná shoda bez subdomén (jen ty umožní VERIFIED)', 'group' => 'OpenAI'],
+        'official_hosts' => ['type' => 'list', 'default' => 'www.pdc.tv,pdc.tv,www.pdpa.co.uk,pdpa.co.uk,tv.dartconnect.com,www.pdc-europe.tv,pdc-europe.tv', 'label' => 'Oficiální hosty, přesná shoda bez subdomén (jen ty umožní VERIFIED)', 'group' => 'OpenAI'],
 
         // Rozpočet API
         'monthly_budget_usd' => ['type' => 'float', 'default' => 25.0, 'min' => 0, 'max' => 10000, 'label' => 'Měsíční rozpočet OpenAI (USD)', 'group' => 'Rozpočet API'],
@@ -44,6 +44,7 @@ final class FantasySettings
         'schedule_timezone' => ['type' => 'string', 'default' => 'Europe/London', 'label' => 'Časové pásmo rozpočtu a harmonogramu', 'group' => 'Rozpočet API'],
 
         // Herní kola a sestava
+        'cron_timezone' => ['type' => 'string', 'default' => 'Europe/Prague', 'label' => 'Časové pásmo denních a týdenních úloh', 'group' => 'Provoz'],
         'deadline_minutes_before' => ['type' => 'int', 'default' => 30, 'min' => 5, 'max' => 1440, 'label' => 'Uzávěrka sestav (min před prvním zápasem kola)', 'group' => 'Herní kola'],
         'squad_size' => ['type' => 'int', 'default' => 5, 'min' => 3, 'max' => 8, 'label' => 'Počet hráčů v klubu', 'group' => 'Herní kola'],
 

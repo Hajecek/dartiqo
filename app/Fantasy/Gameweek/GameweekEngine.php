@@ -125,6 +125,25 @@ final class GameweekEngine
         return $this->move($gw, 'UPCOMING', $actor, $userId, null, $this->timing($ts, !self::isSpecial($gw) && $this->seasonMode((int) $gw['season_id']) === Positions::MODE ? (int) $gw['sequence'] : null));
     }
 
+    /** Zveřejněné, ještě neotevřené kolo: přepočet časů po upřesnění kalendáře nebo začátku prvního zápasu. Otevřené kolo má uzávěrku zafixovanou. */
+    public function retime(int $gwId): bool
+    {
+        $gw = $this->find($gwId);
+        $ts = $this->db->fetchAll('SELECT t.* FROM fantasy_gameweek_tournaments gt JOIN pro_tournaments t ON t.id = gt.tournament_id WHERE gt.gameweek_id = ? ORDER BY t.start_date', [$gwId]);
+        if ($gw['status'] !== 'UPCOMING' || $ts === [] || array_filter($ts, static fn (array $t): bool => $t['start_date'] === null || $t['end_date'] === null) !== []) {
+            return false;
+        }
+        $timing = $this->timing($ts, !self::isSpecial($gw) && $this->seasonMode((int) $gw['season_id']) === Positions::MODE ? (int) $gw['sequence'] : null);
+        $before = array_intersect_key($gw, $timing);
+        if ($before['deadline_at'] === $timing['deadline_at'] && $before['ends_at'] === $timing['ends_at'] && $before['starts_at'] === $timing['starts_at']) {
+            return false;
+        }
+        $this->db->update('fantasy_gameweeks', $timing, 'id = :wid', ['wid' => $gwId]);
+        $this->audit->record('SYSTEM', null, 'gameweek.retime', 'gameweek', $gwId, $before, $timing, 'Upřesněný termín turnaje');
+
+        return true;
+    }
+
     /** Režim sezóny. Sezóna bez údaje vznikla před Tactical Five, platí pro ni kategorie. */
     private function seasonMode(int $seasonId): string
     {
@@ -578,7 +597,12 @@ final class GameweekEngine
                     case 'UPCOMING':
                         // Otevírá se postupně: předchozí kolo hlavní soutěže už musí být uzamčené
                         // (každá soutěž má vlastní řadu – večer Premier League nečeká na hlavní kolo a naopak)
-                        $blocking = $this->db->fetch("SELECT 1 FROM fantasy_gameweeks WHERE season_id = ? AND competition = ? AND sequence < ? AND status IN ('DRAFT', 'UPCOMING', 'OPEN') LIMIT 1", [(int) $gw['season_id'], (string) $gw['competition'], (int) $gw['sequence']]);
+                        $blocking = $this->db->fetch("SELECT 1 FROM fantasy_gameweeks WHERE season_id = ? AND competition = ? AND sequence < ? AND (status = 'OPEN' OR (status IN ('DRAFT', 'UPCOMING') AND COALESCE(deadline_at, starts_at, '9999-12-31') > ?)) LIMIT 1", [(int) $gw['season_id'], (string) $gw['competition'], (int) $gw['sequence'], $now]);
+                        if ((string) $gw['deadline_at'] <= $now) {
+                            // Kolo, které se nestihlo otevřít, další kola neblokuje; rozhodne o něm administrátor
+                            $this->queue->alert('ERROR', 'GAMEWEEK_MISSED', 'Kolo ' . $gw['name'] . ' se do uzávěrky neotevřelo (chybí ověřená startovní listina nebo termín). Zruš ho, nebo odlož v administraci.', 'missed:' . $id);
+                            break;
+                        }
                         $ready = self::isSpecial($gw) ? $this->special()->readiness($id)['ready'] : $this->readiness->check($id)['ready'];
                         if ($blocking === null && (string) $gw['deadline_at'] > $now && $ready) {
                             $this->open($id);

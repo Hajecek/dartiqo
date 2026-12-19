@@ -5,9 +5,9 @@ declare(strict_types=1);
 /**
  * DARTIQO FANTASY – automatický datový engine (CRON). Na serveru stačí jeden řádek crontabu:
  *
- *   * /5 * * * * php /cesta/k/dartiqo/scripts/fantasy-cron.php tick >> /var/log/dartiqo-fantasy.log 2>&1
+ *   * * * * * php /cesta/k/dartiqo/scripts/fantasy-cron.php tick >> /var/log/dartiqo-fantasy.log 2>&1
  *
- *   tick           zařadí úlohy, jejichž interval uplynul (Administrace › Fantasy › Plán úloh), a zpracuje dávku fronty
+ *   tick           zařadí úlohy, na které přišel čas (Administrace › Fantasy › Plán úloh), a zpracuje dávku fronty
  *   run [N]        zpracuje nejvýš N úloh z fronty (výchozí 5)
  *   job ID         spustí jednu konkrétní úlohu
  *   enqueue TYP    zařadí úlohu ručně: enqueue sync_season_calendar season=2027 | enqueue sync_entry_lists tournament_id=12

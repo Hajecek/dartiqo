@@ -170,17 +170,26 @@ final class JobRunner
             'sync_active_matches' => $this->orchestrator->results($t, $jobId, true),
             'sync_match_statistics' => $this->orchestrator->results($t, $jobId, false, [], DataProvider::MODE_STATS),
             // Nezávislé potvrzení: sekundární zdroje i po úspěšném primárním sběru
-            'verify_pending_results' => $this->orchestrator->results($t, $jobId, false, $this->pendingRounds($t), DataProvider::MODE_RESULTS, true),
-            'verify_completed_tournament' => $this->completeTournament($t, $jobId),
+            'verify_pending_results' => $this->verify($t, $jobId),
+            'verify_completed_tournament' => $this->completeTournament($t),
             default => null,
         };
     }
 
-    /** Po skončení turnaje: dosbírat chybějící kola, ověřit a označit turnaj COMPLETED, až je vše VERIFIED. */
-    private function completeTournament(int $tournamentId, int $jobId): array
+    /** Ověření výsledků druhým zdrojem: nejdřív Darts API (zdarma), placené hledání jen na to, co zbylo. Skončený turnaj pak hned uzavře. */
+    private function verify(int $tournamentId, int $jobId): array
     {
         $pending = $this->pendingRounds($tournamentId);
-        $runs = $pending === [] ? null : $this->orchestrator->results($tournamentId, $jobId, false, $pending, DataProvider::MODE_RESULTS, true);
+        $runs = $pending === [] ? ['runs' => [], 'total' => []]
+            : $this->orchestrator->results($tournamentId, $jobId, false, $pending, DataProvider::MODE_RESULTS, true, fn (): bool => $this->pendingRounds($tournamentId, true) === []);
+        $ended = $this->db->fetch("SELECT 1 FROM pro_tournaments WHERE id = ? AND COALESCE(end_date, start_date) < ? AND status NOT IN ('COMPLETED', 'CANCELLED')", [$tournamentId, Clock::now()->format('Y-m-d')]) !== null;
+
+        return $runs + ['completed' => $ended ? $this->completeTournament($tournamentId)['complete'] : null];
+    }
+
+    /** Po skončení turnaje: označit ho COMPLETED, až je vše VERIFIED. Nic nestahuje; chybějící výsledky a ověření dodají denní úlohy. */
+    private function completeTournament(int $tournamentId): array
+    {
         $left = $this->db->fetch(
             "SELECT COUNT(*) total, SUM(verification_status = 'VERIFIED') verified, SUM(status <> 'FINISHED' AND status <> 'CANCELLED') open
              FROM pro_matches WHERE tournament_id = ?",
@@ -195,13 +204,15 @@ final class JobRunner
             $this->queue->alert('INFO', 'TOURNAMENT_INCOMPLETE', 'Turnaj ' . $tournamentId . ' po skončení není kompletně ověřený (' . (int) $left['verified'] . '/' . (int) $left['total'] . ' zápasů VERIFIED).', 'incomplete:' . $tournamentId . ':' . Clock::now()->format('Y-m-d'));
         }
 
-        return ['complete' => $complete, 'matches' => (int) $left['total'], 'verified' => (int) $left['verified'], 'runs' => $runs['runs'] ?? [], 'total' => $runs['total'] ?? []];
+        return ['complete' => $complete, 'matches' => (int) $left['total'], 'verified' => (int) $left['verified']];
     }
 
-    /** @return list<string> kola s neověřenými dokončenými zápasy */
-    private function pendingRounds(int $tournamentId): array
+    /** @return list<string> kola s neověřenými dokončenými zápasy; $provisionalOnly vynechá rozpory, ty další zdroj nevyřeší */
+    private function pendingRounds(int $tournamentId, bool $provisionalOnly = false): array
     {
-        return array_column($this->db->fetchAll("SELECT DISTINCT round_code FROM pro_matches WHERE tournament_id = ? AND verification_status IN ('PROVISIONAL', 'CONFLICT') ORDER BY round_code", [$tournamentId]), 'round_code');
+        $in = $provisionalOnly ? "'PROVISIONAL'" : "'PROVISIONAL', 'CONFLICT'";
+
+        return array_column($this->db->fetchAll("SELECT DISTINCT round_code FROM pro_matches WHERE tournament_id = ? AND verification_status IN ($in) AND status = 'FINISHED' ORDER BY round_code", [$tournamentId]), 'round_code');
     }
 
     private function active(int $tournamentId): bool

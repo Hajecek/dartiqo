@@ -99,11 +99,7 @@ foreach ($db->fetchAll("SELECT * FROM fantasy_seasons WHERE status = 'DRAFT'") a
         continue;
     }
     $asOf = (string) $f->categories->latestRankingDate(gmdate('Y-m-d'));
-    $db->transaction(static function () use ($db, $id): void {
-        foreach (['fantasy_player_category_history', 'fantasy_player_price_history', 'fantasy_player_prices'] as $table) {
-            $db->query("DELETE FROM $table WHERE season_id = ?", [$id]);
-        }
-    });
+    $f->categories->resetPrices($id);
     $c = $f->categories->categorizeSeason($id, $asOf, gmdate('Y-m-d'));
     $intelligence->update($id, null, []);
     fwrite(STDOUT, "Sezóna {$season['code']}: {$c['priced']} hráčů s cenou (Order of Merit k $asOf)\n");

@@ -56,6 +56,22 @@ final class DartScoresPage
         return array_values(array_unique(array_map(static fn (string $n): string => self::name(html_entity_decode($n, ENT_QUOTES)), $names[1])));
     }
 
+    /** Začátek prvního dosud neodehraného zápasu (UTC); stránka uvádí britský čas. Bez zveřejněného času null. */
+    public static function firstStart(string $html, int $year): ?string
+    {
+        preg_match_all('#darts-match-context">\s*<strong>([^<]*)</strong>\s*<span>(\d{1,2}:\d{2}) UK</span>#', $html, $rows, PREG_SET_ORDER);
+        $first = null;
+        foreach ($rows as $r) {
+            $day = self::date($r[1], $year);
+            if ($day !== null) {
+                $at = (new \DateTimeImmutable($day . ' ' . $r[2], new \DateTimeZone('Europe/London')))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+                $first = $first === null ? $at : min($first, $at);
+            }
+        }
+
+        return $first;
+    }
+
     /** Má zápas u obou hráčů průměr a jistá zavření? @param array<string, mixed> $m */
     public static function isComplete(array $m): bool
     {

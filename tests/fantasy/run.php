@@ -1145,13 +1145,14 @@ test('CRON: plánovač podle kalendáře, deduplikace, runner (úspěch, rozpoč
     $db->query("UPDATE pro_tournaments SET status = 'IN_PROGRESS', fantasy_eligible = 1 WHERE id = ?", [$t['id']]);
     $f = f();
     $tick = $f->scheduler()->tick();
-    ok(in_array('sync_active_matches t:' . $t['id'], $tick['jobs'], true), 'běžící turnaj → živé výsledky');
-    ok(in_array('sync_tournament_draws t:' . $t['id'], $tick['jobs'], true));
+    ok(in_array('sync_dartscores t:' . $t['id'], $tick['jobs'], true), 'běžící turnaj → denní sběr z dartscores');
+    ok(!preg_grep('/^(sync_active_matches|sync_tournament_draws|sync_match_statistics|sync_entry_lists)/', $tick['jobs']), 'placený průběžný sběr je vypnutý');
     same(0, f()->scheduler()->tick()['enqueued'], 'interval neuplynul → nic nového');
-    same(1, (int) $db->fetch("SELECT COUNT(*) c FROM fantasy_sync_jobs WHERE job_type = 'sync_active_matches'")['c']);
+    // Ruční placený sběr jde zařadit dál
+    $db->query("UPDATE fantasy_sync_schedule SET enabled = 1 WHERE job_type = 'sync_match_statistics'");
     $fx = new FixtureProvider([], 'openai_web_search');
     $fx->set('results:' . $t['external_code'], fx_results([fx_match(fx_player('Testa Alpha', 6), fx_player('Testo Bravo', 2), 'PLAYER_A')]), ['https://www.pdc.tv/news/test-1']);
-    $job = (int) $db->fetch("SELECT id FROM fantasy_sync_jobs WHERE job_type = 'sync_active_matches'")['id'];
+    $job = f()->queue->enqueue('sync_active_matches', 't:' . $t['id'], ['tournament_id' => (int) $t['id']])['id'];
     same('SUCCEEDED', f()->runner($fx)->runNow($job));
     same(1, (int) $db->fetch('SELECT COUNT(*) c FROM pro_matches')['c']);
     ok($db->fetch("SELECT 1 FROM fantasy_sync_jobs WHERE job_type = 'sync_match_statistics' AND status = 'QUEUED'") !== null, 'dokončený zápas → událost statistik');
@@ -1190,7 +1191,7 @@ test('připravenost kola: bez ověřené listiny a termínu se kolo neotevře', 
     $season = seed_world();
     $db = fantasy_db();
     $t = fixture_tournament();
-    $db->query("UPDATE pro_tournaments SET fantasy_eligible = 1, status = 'SCHEDULED' WHERE id = ?", [$t['id']]);
+    $db->query("UPDATE pro_tournaments SET fantasy_eligible = 1, status = 'SCHEDULED', category = 'EUROPEAN_TOUR' WHERE id = ?", [$t['id']]);
     $gw = $db->insert('fantasy_gameweeks', ['season_id' => $season['id'], 'sequence' => 1, 'name' => 'GW1', 'status' => 'DRAFT']);
     $db->insert('fantasy_gameweek_tournaments', ['gameweek_id' => $gw, 'tournament_id' => $t['id'], 'is_major' => 0]);
     $r = f()->readiness()->check($gw);
@@ -1365,6 +1366,7 @@ require __DIR__ . '/security.php';
 require __DIR__ . '/simulation.php';
 require __DIR__ . '/advanced.php';
 require __DIR__ . '/tactical.php';
+require __DIR__ . '/schedule.php';
 
 // ───────────────────────── Běh ─────────────────────────
 

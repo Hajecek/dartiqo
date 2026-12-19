@@ -144,7 +144,7 @@ test('admin ceny a listiny: ruční cena s důvodem jen pro další kola; schvá
 
     $t = $w['tournaments'][0];
     fantasy_db()->query("UPDATE pro_tournament_entries SET verification_status = 'PROVISIONAL' WHERE tournament_id = ? LIMIT 3", [$t]);
-    throws(fn () => ga()->approveEntryList(ADMIN_ID, $t, ''), FantasyException::class, 'REASON_REQUIRED');
+    throws(fn () => ga()->approveEntryList(ADMIN_ID, $t, 'x'), FantasyException::class, 'REASON_REQUIRED');
     same(3, ga()->approveEntryList(ADMIN_ID, $t, 'https://www.pdc.tv/entry-list'));
     same(0, (int) fantasy_db()->fetch("SELECT COUNT(*) c FROM pro_tournament_entries WHERE tournament_id = ? AND verification_status <> 'VERIFIED'", [$t])['c']);
     same(3, (int) fantasy_db()->fetch("SELECT COUNT(*) c FROM pro_data_revisions WHERE entity_type = 'ENTRY' AND change_kind = 'VERIFY'")['c']);

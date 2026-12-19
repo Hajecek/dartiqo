@@ -74,6 +74,7 @@ final class GameAdmin
             'budget_distribution' => $this->budgetDistribution($sid),
             'popular' => $this->popular($sid, $clubSeasons, 10),
             'game_open' => $this->f->settings->bool('game_open'),
+            'entry_lists' => (new \App\Fantasy\Data\EntryLists($this->f->db))->pending(),
         ];
     }
 
@@ -380,15 +381,22 @@ final class GameAdmin
     /** Schválení startovní listiny: potvrzené záznamy turnaje → VERIFIED (ruční ověření se zdrojem). */
     public function approveEntryList(int $adminId, int $tournamentId, string $note): int
     {
-        $this->requireReason($note, 'Napiš, podle čeho listinu schvaluješ (zdroj).');
         $t = $this->f->db->fetch('SELECT * FROM pro_tournaments WHERE id = ?', [$tournamentId]) ?? throw FantasyException::notFound('Turnaj neexistuje.');
+        if (trim($note) === '') {
+            // Potvrzení jedním klikem: do auditu se zapíše, odkud listina je
+            $from = $this->f->db->fetch('SELECT GROUP_CONCAT(DISTINCT s.name ORDER BY s.name SEPARATOR \', \') s FROM pro_tournament_entries e JOIN pro_data_sources s ON s.id = e.source_id WHERE e.tournament_id = ?', [$tournamentId])['s'];
+            $note = $from === null ? '' : 'Potvrzeno v administraci, zdroj listiny: ' . $from;
+        }
+        $this->requireReason($note, 'Listina nemá uvedený zdroj. Napiš, podle čeho ji schvaluješ.');
 
         $n = $this->f->db->transaction(function () use ($adminId, $tournamentId, $note): int {
-            $rows = $this->f->db->fetchAll("SELECT id, verification_status FROM pro_tournament_entries WHERE tournament_id = ? AND verification_status IN ('PENDING', 'PROVISIONAL', 'MANUAL_REVIEW') FOR UPDATE", [$tournamentId]);
+            $rows = $this->f->db->fetchAll("SELECT id, status, verification_status FROM pro_tournament_entries WHERE tournament_id = ? AND verification_status IN ('PENDING', 'PROVISIONAL', 'MANUAL_REVIEW') FOR UPDATE", [$tournamentId]);
             foreach ($rows as $r) {
-                $this->f->db->query("UPDATE pro_tournament_entries SET verification_status = 'VERIFIED' WHERE id = ?", [(int) $r['id']]);
+                // Kdo je na potvrzené listině, hraje; odhlášení a neúčast zůstávají
+                $status = $r['status'] === 'UNCONFIRMED' ? 'CONFIRMED' : (string) $r['status'];
+                $this->f->db->query("UPDATE pro_tournament_entries SET status = ?, verification_status = 'VERIFIED' WHERE id = ?", [$status, (int) $r['id']]);
                 $this->f->db->insert('pro_data_revisions', ['entity_type' => 'ENTRY', 'entity_id' => (int) $r['id'], 'revision' => 1, 'change_kind' => 'VERIFY',
-                    'before_json' => Text::json(['verification_status' => $r['verification_status']]), 'after_json' => Text::json(['verification_status' => 'VERIFIED', 'method' => 'ADMIN']),
+                    'before_json' => Text::json(['status' => $r['status'], 'verification_status' => $r['verification_status']]), 'after_json' => Text::json(['status' => $status, 'verification_status' => 'VERIFIED', 'method' => 'ADMIN']),
                     'reason' => mb_substr($note, 0, 500), 'actor' => 'ADMIN', 'actor_user_id' => $adminId]);
             }
 

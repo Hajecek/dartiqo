@@ -1,0 +1,1312 @@
+{
+ "season": 2027,
+ "compiled_at": "2026-12-19",
+ "note": "Termíny sepsané ručně ze dvou nezávislých zdrojů; termín MS 2027 ještě není zveřejněný, proto zůstává bez data. PC 33–34: PDPA uvádí Den Bosch, Dartsnews Maastricht, dny souhlasí.",
+ "tournaments": [
+  {
+   "name": "World Masters",
+   "category": "MAJOR",
+   "start_date": "2027-01-27",
+   "end_date": "2027-01-31",
+   "city": "Milton Keynes",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/news/2027-pdc-calendar/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "SETS"
+  },
+  {
+   "name": "UK Open",
+   "category": "MAJOR",
+   "start_date": "2027-03-05",
+   "end_date": "2027-03-07",
+   "city": "Minehead",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://dave.sport/darts/schedule/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "European Open",
+   "category": "MAJOR",
+   "start_date": "2027-06-18",
+   "end_date": "2027-06-20",
+   "city": "Salzburg",
+   "country": "AUT",
+   "timezone": "Europe/Vienna",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/news/2027-pdc-calendar/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ]
+  },
+  {
+   "name": "World Matchplay",
+   "category": "MAJOR",
+   "start_date": "2027-07-17",
+   "end_date": "2027-07-25",
+   "city": "Blackpool",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/news/2027-pdc-calendar/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "World Grand Prix",
+   "category": "MAJOR",
+   "start_date": "2027-09-27",
+   "end_date": "2027-10-03",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/news/2027-pdc-calendar/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "SETS"
+  },
+  {
+   "name": "European Championship",
+   "category": "MAJOR",
+   "start_date": "2027-10-26",
+   "end_date": "2027-10-31",
+   "city": "Dortmund",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/news/2027-pdc-calendar/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Grand Slam of Darts",
+   "category": "MAJOR",
+   "start_date": "2027-11-06",
+   "end_date": "2027-11-14",
+   "city": "Wolverhampton",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/news/2027-pdc-calendar/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship Finals",
+   "category": "MAJOR",
+   "start_date": "2027-11-26",
+   "end_date": "2027-11-28",
+   "city": "Minehead",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/news/2027-pdc-calendar/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "World Darts Championship",
+   "category": "MAJOR",
+   "start_date": null,
+   "end_date": null,
+   "city": "London",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/news/2027-pdc-calendar/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "SETS"
+  },
+  {
+   "name": "Baltic Sea Darts Open",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-02-12",
+   "end_date": "2027-02-14",
+   "city": "Kiel",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "European Tour",
+   "sequence": 1,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Poland Darts Open",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-02-19",
+   "end_date": "2027-02-21",
+   "city": "Kraków",
+   "country": "POL",
+   "timezone": "Europe/Warsaw",
+   "series": "European Tour",
+   "sequence": 2,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "International Darts Open",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-02-26",
+   "end_date": "2027-02-28",
+   "city": "Riesa",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "European Tour",
+   "sequence": 3,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Darts Grand Prix de France",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-03-19",
+   "end_date": "2027-03-21",
+   "city": "Liévin",
+   "country": "FRA",
+   "timezone": "Europe/Paris",
+   "series": "European Tour",
+   "sequence": 4,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "German Darts Grand Prix",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-03-27",
+   "end_date": "2027-03-29",
+   "city": "München",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "European Tour",
+   "sequence": 5,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "European Darts Grand Prix",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-04-02",
+   "end_date": "2027-04-04",
+   "city": "Sindelfingen",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "European Tour",
+   "sequence": 6,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "European Darts Trophy",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-04-16",
+   "end_date": "2027-04-18",
+   "city": "Göttingen",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "European Tour",
+   "sequence": 7,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Austrian Darts Open",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-05-07",
+   "end_date": "2027-05-09",
+   "city": "Graz",
+   "country": "AUT",
+   "timezone": "Europe/Vienna",
+   "series": "European Tour",
+   "sequence": 8,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Czech Darts Open",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-05-21",
+   "end_date": "2027-05-23",
+   "city": "Praha",
+   "country": "CZE",
+   "timezone": "Europe/Prague",
+   "series": "European Tour",
+   "sequence": 9,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "German Darts Open",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-07-09",
+   "end_date": "2027-07-11",
+   "city": "Leverkusen",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "European Tour",
+   "sequence": 10,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Slovak Darts Open",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-08-27",
+   "end_date": "2027-08-29",
+   "city": "Bratislava",
+   "country": "SVK",
+   "timezone": "Europe/Bratislava",
+   "series": "European Tour",
+   "sequence": 11,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Belgian Darts Open",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-09-03",
+   "end_date": "2027-09-05",
+   "city": "Gent",
+   "country": "BEL",
+   "timezone": "Europe/Brussels",
+   "series": "European Tour",
+   "sequence": 12,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Swiss Darts Trophy",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-09-10",
+   "end_date": "2027-09-12",
+   "city": "Basel",
+   "country": "SUI",
+   "timezone": "Europe/Zurich",
+   "series": "European Tour",
+   "sequence": 13,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Hungarian Darts Trophy",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-10-08",
+   "end_date": "2027-10-10",
+   "city": "Budapest",
+   "country": "HUN",
+   "timezone": "Europe/Budapest",
+   "series": "European Tour",
+   "sequence": 14,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Dutch Darts Championship",
+   "category": "EUROPEAN_TOUR",
+   "start_date": "2027-10-15",
+   "end_date": "2027-10-17",
+   "city": "Maastricht",
+   "country": "NED",
+   "timezone": "Europe/Amsterdam",
+   "series": "European Tour",
+   "sequence": 15,
+   "registration_deadline": null,
+   "sources": [
+    "https://www.pdc-europe.tv/turniere",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 1",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-02-08",
+   "end_date": "2027-02-08",
+   "city": "Milton Keynes",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 1,
+   "registration_deadline": "2027-02-01",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 2",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-02-09",
+   "end_date": "2027-02-09",
+   "city": "Milton Keynes",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 2,
+   "registration_deadline": "2027-02-01",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 3",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-02-16",
+   "end_date": "2027-02-16",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 3,
+   "registration_deadline": "2027-02-09",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 4",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-02-17",
+   "end_date": "2027-02-17",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 4,
+   "registration_deadline": "2027-02-09",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 5",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-02-23",
+   "end_date": "2027-02-23",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 5,
+   "registration_deadline": "2027-02-16",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 6",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-02-24",
+   "end_date": "2027-02-24",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 6,
+   "registration_deadline": "2027-02-16",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 7",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-03-15",
+   "end_date": "2027-03-15",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 7,
+   "registration_deadline": "2027-03-08",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 8",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-03-16",
+   "end_date": "2027-03-16",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 8,
+   "registration_deadline": "2027-03-08",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 9",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-04-12",
+   "end_date": "2027-04-12",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 9,
+   "registration_deadline": "2027-04-05",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 10",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-04-13",
+   "end_date": "2027-04-13",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 10,
+   "registration_deadline": "2027-04-05",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 11",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-04-20",
+   "end_date": "2027-04-20",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 11,
+   "registration_deadline": "2027-04-13",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 12",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-04-21",
+   "end_date": "2027-04-21",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 12,
+   "registration_deadline": "2027-04-13",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 13",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-05-03",
+   "end_date": "2027-05-03",
+   "city": "Hildesheim",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "Players Championship",
+   "sequence": 13,
+   "registration_deadline": "2027-04-26",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 14",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-05-04",
+   "end_date": "2027-05-04",
+   "city": "Hildesheim",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "Players Championship",
+   "sequence": 14,
+   "registration_deadline": "2027-04-26",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 15",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-05-17",
+   "end_date": "2027-05-17",
+   "city": "Hildesheim",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "Players Championship",
+   "sequence": 15,
+   "registration_deadline": "2027-05-10",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 16",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-05-18",
+   "end_date": "2027-05-18",
+   "city": "Hildesheim",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "Players Championship",
+   "sequence": 16,
+   "registration_deadline": "2027-05-10",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 17",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-05-31",
+   "end_date": "2027-05-31",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 17,
+   "registration_deadline": "2027-05-24",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 18",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-06-01",
+   "end_date": "2027-06-01",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 18,
+   "registration_deadline": "2027-05-24",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 19",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-06-15",
+   "end_date": "2027-06-15",
+   "city": "Hildesheim",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "Players Championship",
+   "sequence": 19,
+   "registration_deadline": "2027-06-08",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 20",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-06-16",
+   "end_date": "2027-06-16",
+   "city": "Hildesheim",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "Players Championship",
+   "sequence": 20,
+   "registration_deadline": "2027-06-08",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 21",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-07-05",
+   "end_date": "2027-07-05",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 21,
+   "registration_deadline": "2027-06-28",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 22",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-07-06",
+   "end_date": "2027-07-06",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 22,
+   "registration_deadline": "2027-06-28",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 23",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-07-27",
+   "end_date": "2027-07-27",
+   "city": "Hildesheim",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "Players Championship",
+   "sequence": 23,
+   "registration_deadline": "2027-07-20",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 24",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-07-28",
+   "end_date": "2027-07-28",
+   "city": "Hildesheim",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": "Players Championship",
+   "sequence": 24,
+   "registration_deadline": "2027-07-20",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 25",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-08-24",
+   "end_date": "2027-08-24",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 25,
+   "registration_deadline": "2027-08-17",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 26",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-08-25",
+   "end_date": "2027-08-25",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 26,
+   "registration_deadline": "2027-08-17",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 27",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-09-07",
+   "end_date": "2027-09-07",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 27,
+   "registration_deadline": "2027-08-31",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 28",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-09-08",
+   "end_date": "2027-09-08",
+   "city": "Leicester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 28,
+   "registration_deadline": "2027-08-31",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 29",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-09-21",
+   "end_date": "2027-09-21",
+   "city": "Den Bosch",
+   "country": "NED",
+   "timezone": "Europe/Amsterdam",
+   "series": "Players Championship",
+   "sequence": 29,
+   "registration_deadline": "2027-09-14",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 30",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-09-22",
+   "end_date": "2027-09-22",
+   "city": "Den Bosch",
+   "country": "NED",
+   "timezone": "Europe/Amsterdam",
+   "series": "Players Championship",
+   "sequence": 30,
+   "registration_deadline": "2027-09-14",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 31",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-10-05",
+   "end_date": "2027-10-05",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 31,
+   "registration_deadline": "2027-09-28",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 32",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-10-06",
+   "end_date": "2027-10-06",
+   "city": "Wigan",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": "Players Championship",
+   "sequence": 32,
+   "registration_deadline": "2027-09-28",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 33",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-10-19",
+   "end_date": "2027-10-19",
+   "city": "Den Bosch",
+   "country": "NED",
+   "timezone": "Europe/Amsterdam",
+   "series": "Players Championship",
+   "sequence": 33,
+   "registration_deadline": "2027-10-12",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Players Championship 34",
+   "category": "PLAYERS_CHAMPIONSHIP",
+   "start_date": "2027-10-20",
+   "end_date": "2027-10-20",
+   "city": "Den Bosch",
+   "country": "NED",
+   "timezone": "Europe/Amsterdam",
+   "series": "Players Championship",
+   "sequence": 34,
+   "registration_deadline": "2027-10-12",
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/pdc-players-championship/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 1",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-02-04",
+   "end_date": "2027-02-04",
+   "city": "Glasgow",
+   "country": "SCO",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 2",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-02-11",
+   "end_date": "2027-02-11",
+   "city": "Berlin",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 3",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-02-18",
+   "end_date": "2027-02-18",
+   "city": "Newcastle",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 4",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-02-25",
+   "end_date": "2027-02-25",
+   "city": "Belfast",
+   "country": "NIR",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 5",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-03-04",
+   "end_date": "2027-03-04",
+   "city": "Cardiff",
+   "country": "WAL",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 6",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-03-11",
+   "end_date": "2027-03-11",
+   "city": "Nottingham",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 7",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-03-18",
+   "end_date": "2027-03-18",
+   "city": "Dublin",
+   "country": "IRL",
+   "timezone": "Europe/Dublin",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 8",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-03-25",
+   "end_date": "2027-03-25",
+   "city": "Antwerpen",
+   "country": "BEL",
+   "timezone": "Europe/Brussels",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 9",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-04-01",
+   "end_date": "2027-04-01",
+   "city": "Brighton",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 10",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-04-08",
+   "end_date": "2027-04-08",
+   "city": "Manchester",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 11",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-04-15",
+   "end_date": "2027-04-15",
+   "city": "Rotterdam",
+   "country": "NED",
+   "timezone": "Europe/Amsterdam",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 12",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-04-22",
+   "end_date": "2027-04-22",
+   "city": "Liverpool",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 13",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-04-29",
+   "end_date": "2027-04-29",
+   "city": "Birmingham",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 14",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-05-06",
+   "end_date": "2027-05-06",
+   "city": "Leeds",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 15",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-05-13",
+   "end_date": "2027-05-13",
+   "city": "Aberdeen",
+   "country": "SCO",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 16",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-05-20",
+   "end_date": "2027-05-20",
+   "city": "Sheffield",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "Premier League Night 17",
+   "category": "PREMIER_LEAGUE",
+   "start_date": "2027-05-27",
+   "end_date": "2027-05-27",
+   "city": "London",
+   "country": "ENG",
+   "timezone": "Europe/London",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/events/calendar/tour/tv-events",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ],
+   "format": "LEGS"
+  },
+  {
+   "name": "World Cup of Darts",
+   "category": "WORLD_CUP",
+   "start_date": "2027-06-10",
+   "end_date": "2027-06-13",
+   "city": "Frankfurt",
+   "country": "GER",
+   "timezone": "Europe/Berlin",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://pdpa.co.uk/news/2027-pdc-calendar/",
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ]
+  },
+  {
+   "name": "World Series of Darts Finals",
+   "category": "WORLD_SERIES",
+   "start_date": "2027-09-16",
+   "end_date": "2027-09-19",
+   "city": "Amsterdam",
+   "country": "NED",
+   "timezone": "Europe/Amsterdam",
+   "series": null,
+   "sequence": null,
+   "registration_deadline": null,
+   "sources": [
+    "https://dartsnews.com/pdc/pdc-calendar-2027-unveiled-brand-new-major-unveiled-as-european-tour-also-takes-event-to-france-for-first-time"
+   ]
+  }
+ ]
+}

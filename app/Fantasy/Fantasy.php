@@ -18,6 +18,7 @@ use App\Fantasy\Automation\JobRunner;
 use App\Fantasy\Automation\JobScheduler;
 use App\Fantasy\Data\DartConnectApiProvider;
 use App\Fantasy\Data\DartsApiProvider;
+use App\Fantasy\Data\DartScoresSync;
 use App\Fantasy\Data\DataCache;
 use App\Fantasy\Data\DataOrchestrator;
 use App\Fantasy\Data\DataValidator;
@@ -37,6 +38,7 @@ use App\Fantasy\Pro\PlayerMatcher;
 use App\Fantasy\Pro\PlayerMarket;
 use App\Fantasy\Pro\ProDataImporter;
 use App\Fantasy\Season\CategoryEngine;
+use App\Fantasy\Season\SeasonPlanner;
 use App\Fantasy\Season\SeasonService;
 use App\Fantasy\Gameweek\GameweekCatalog;
 use App\Fantasy\Gameweek\GameweekEngine;
@@ -160,7 +162,8 @@ final class Fantasy
         $season = fn (array $p): int => (int) ($p['season_id'] ?? $this->db->fetch('SELECT season_id FROM fantasy_gameweeks WHERE id = ?', [(int) ($p['gameweek_id'] ?? 0)])['season_id'] ?? 0);
 
         return new JobRunner($this->db, $this->queue, $this->settings, $this->orchestrator($search), [
-            'advance_gameweeks' => static fn (array $p): array => $gw()->tick(),
+            'advance_gameweeks' => fn (array $p): array => ['season' => $this->planner()->run()] + $gw()->tick(),
+            'sync_dartscores' => fn (array $p): array => $this->dartScores()->run((int) ($p['tournament_id'] ?? 0)),
             'calculate_fantasy_points' => function (array $p) use ($gw): array {
                 // Z turnaje (oprava výsledku / konec turnaje) na všechna jeho kola
                 $ids = isset($p['gameweek_id']) ? [(int) $p['gameweek_id']] : array_map('intval', array_column($this->db->fetchAll('SELECT gameweek_id FROM fantasy_gameweek_tournaments WHERE tournament_id = ?', [(int) ($p['tournament_id'] ?? 0)]), 'gameweek_id'));
@@ -172,6 +175,17 @@ final class Fantasy
             'update_player_prices' => fn (array $p): array => $this->prices()->update((int) $p['gameweek_id']),
             'fantasy_notifications' => fn (array $p): array => ['created' => $this->notificationSweep()->run(), 'push' => $this->notifications()->dispatch()],
         ]);
+    }
+
+    /** @param callable(string): array{status: int, body: string}|null $http v testech podvržené stahování */
+    public function dartScores(?callable $http = null): DartScoresSync
+    {
+        return new DartScoresSync($this->db, $this->sources, $this->collector(), $this->matcher, $this->queue, $this->gameweeks(), $http);
+    }
+
+    public function planner(): SeasonPlanner
+    {
+        return new SeasonPlanner($this);
     }
 
     public function community(): Community

@@ -22,6 +22,20 @@ $maxBucket = max([1, ...array_column($d['budget_distribution'], 'count')]);
 <?= tr_stat('OpenAI', $ai['available'] ? tr_usd((float) $ai['month']['cost']) : 'klíč chybí', $ai['available'] ? $ai['month_pct'] . ' % měsíčního rozpočtu ' . tr_usd((float) $ai['budget']) : 'Nastavení a klíče', $ai['available'] ? ($ai['month_pct'] >= 80 ? 'text-amber-200' : '') : 'text-rose-300') ?>
 </dl>
 
+<?php if ($d['entry_lists'] !== []): ?>
+<section class="panel mt-4">
+<h2 class="text-lg">Startovní listiny k potvrzení</h2>
+<p class="mt-1 text-xs text-zinc-500">Bez potvrzené listiny se kolo neotevře. Hráči, kteří v ní nejsou, budou v kole označení jako neúčastníci.</p>
+<?php foreach ($d['entry_lists'] as $l): $short = $l['expected'] !== null && $l['listed'] < $l['expected']; ?>
+<div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/5 pt-3">
+<div><a class="text-sm font-semibold text-sky-300 hover:underline" href="<?= e(fa_url('gameweeks', ['id' => $l['gameweek_id']])) ?>"><?= e($l['name']) ?></a>
+<p class="mt-1 text-xs <?= $short ? 'text-amber-200' : 'text-zinc-400' ?>"><?= $l['listed'] ?> hráčů<?= $l['expected'] !== null ? ' z ' . $l['expected'] . ' očekávaných' : '' ?><?= $short ? ', listina ještě není celá' : '' ?> · <?= e($l['sources']) ?> · uzávěrka <?= e((string) ($l['deadline_at'] ?? '–')) ?> UTC</p></div>
+<?= fa_form('entry_approve', tr_hidden(['tournament' => $l['id']]) . tr_btn('Potvrdit listinu', ($short ? 'btn-ghost' : 'btn-primary') . ' h-8!'), 'inline', $short ? 'Listina ještě není celá (' . $l['listed'] . ' z ' . $l['expected'] . '). Opravdu potvrdit?' : 'Potvrdit startovní listinu turnaje ' . $l['name'] . '?') ?>
+</div>
+<?php endforeach; ?>
+</section>
+<?php endif; ?>
+
 <?php if ($d['review'] > 0): ?>
 <p class="mt-4 text-sm"><a class="text-amber-200 hover:underline" href="<?= e(fa_url('review')) ?>"><?= (int) $d['review'] ?> položek čeká na kontrolu dat →</a></p>
 <?php endif; ?>

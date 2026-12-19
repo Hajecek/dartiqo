@@ -86,7 +86,7 @@ final class SeasonService
             throw FantasyException::conflict('ACTIVE_SEASON_EXISTS', 'Aktivní může být jen jedna sezóna.');
         }
         $this->db->update('fantasy_seasons', ['status' => $status], 'id = :wid', ['wid' => $seasonId]);
-        $this->audit->record('ADMIN', $adminId, 'season.status', 'season', $seasonId, ['status' => $before['status']], ['status' => $status], $reason);
+        $this->audit->record($adminId === null ? 'SYSTEM' : 'ADMIN', $adminId, 'season.status', 'season', $seasonId, ['status' => $before['status']], ['status' => $status], $reason);
     }
 
     /** @return array<string, mixed> */

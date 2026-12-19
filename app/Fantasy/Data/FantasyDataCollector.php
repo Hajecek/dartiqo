@@ -20,6 +20,8 @@ use App\Fantasy\Support\Text;
  * otiskem výsledku) a zároveň buď citací oficiálního hostu (official_hosts), nebo tím, že stejný výsledek
  * uvádí aspoň corroborating_min_domains různých feed skupin z registru. Rozpory řeší ConflictResolver:
  * sekundární zdroj nikdy nepřepíše ověřený údaj, oprava oficiálního výsledku vytvoří revizi a přepočet bodů.
+ * Statistiky uvádí každý web v jiném rozsahu, takže otisky dvou webů se téměř nikdy neshodnou. Proto stačí i shoda samotného
+ * výsledku (vítěz a skóre) ze dvou různých feed skupin; statistiky pak platí ze zdroje, který je uložil.
  * Fantasy odměny se počítají jen z VERIFIED.
  */
 final class FantasyDataCollector
@@ -73,7 +75,8 @@ final class FantasyDataCollector
             return $summary;
         }
         foreach ($report['matches'] as $item) {
-            if ($rounds !== [] && !in_array((string) ($item['raw']['round'] ?? ''), $rounds, true)) {
+            // Známý zápas pod jiným názvem kola (LAST_64 × ROUND_2) vyžádaný byl
+            if ($rounds !== [] && !in_array((string) ($item['raw']['round'] ?? ''), $rounds, true) && ($item['match'] === null || !in_array($this->alignRound($item['match'])['round_code'], $rounds, true))) {
                 $item['status'] = DataValidator::REJECTED;
                 $item['reasons'][] = 'ROUND_NOT_REQUESTED';
             }
@@ -104,7 +107,7 @@ final class FantasyDataCollector
         $stored = $summary['created'] + $summary['confirmed'] + $summary['corrected'];
         $this->db->query('UPDATE pro_tournaments SET last_synced_at = ?, data_stale = 0' . ($mode === DataProvider::MODE_DRAW && $stored > 0 ? ', draw_published = 1' : '') . ' WHERE id = ?', [Clock::now()->format('Y-m-d H:i:s'), $tournamentId]);
         $this->journal->finish($importId, $summary['rejected'] + $summary['review'] > 0 ? 'PARTIAL' : 'COMPLETED', count($report['matches']), $summary['created'], $summary['confirmed'] + $summary['corrected'], $summary['rejected'], hash('sha256', Text::json($result['data'])), null);
-        if ($summary['finished_ids'] !== [] && $this->queue !== null) {
+        if ($summary['finished_ids'] !== [] && $this->queue !== null && $this->db->fetch("SELECT 1 FROM fantasy_sync_schedule WHERE job_type = 'sync_match_statistics' AND enabled = 1") !== null) {
             // Nově dokončené zápasy bez podrobných statistik → sync_match_statistics (událost)
             $this->queue->enqueue('sync_match_statistics', 't:' . $tournamentId, ['tournament_id' => $tournamentId], 2);
         }
@@ -154,9 +157,12 @@ final class FantasyDataCollector
                     continue;
                 }
                 $status = $p['entry_status'] ?? 'UNCONFIRMED';
-                $before = $this->db->fetch('SELECT id, status FROM pro_tournament_entries WHERE tournament_id = ? AND player_id = ? FOR UPDATE', [(int) $tournament['id'], $p['player_id']]);
-                // Potvrzená účast z oficiální uzavřené listiny = VERIFIED; jinak PROVISIONAL
-                $verification = $official && $report['list_status'] === 'FINAL' ? 'VERIFIED' : 'PROVISIONAL';
+                $before = $this->db->fetch('SELECT id, status, verification_status FROM pro_tournament_entries WHERE tournament_id = ? AND player_id = ? FOR UPDATE', [(int) $tournament['id'], $p['player_id']]);
+                if ($status === 'UNCONFIRMED' && $before !== null && $before['status'] === 'CONFIRMED' && $before['verification_status'] === 'VERIFIED') {
+                    $status = 'CONFIRMED'; // neúplná listina potvrzenou účast nezpochybňuje
+                }
+                // Potvrzená účast z oficiální uzavřené listiny = VERIFIED; jinak PROVISIONAL. Už ověřenou účast (i administrátorem) stejný údaj nezneplatní
+                $verification = ($official && $report['list_status'] === 'FINAL') || ($before !== null && $before['verification_status'] === 'VERIFIED' && $before['status'] === $status) ? 'VERIFIED' : 'PROVISIONAL';
                 $this->db->query(
                     'INSERT INTO pro_tournament_entries (tournament_id, player_id, status, seed, entry_route, source_id, import_id, verification_status, last_verified_at)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -250,6 +256,8 @@ final class FantasyDataCollector
             }
             $same = $this->sameResult($existing, $m, $sourceId);
             if ($same === 'confirm') {
+                $this->maybeVerify($id, (string) $existing['content_hash'], $sourceId, $importId);
+
                 return ['confirmed', $id, false];
             }
             $storedBasis = $this->verificationBasis($id, (string) $existing['content_hash']);
@@ -308,6 +316,9 @@ final class FantasyDataCollector
      */
     private function sameResult(array $existing, array $m, int $sourceId): ?string
     {
+        if ($this->echoes($existing, $m, $sourceId)) {
+            return 'confirm';
+        }
         $incomplete = false;
         foreach (['status', 'winner', 'legs_a', 'legs_b', 'sets_a', 'sets_b'] as $k) {
             if ((string) ($existing[$k] ?? '') === (string) ($m[$k] ?? '')) {
@@ -360,6 +371,36 @@ final class FantasyDataCollector
         }
 
         return 'confirm';
+    }
+
+    /**
+     * Druhý zdroj uvádí tentýž výsledek, ale sám nic lepšího nemá: vyhledávač proti dartsovému webu, nebo zápas na sety bez počtu legů.
+     * Výsledek potvrzuje, uložené údaje se nemění.
+     *
+     * @param array<string, mixed> $existing
+     * @param array<string, mixed> $m
+     */
+    private function echoes(array $existing, array $m, int $sourceId): bool
+    {
+        if ($existing['status'] !== 'FINISHED' || $m['status'] !== 'FINISHED' || $existing['verification_status'] === 'CONFLICT' || $existing['winner'] !== $m['winner']
+            || $existing['result_type'] !== $m['result_type'] || $existing['format'] !== $m['format'] || $this->yields($existing, $sourceId)) {
+            return false;
+        }
+        $missing = false;
+        foreach (['legs', 'sets'] as $unit) {
+            foreach (['a', 'b'] as $side) {
+                [$old, $new] = [$existing[$unit . '_' . $side], $m[$unit . '_' . $side]];
+                $minor = $m['format'] === 'SETS' && $unit === 'legs';
+                if ($new === null && $old !== null && $minor) {
+                    $missing = true;
+                } elseif ((string) ($old ?? '') !== (string) ($new ?? '')) {
+                    return false;
+                }
+            }
+        }
+        $code = $this->sourceCode($sourceId);
+
+        return $code !== 'wikipedia' && ($missing || ($code === 'openai_web_search' && in_array($this->sourceCode((int) $existing['source_id']), self::DART_SITES, true)));
     }
 
     /**
@@ -555,6 +596,9 @@ final class FantasyDataCollector
                     continue;
                 }
                 $basis = $this->verificationBasis((int) $m['id'], (string) $m['content_hash']);
+                if (!$this->qualifies($basis)) {
+                    $basis = $this->resultBasis((int) $m['id'], (string) $m['content_hash']) ?? $basis;
+                }
                 $qualifies = $m['source_kind'] !== 'FIXTURE' && $this->qualifies($basis);
                 $to = null;
                 if ($m['verification_status'] === 'VERIFIED' && !$qualifies) {
@@ -592,7 +636,46 @@ final class FantasyDataCollector
      */
     public function verificationBasis(int $matchId, string $hash): array
     {
-        $obs = $this->db->fetchAll('SELECT import_id, has_official_source, source_urls_json FROM pro_match_observations WHERE match_id = ? AND content_hash = ?', [$matchId, $hash]);
+        return $this->basis($matchId, static fn (array $o): bool => $o['content_hash'] === $hash);
+    }
+
+    /**
+     * Ověření shodou výsledku: stejný vítěz a skóre ze dvou různých feed skupin, i když každá uvádí jiné statistiky.
+     *
+     * @return array{observations: int, official: bool, domains: list<string>}|null null = nezávislé zdroje se neshodly
+     */
+    private function resultBasis(int $matchId, string $hash): ?array
+    {
+        $row = $this->db->fetch('SELECT payload_json FROM pro_match_observations WHERE match_id = ? AND content_hash = ? LIMIT 1', [$matchId, $hash]);
+        $key = $row === null ? null : self::resultKey((string) $row['payload_json']);
+        if ($key === null) {
+            return null;
+        }
+        $basis = $this->basis($matchId, static fn (array $o): bool => self::resultKey((string) $o['payload_json']) === $key);
+
+        return count($basis['domains']) >= max(2, $this->settings->int('corroborating_min_domains')) && $basis['observations'] >= $this->settings->int('auto_verify_min_sources') ? $basis : null;
+    }
+
+    /** Výsledek bez statistik; null = zápas není dohraný nebo mu chybí skóre. */
+    private static function resultKey(string $payload): ?string
+    {
+        $m = (array) json_decode($payload, true);
+        $unit = ($m['format'] ?? '') === 'SETS' ? 'sets' : 'legs';
+        $score = [$m[$unit . '_a'] ?? null, $m[$unit . '_b'] ?? null];
+        if (($m['status'] ?? '') !== 'FINISHED' || !in_array($m['winner'] ?? null, ['PLAYER_A', 'PLAYER_B'], true) || in_array(null, $score, true)) {
+            return null;
+        }
+
+        return implode('|', [$m['result_type'] ?? '', $unit, $m['player_a_id'], $m['player_b_id'], $m['winner'], ...$score]);
+    }
+
+    /**
+     * @param callable(array<string, mixed>): bool $same
+     * @return array{observations: int, official: bool, domains: list<string>}
+     */
+    private function basis(int $matchId, callable $same): array
+    {
+        $obs = array_filter($this->db->fetchAll('SELECT import_id, content_hash, payload_json, has_official_source, source_urls_json FROM pro_match_observations WHERE match_id = ?', [$matchId]), $same);
         $imports = [];
         $official = false;
         $groups = [];
@@ -622,6 +705,9 @@ final class FantasyDataCollector
     private function maybeVerify(int $matchId, string $hash, int $sourceId, int $importId): void
     {
         $basis = $this->verificationBasis($matchId, $hash);
+        if (!$this->qualifies($basis)) {
+            $basis = $this->resultBasis($matchId, $hash) ?? $basis;
+        }
         $current = $this->db->fetch('SELECT verification_status, revision, content_hash FROM pro_matches WHERE id = ?', [$matchId]);
         if ($current === null || $current['verification_status'] !== 'PROVISIONAL' || $current['content_hash'] !== $hash) {
             return;

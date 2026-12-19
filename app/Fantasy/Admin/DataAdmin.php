@@ -74,6 +74,7 @@ final class DataAdmin
             'jobs' => $db->fetchAll("SELECT * FROM fantasy_sync_jobs WHERE $where ORDER BY id DESC LIMIT 80", $params),
             'tournaments' => $db->fetchAll("SELECT id, season, name, start_date FROM pro_tournaments WHERE fantasy_eligible = 1 AND status <> 'CANCELLED' ORDER BY start_date IS NULL, start_date DESC LIMIT 200"),
             'estimate' => $this->estimate(),
+            'cron_timezone' => $this->f->settings->string('cron_timezone'),
         ];
     }
 
@@ -163,8 +164,10 @@ final class DataAdmin
         $perCall = (float) ($avg['a'] ?? 0) ?: 0.08;
         $rows = [];
         $calls = 0;
-        foreach ($db->fetchAll("SELECT * FROM fantasy_sync_schedule WHERE enabled = 1 AND implemented = 1 AND uses_openai = 1 AND trigger_kind = 'INTERVAL'") as $s) {
-            $runs = (int) floor(30 * 1440 / max(5, (int) $s['interval_minutes']));
+        foreach ($db->fetchAll("SELECT * FROM fantasy_sync_schedule WHERE enabled = 1 AND implemented = 1 AND uses_openai = 1 AND trigger_kind IN ('INTERVAL', 'DAILY')") as $s) {
+            $runs = $s['trigger_kind'] === 'DAILY' ? ($s['weekday'] === null ? 30 : 4) : (int) floor(30 * 1440 / max(5, (int) $s['interval_minutes']));
+            // Odhlášení se hledá jednou za kolo, ne při každém průchodu
+            $runs = $s['job_type'] === 'sync_withdrawals' ? 6 : $runs;
             $scopes = max(1, count($this->f->scheduler()->scopes((string) $s['job_type'])));
             // Turnajové úlohy běží jen při turnaji: odhad 2 turnajové dny v týdnu (≈ 26 % měsíce)
             $share = in_array($s['job_type'], ['sync_active_matches', 'sync_tournament_draws', 'sync_withdrawals'], true) ? 0.26 : 1.0;
