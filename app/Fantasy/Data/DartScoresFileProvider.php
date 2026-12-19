@@ -41,13 +41,13 @@ final class DartScoresFileProvider implements DataProvider
         $matches = $this->doc['matches'];
         usort($matches, static fn (array $a, array $b): int => [$a['date'], DataValidator::ROUND_ORDER[$a['round']]] <=> [$b['date'], DataValidator::ROUND_ORDER[$b['round']]]);
 
-        // Druhý web (`also`) dodal jen průměr, výsledek nepotvrzuje: cituje se u importu, ne u zápasu
+        // Druhý web (`also`) dodal jen statistiky, výsledek nepotvrzuje: cituje se u importu, ne u zápasu
         return ['data' => ['schema_version' => Schemas::VERSION, 'tournament' => ['name' => (string) $tournament['name'], 'start_date' => $tournament['start_date'], 'end_date' => $tournament['end_date'], 'status' => 'UNKNOWN'],
             'matches' => array_map(static fn (array $m): array => [
                 'external_id' => isset($m['id']) ? (string) $m['id'] : null, 'round' => $m['round'], 'match_status' => 'FINISHED', 'result_type' => $m['result'] ?? 'PLAYED', 'format' => $sets ? 'SETS' : 'LEGS',
                 'best_of_legs' => $sets ? null : $best($m), 'best_of_sets' => $sets ? $best($m) : null, 'scheduled_start' => null, 'finished_at' => $m['date'] === null ? null : $m['date'] . 'T12:00:00Z',
                 'player_a' => $side($m, 0), 'player_b' => $side($m, 1), 'winner' => $m['score'][0] > $m['score'][1] ? 'PLAYER_A' : 'PLAYER_B', 'source_urls' => [$url],
-            ], $matches), 'notes' => ''], 'citations' => array_values(array_unique([$url, ...array_column($matches, 'also')])), 'model' => null];
+            ], $matches), 'notes' => ''], 'citations' => array_values(array_unique([$url, ...array_merge([], ...array_map(static fn (array $m): array => (array) ($m['also'] ?? []), $matches))])), 'model' => null];
     }
 
     public function entryList(array $tournament, ?int $jobId = null, bool $priority = false, bool $withdrawalsOnly = false): array

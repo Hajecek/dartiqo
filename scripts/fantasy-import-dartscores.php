@@ -70,6 +70,22 @@ foreach ($doc['tournaments'] as &$t) {
             }
         }
     }
+    // Statistiky dohledané přes GPT (Darts Database, Darts Orakel): doplní jen to, co první web nemá, a jen u zápasu se stejnou dvojicí
+    foreach ($more['stats'] ?? [] as $extra) {
+        foreach ($extra['code'] === $t['code'] ? $t['matches'] : [] as $i => $m) {
+            foreach ($extra['rows'] as $row) {
+                if ($row['players'] !== $m['players']) {
+                    continue;
+                }
+                foreach (array_diff_key($row, ['players' => true]) as $key => $values) {
+                    foreach ($values as $side => $value) {
+                        $t['matches'][$i]['stats'][$side][$key] ??= $value;
+                    }
+                }
+                $t['matches'][$i]['also'] = $extra['urls'];
+            }
+        }
+    }
 }
 unset($t);
 foreach ([...$doc['tournaments'], ...($more['tournaments'] ?? [])] as $t) {
