@@ -27,6 +27,9 @@ final class PastSeasonImporter
     /** Zdroj s nejvýš osmi hráči zná jen závěr turnaje, ne celý pavouk. */
     private const PARTIAL_DRAW = 8;
 
+    /** Počet hráčů v losu: s tolika potvrzenými je pole běžícího turnaje úplné a ostatní v něm nehrají. */
+    private const FIELD = ['world_darts_championship' => 128];
+
     private readonly Database $db;
 
     public function __construct(private readonly Fantasy $f)
@@ -65,6 +68,7 @@ final class PastSeasonImporter
             } elseif ($gw['status'] === 'DRAFT') {
                 $future++;
             } elseif (in_array($gw['status'], ['LOCKED', 'IN_PROGRESS', 'VERIFYING', 'COMPLETED'], true)) {
+                $this->f->gameweeks()->refreshPast((int) $gw['id']);
                 $this->f->gameweeks()->score((int) $gw['id']);
                 $rescored++;
             }
@@ -116,6 +120,12 @@ final class PastSeasonImporter
         return $this->f->seasons->find($sid);
     }
 
+    /** @param string $code kód turnaje s ročníkem („2026:world_darts_championship“) */
+    public static function field(string $code): ?int
+    {
+        return self::FIELD[explode(':', $code, 2)[1] ?? ''] ?? null;
+    }
+
     /** @param list<array<string, mixed>> $tournaments */
     private function entries(int $seasonId, array $tournaments): int
     {
@@ -131,7 +141,7 @@ final class PastSeasonImporter
                  ON DUPLICATE KEY UPDATE status = IF(pro_tournament_entries.verification_status = 'PROVISIONAL', 'CONFIRMED', pro_tournament_entries.status)", [$tid, $tid, $tid]
             )->rowCount();
             $players = (int) $this->db->fetch("SELECT COUNT(*) c FROM pro_tournament_entries WHERE tournament_id = ? AND status = 'CONFIRMED'", [$tid])['c'];
-            if ($t['status'] === 'COMPLETED' && $players > self::PARTIAL_DRAW) {
+            if (($t['status'] === 'COMPLETED' && $players > self::PARTIAL_DRAW) || $players === self::field((string) $t['external_code'])) {
                 $n += $this->db->query(
                     "INSERT IGNORE INTO pro_tournament_entries (tournament_id, player_id, status, verification_status) SELECT ?, player_id, 'NOT_PARTICIPATING', 'PROVISIONAL' FROM fantasy_player_prices WHERE season_id = ?", [$tid, $seasonId]
                 )->rowCount();

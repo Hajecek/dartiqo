@@ -47,6 +47,15 @@ final class DartScoresPage
         return $out;
     }
 
+    /** Všichni hráči z losu, i ti, kteří svůj první zápas teprve hrají (místo bez soupeře odkaz nemá). @return list<string> */
+    public static function entrants(string $html): array
+    {
+        preg_match_all('#<article class="darts-match-card[^"]*">.*?</article>#s', $html, $cards);
+        preg_match_all('#class="darts-player-name-link"[^>]*>([^<]+)</a>#', implode('', $cards[0]), $names);
+
+        return array_values(array_unique(array_map(static fn (string $n): string => self::name(html_entity_decode($n, ENT_QUOTES)), $names[1])));
+    }
+
     /** Má zápas u obou hráčů průměr a jistá zavření? @param array<string, mixed> $m */
     public static function isComplete(array $m): bool
     {

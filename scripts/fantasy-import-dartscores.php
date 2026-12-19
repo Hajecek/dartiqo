@@ -95,6 +95,10 @@ foreach ([...$doc['tournaments'], ...($more['tournaments'] ?? [])] as $t) {
         continue;
     }
     $s = $collector->collectMatchResults((int) $row['id'], new DartScoresFileProvider($t));
+    if (($t['entrants'] ?? []) !== []) {
+        $e = $collector->collectEntryList((int) $row['id'], new DartScoresFileProvider($t));
+        fwrite(STDOUT, sprintf("%-45s los: hráčů %d (%s), nepřiřazených %d\n", $t['code'], $e['upserted'], $e['list_status'], $e['review'] + $e['rejected']));
+    }
     foreach ($sum as $k => $_) {
         $sum[$k] += $s[$k];
     }

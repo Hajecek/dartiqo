@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Core\Application;
 use App\Fantasy\Data\DartScoresPage;
+use App\Fantasy\Data\PastSeasonImporter;
 
 /**
  * Stáhne výsledky ročníku z dartscores.co.uk do database/fantasy/data/dartscores-<rok>.json (bez zápisu do databáze).
@@ -113,7 +114,9 @@ foreach (fantasy_db()->fetchAll("SELECT external_code, name, start_date, categor
         return true;
     }));
     if ($matches !== []) {
-        $out[] = ['code' => $t['external_code'], 'url' => $url, 'format' => $sets ? 'SETS' : 'LEGS', 'matches' => $matches];
+        // Běžící turnaj: los říká, kdo hraje, i když zápas ještě nezačal
+        $entrants = PastSeasonImporter::field((string) $t['external_code']) !== null ? ['entrants' => DartScoresPage::entrants($html)] : [];
+        $out[] = ['code' => $t['external_code'], 'url' => $url, 'format' => $sets ? 'SETS' : 'LEGS'] + $entrants + ['matches' => $matches];
     }
     fwrite(STDOUT, sprintf("%-45s %d zápasů, úplná zavření %d\n", $t['external_code'], count($matches), count(array_filter($matches, static fn (array $m): bool => DartScoresPage::isComplete($m)))));
 }

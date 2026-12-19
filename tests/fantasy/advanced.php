@@ -522,4 +522,20 @@ test('import odehraného ročníku: sezóna ACTIVE, kola z výsledků, body pře
     same($before, $count(), 'opakování nic nezdvojí');
     same([0, 2], [$again['imported'], $again['rescored']]);
     ok($r['imported'] === 2 && Clock::now()->format('Y-m-d') === '2099-04-05', 'čas se po výpočtu vrátil');
+    // Zápas doplněný později potvrdí účast i v už importovaném kole
+    game_match($past, $p['CONTENDER'][0], $p['ELITE'][0], 6, 2, 'LAST_32', $stats, $stats);
+    $db->query("UPDATE pro_matches SET verification_status = 'PROVISIONAL'");
+    $run();
+    same('CONFIRMED', $status((int) $gws[0]['id'], $p['CONTENDER'][0]), 'doplněný zápas opraví účast');
+    ok(Clock::now()->format('Y-m-d') === '2099-04-05', 'čas se vrátil i po přepočtu');
+});
+
+test('los na stránce dartscores: hraje i ten, kdo první zápas teprve čeká', function (): void {
+    $link = static fn (string $n): string => '<a class="darts-player-name-link" href="/players/x">' . $n . '</a>';
+    $html = '<article class="darts-match-card has-fixture-form"><span class="darts-status upcoming">' . $link('Nathan Aspinall') . $link('William O&#039;Connor') . '</article>'
+        . '<article class="darts-match-card">' . $link('Nathan Aspinall') . '<span>TBC</span></article>' . $link('Mimo Los');
+    $names = App\Fantasy\Data\DartScoresPage::entrants($html);
+    same(['Nathan Aspinall', "William O'Connor"], $names);
+    $list = static fn (array $e): string => (new App\Fantasy\Data\DartScoresFileProvider(['code' => '2099:world_darts_championship', 'url' => 'https://dartscores.co.uk/x', 'entrants' => $e]))->entryList(['name' => 'X'])['data']['list_status'];
+    same(['PROVISIONAL', 'FINAL'], [$list($names), $list(array_map('strval', range(1, 128)))], 'uzavřený je jen celý los');
 });

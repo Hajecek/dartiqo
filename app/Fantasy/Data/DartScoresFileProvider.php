@@ -52,7 +52,16 @@ final class DartScoresFileProvider implements DataProvider
 
     public function entryList(array $tournament, ?int $jobId = null, bool $priority = false, bool $withdrawalsOnly = false): array
     {
-        throw new ProviderUnavailable('Soubor výsledků startovní listiny neobsahuje.', false);
+        if (($this->doc['entrants'] ?? []) === []) {
+            throw new ProviderUnavailable('Soubor výsledků startovní listinu turnaje neobsahuje.', false);
+        }
+        $url = (string) $this->doc['url'];
+        // Uzavřená je jen listina s celým polem turnaje
+        $final = count($this->doc['entrants']) === PastSeasonImporter::field((string) $this->doc['code']);
+
+        return ['data' => ['schema_version' => Schemas::VERSION, 'tournament_name' => (string) $tournament['name'], 'list_status' => $final ? 'FINAL' : 'PROVISIONAL',
+            'players' => array_map(static fn (string $n): array => ['name' => $n, 'country' => null, 'status' => 'CONFIRMED', 'seed' => null, 'entry_route' => null], $this->doc['entrants']),
+            'source_urls' => [$url], 'notes' => ''], 'citations' => [$url], 'model' => null];
     }
 
     public function seasonCalendar(int $season, ?int $jobId = null, bool $priority = false): array

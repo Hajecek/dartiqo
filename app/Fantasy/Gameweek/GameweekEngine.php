@@ -262,15 +262,7 @@ final class GameweekEngine
             }
             [$rules, $template, $tactical] = $this->snapshot($timing + $gw);
             if ($tactical) {
-                // Očekávané body k začátku kola: výpočet vidí jen zápasy odehrané před ním
-                $now = Clock::now();
-                $frozen = Clock::isFrozen();
-                Clock::freeze($timing['starts_at']);
-                try {
-                    (new PlayerIntelligence($this->db))->update((int) $gw['season_id'], $gwId, $rules);
-                } finally {
-                    Clock::freeze($frozen ? $now->format('Y-m-d H:i:s') : null);
-                }
+                $this->asOf($timing['starts_at'], fn () => (new PlayerIntelligence($this->db))->update((int) $gw['season_id'], $gwId, $rules));
             }
             $done = $this->allTournamentsComplete($gwId);
             $to = $done ? 'COMPLETED' : 'IN_PROGRESS';
@@ -281,6 +273,39 @@ final class GameweekEngine
         });
 
         return $this->score($gwId);
+    }
+
+    /**
+     * Účast v historickém kole podle doplněných zápasů: snapshot vznikl z výsledků známých při importu a ty se později rozšířily.
+     * Kolo, do kterého někdo nasadil sestavu, se nemění, tam platí účast z uzávěrky.
+     */
+    public function refreshPast(int $gwId): int
+    {
+        if ($this->db->fetch('SELECT 1 FROM fantasy_gameweek_lineups WHERE gameweek_id = ? LIMIT 1', [$gwId]) !== null) {
+            return 0;
+        }
+
+        return $this->db->transaction(function () use ($gwId): int {
+            $n = $this->refreshAvailability($gwId);
+            if ($n > 0) {
+                $this->asOf((string) $this->find($gwId)['starts_at'], fn () => (new PlayerIntelligence($this->db))->refreshExpected($gwId));
+            }
+
+            return $n;
+        });
+    }
+
+    /** Očekávané body k začátku kola: výpočet vidí jen zápasy odehrané před ním. */
+    private function asOf(string $time, callable $fn): void
+    {
+        $now = Clock::now();
+        $frozen = Clock::isFrozen();
+        Clock::freeze($time);
+        try {
+            $fn();
+        } finally {
+            Clock::freeze($frozen ? $now->format('Y-m-d H:i:s') : null);
+        }
     }
 
     /**
