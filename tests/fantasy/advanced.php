@@ -354,7 +354,7 @@ test('dartscores: chybějící zavření zůstane null, úplný průběh legů h
     same([7, 'LAST_128', '2026-07-07', ['Michael Smith', 'Dirk van Duijvenbode'], [1, 1]], [$m['id'], $m['round'], $m['date'], $m['players'], $m['score']]);
     same([null, null, 121, 40.0], [$m['stats'][0]['co100'], $m['stats'][0]['co170'], $m['stats'][0]['hi'], $m['stats'][0]['pct']], 'zavření 121 a nula zavření 100+ si odporují');
     same([null, null, null, null], [$m['stats'][1]['co100'], $m['stats'][1]['co170'], $m['stats'][1]['hi'], $m['stats'][1]['pct']], 'nula u vyhraného legu není údaj');
-    ok($page::needsVisits($m));
+    ok(!$page::isComplete($m));
     $leg = static function (string $winner, array $scores): array {
         $left = ['home' => 501, 'away' => 501];
         $visits = [];
@@ -369,13 +369,37 @@ test('dartscores: chybějící zavření zůstane null, úplný průběh legů h
     $full = $page::withVisits($m, ['legs' => $legs], false);
     same([1, 0, 141, 1], [$full['stats'][0]['co100'], $full['stats'][0]['co170'], $full['stats'][0]['hi'], $full['stats'][0]['nine']]);
     same([0, 1, 170, 1], [$full['stats'][1]['co100'], $full['stats'][1]['co170'], $full['stats'][1]['hi'], $full['stats'][1]['nine']]);
-    same(95.5, $full['stats'][0]['avg'], 'průměr ze stránky se nepřepisuje');
-    same($m, $page::withVisits($m, ['legs' => [$legs[0]]], false), 'legy nedávají výsledek zápasu');
+    same([132.2, 124.2, null], [$full['stats'][0]['avg'], $full['stats'][1]['avg'], $full['stats'][0]['pct']], 'průměr z úplného záznamu, úspěšnost z cizího zápasu se nepřebírá');
+    $extra = $page::withVisits($m, ['legs' => [...$legs, $legs[0]]], false);
+    same([true, $m['stats']], [$extra['partial'], $extra['stats']], 'legy nedávají výsledek zápasu');
+    // Poslední leg chybí celý: vítěz mohl zavřít cokoli, poražený už ne
+    $won = ['score' => [1, 2]] + $m;
+    $cut = $page::withVisits($won, ['legs' => $legs], false);
+    same([true, 141, 1, null, 170, null, null], [$cut['partial'], $cut['stats'][0]['hi'], $cut['stats'][0]['co100'], $cut['stats'][0]['180'], $cut['stats'][1]['hi'], $cut['stats'][1]['180'], $cut['stats'][1]['co100']]);
+    // Chybí jen poslední návštěva: zbývalo 41, výš než předchozích 170 to být nemůže
+    $end = $leg('away', [['away', 180, 3], ['home', 100, 3], ['away', 180, 3], ['home', 60, 3], ['away', 100, 3], ['home', 60, 3]]);
+    $cut = $page::withVisits($won, ['legs' => [...$legs, $end]], false);
+    same([170, 1, 0, 3], [$cut['stats'][1]['hi'], $cut['stats'][1]['co170'], $cut['stats'][1]['co100'], $cut['stats'][1]['180']]);
     unset($legs[1]['visits'][2]);
-    same($m, $page::withVisits($m, ['legs' => $legs], false), 'chybí návštěva');
+    same($m['stats'], $page::withVisits($m, ['legs' => $legs], false)['stats'], 'chybí návštěva');
     $low = $page::matches($card(['home_high_checkout' => '84', 'away_high_checkout' => '0'] + $st, 'A B 6, C D 0'), 2026)[0];
     same([0, 0, 0, 0], [$low['stats'][0]['co100'], $low['stats'][0]['co170'], $low['stats'][1]['co100'], $low['stats'][1]['co170']], 'nižší zavření a žádný leg = jistá nula');
-    ok(!$page::needsVisits($low));
+    ok($page::isComplete($low));
+
+    // Na sety může mít zavření i hráč, který žádný set nezískal
+    $set = static fn (int $n, array $l): array => ['set' => $n] + $l;
+    $html = $card(['home_high_checkout' => '89', 'away_high_checkout' => '0'] + $st, 'A B 1, C D 0');
+    same([null, null, null], [$page::matches($html, 2026, true)[0]['stats'][1]['hi'], $page::matches($html, 2026, true)[0]['stats'][1]['co100'], $page::matches($html, 2026, true)[0]['stats'][1]['co170']]);
+    $home = $leg('home', [['home', 180, 3], ['away', 60, 3], ['home', 180, 3], ['away', 60, 3], ['home', 69, 3], ['away', 60, 3], ['home', 72, 2]]);
+    $away = $leg('away', [['away', 180, 3], ['home', 100, 3], ['away', 180, 3], ['home', 60, 3], ['away', 69, 3], ['home', 60, 3], ['away', 72, 3]]);
+    $m = $page::withVisits($page::matches($html, 2026, true)[0], ['legs' => [$set(1, $away), $set(1, $home), $set(1, $home), $set(1, $home)]], true);
+    same([3, 1], [$m['stats'][0]['legs'], $m['stats'][1]['legs']], 'legy v setech');
+    same([72, 0, 3, 3], [$m['stats'][1]['hi'], $m['stats'][1]['co100'], $m['stats'][1]['180'] + 1, $m['stats'][0]['180'] / 2]);
+    ok($m['stats'][0]['avg'] !== 95.5, 'průměr ze záznamu nahradí stránku');
+    // 72 jednou šipkou zavřít nejde: počty šipek jsou špatně, průměr zůstane ze stránky, zavření platí
+    $home['visits'][6]['darts'] = 1;
+    $m = $page::withVisits($page::matches($html, 2026, true)[0], ['legs' => [$set(1, $home), $set(1, $home), $set(1, $home)]], true);
+    same([95.5, 72], [$m['stats'][0]['avg'], $m['stats'][0]['hi']]);
 });
 
 test('dartsový web nahradí neověřený výsledek z Wikipedie, převezme kolo a ověřený nezmění', function (): void {
@@ -397,8 +421,13 @@ test('dartsový web nahradí neověřený výsledek z Wikipedie, převezme kolo 
     $row = static fn (): array => fantasy_db()->fetchAll('SELECT m.*, d.code FROM pro_matches m JOIN pro_data_sources d ON d.id = m.source_id');
     $m = $row();
     same([1, 'ROUND_2', 'dartscores', 'PROVISIONAL', 10], [count($m), $m[0]['round_code'], $m[0]['code'], $m[0]['verification_status'], $m[0]['legs_a'] + $m[0]['legs_b']]);
+    same(11, (int) $m[0]['best_of_legs'], 'délka zápasu z výsledku');
     same(2, (int) $db->fetch('SELECT MIN(maximums_180) m FROM pro_match_statistics')['m']);
     $db->query("UPDATE pro_matches SET verification_status = 'VERIFIED'");
+    $db->query("UPDATE pro_matches SET verification_status = 'VERIFIED', content_hash = REPEAT('a', 64)");
+    $db->query('UPDATE pro_match_statistics SET maximums_180 = NULL');
+    same([1, 0], array_values(array_intersect_key($collector->collectMatchResults((int) $t['id'], $page([6, 4])), ['confirmed' => 1, 'kept' => 1])));
+    same([2, 'VERIFIED'], [(int) $db->fetch('SELECT MIN(maximums_180) m FROM pro_match_statistics')['m'], $row()[0]['verification_status']], 'ověřený zápas s jiným otiskem: doplní se jen statistiky');
     $collector->collectMatchResults((int) $t['id'], $page([6, 1]));
     $m = $row();
     same([1, 'VERIFIED', 10], [count($m), $m[0]['verification_status'], $m[0]['legs_a'] + $m[0]['legs_b']], 'ověřený výsledek zůstává');

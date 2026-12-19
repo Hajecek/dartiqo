@@ -62,7 +62,7 @@ foreach ($doc['tournaments'] as &$t) {
             $ids = array_map(static fn (string $n): ?int => $matcher->match($n)['player_id'], $m['players']);
             foreach ($a['rows'] as [$x, $y, $avgX, $avgY]) {
                 $pair = [$matcher->match($x)['player_id'], $matcher->match($y)['player_id']];
-                if ($m['stats'][0]['avg'] !== null || $m['stats'][1]['avg'] !== null || in_array(null, $ids, true) || ($pair !== $ids && array_reverse($pair) !== $ids)) {
+                if ((empty($m['partial']) && ($m['stats'][0]['avg'] !== null || $m['stats'][1]['avg'] !== null)) || in_array(null, $ids, true) || ($pair !== $ids && array_reverse($pair) !== $ids)) {
                     continue;
                 }
                 [$t['matches'][$i]['stats'][0]['avg'], $t['matches'][$i]['stats'][1]['avg']] = $pair === $ids ? [$avgX, $avgY] : [$avgY, $avgX];

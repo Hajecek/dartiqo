@@ -8,7 +8,7 @@ use App\Fantasy\Data\DartScoresPage;
 /**
  * Stáhne výsledky ročníku z dartscores.co.uk do database/fantasy/data/dartscores-<rok>.json (bez zápisu do databáze).
  *   php scripts/fantasy-fetch-dartscores.php --season=2026 --cache=/cesta [--only=players_championship_12] [--offline]
- * Jedna stránka na turnaj; průběh legů jen u zápasů, kterým stránka neuvádí úplná zavření. Nejvýš jeden požadavek za sekundu,
+ * Jedna stránka na turnaj; k ní průběh legů každého zápasu, ze kterého se počítají 180 a zavření. Nejvýš jeden požadavek za sekundu,
  * stažené soubory v --cache se znovu nestahují (pro nové výsledky smaž p/<turnaj>.html; --offline nestahuje nic). Pak php scripts/fantasy-import-dartscores.php.
  */
 require dirname(__DIR__) . '/bootstrap.php';
@@ -52,9 +52,8 @@ $slugs = ['world_masters' => 'pdc-world-masters', 'uk_open' => 'pdc-uk-open', 'w
     'bahrain_darts_masters' => 'world-series-bahrain-masters', 'saudi_arabia_darts_masters' => 'world-series-saudi-arabia-masters', 'nordic_darts_masters' => 'world-series-nordic-masters',
     'us_darts_masters' => 'world-series-us-masters', 'new_zealand_darts_masters' => 'world-series-new-zealand-masters', 'australia_darts_masters' => 'world-series-australian-masters'];
 // Chybné výsledky na stránce (nesedí na další kolo), opravené podle Darts Database; průměry obou zdrojů souhlasí
-// null = zápas se bere z extra-results-<rok>.json
 $fixes = ['2026:players_championship_2|Danny Noppert|Stefan Bellmont' => [6, 5], '2026:players_championship_10|Karel Sedlacek|James Hurrell' => [6, 4],
-    '2026:players_championship_10|Brendan Dolan|Scott Waites' => [4, 6], '2026:flanders_darts_trophy|Gian van Veen|Chris Dobey' => null];
+    '2026:players_championship_10|Brendan Dolan|Scott Waites' => [4, 6], '2026:flanders_darts_trophy|Gian van Veen|Chris Dobey' => [6, 3]];
 // Kola pojmenovaná jako ve zbytku databáze (pořadí kola v turnaji, ne počet hráčů)
 $rounds = ['EUROPEAN_TOUR' => ['LAST_64' => 'ROUND_1', 'LAST_32' => 'ROUND_2', 'LAST_16' => 'ROUND_3'],
     'world_darts_championship' => ['LAST_128' => 'ROUND_1', 'LAST_64' => 'ROUND_2', 'LAST_32' => 'ROUND_3', 'LAST_16' => 'ROUND_4']];
@@ -77,7 +76,7 @@ foreach (fantasy_db()->fetchAll("SELECT external_code, name, start_date, categor
     }
     $sets = in_array($key, ['world_darts_championship', 'world_grand_prix', 'world_masters'], true);
     $matches = [];
-    foreach (DartScoresPage::matches($html, (int) substr((string) $t['start_date'], 0, 4)) as $m) {
+    foreach (DartScoresPage::matches($html, (int) substr((string) $t['start_date'], 0, 4), $sets) as $m) {
         if ($night !== null && ($night === 17 ? !in_array($m['round'], ['SEMI_FINAL', 'FINAL'], true) : $m['label'] !== 'Week ' . $night)) {
             continue;
         }
@@ -85,10 +84,7 @@ foreach (fantasy_db()->fetchAll("SELECT external_code, name, start_date, categor
             $m['date'] = (new DateTimeImmutable($m['date']))->modify('+1 year')->format('Y-m-d'); // lednové zápasy MS
         }
         $fix = $t['external_code'] . '|' . implode('|', $m['players']);
-        if (array_key_exists($fix, $fixes)) {
-            if ($fixes[$fix] === null) {
-                continue;
-            }
+        if (isset($fixes[$fix])) {
             $m['score'] = $fixes[$fix];
         }
         $m['round'] = $roundFixes[$fix] ?? $rounds[$key][$m['round']] ?? $rounds[$t['category']][$m['round']] ?? $m['round'];
@@ -99,7 +95,7 @@ foreach (fantasy_db()->fetchAll("SELECT external_code, name, start_date, categor
             fwrite(STDERR, "{$t['external_code']}: " . implode(' – ', $m['players']) . " bez platného skóre, vynechávám\n");
             continue;
         }
-        if ($m['id'] !== null && DartScoresPage::needsVisits($m)) {
+        if ($m['id'] !== null) {
             $v = $get('https://dartscores.co.uk/api/match-visits.php?match=' . $m['id'], "$cache/v/{$m['id']}.json");
             $m = $v === null ? $m : DartScoresPage::withVisits($m, (array) json_decode($v, true), $sets);
         }
@@ -119,7 +115,7 @@ foreach (fantasy_db()->fetchAll("SELECT external_code, name, start_date, categor
     if ($matches !== []) {
         $out[] = ['code' => $t['external_code'], 'url' => $url, 'format' => $sets ? 'SETS' : 'LEGS', 'matches' => $matches];
     }
-    fwrite(STDOUT, sprintf("%-45s %d zápasů, úplná zavření %d\n", $t['external_code'], count($matches), count(array_filter($matches, static fn (array $m): bool => !DartScoresPage::needsVisits($m)))));
+    fwrite(STDOUT, sprintf("%-45s %d zápasů, úplná zavření %d\n", $t['external_code'], count($matches), count(array_filter($matches, static fn (array $m): bool => DartScoresPage::isComplete($m)))));
 }
 if (!isset($opts['only'])) {
     $json = json_encode(['schema' => 'dartiqo.dartscores/1', 'season' => $year, 'fetched_on' => gmdate('Y-m-d'), 'source' => 'https://dartscores.co.uk'], JSON_UNESCAPED_SLASHES);

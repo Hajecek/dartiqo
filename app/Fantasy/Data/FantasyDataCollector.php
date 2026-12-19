@@ -284,6 +284,9 @@ final class FantasyDataCollector
 
                 return [$decision === ConflictResolver::CORRECT ? 'corrected' : 'confirmed', $id, $existing['status'] !== 'FINISHED' && $m['status'] === 'FINISHED'];
             }
+            if ($decision === ConflictResolver::KEEP && $this->fillVerified($existing, $m, $sourceId)) {
+                return ['confirmed', $id, false];
+            }
             if ($decision === ConflictResolver::KEEP) {
                 $this->journal->review('MATCH', $id, 'SECONDARY_DISAGREES', 'Sekundární zdroj uvádí jiný výsledek než ověřený záznam; ověřený údaj se nemění.', ['stored_hash' => $existing['content_hash'], 'new' => $m, 'sources' => $sources], $sourceId, $importId);
 
@@ -349,7 +352,7 @@ final class FantasyDataCollector
         if ($existing['verification_status'] !== 'PROVISIONAL') {
             return null;
         }
-        if ($m['stats_a']['average'] !== null) {
+        if (($m['stats_a']['average'] ?? $m['stats_a']['maximums_180'] ?? null) !== null) {
             return 'enrich';
         }
         if ($this->sourceCode((int) $existing['source_id']) === 'wikipedia') {
@@ -357,6 +360,51 @@ final class FantasyDataCollector
         }
 
         return 'confirm';
+    }
+
+    /**
+     * Ověřený zápas se stejným výsledkem z dartsového webu: doplní jen statistiky, které chybí. Výsledek, uložené hodnoty
+     * ani otisk ověření se nemění. Když se liší výsledek nebo známá hodnota, neudělá nic.
+     *
+     * @param array<string, mixed> $existing
+     * @param array<string, mixed> $m
+     */
+    private function fillVerified(array $existing, array $m, int $sourceId): bool
+    {
+        if (!in_array($this->sourceCode($sourceId), self::DART_SITES, true)) {
+            return false;
+        }
+        foreach (['status', 'result_type', 'winner', 'legs_a', 'legs_b', 'sets_a', 'sets_b'] as $k) {
+            if ($existing[$k] !== null && (string) $existing[$k] !== (string) ($m[$k] ?? '')) {
+                return false;
+            }
+        }
+        $columns = ['average' => 'average', 'maximums_180' => 'maximums_180', 'checkouts_100_169' => 'checkouts_100_169', 'checkouts_170' => 'checkouts_170',
+            'highest_checkout' => 'highest_checkout', 'checkout_pct' => 'checkout_percentage', 'nine_darters' => 'nine_darters'];
+        $patches = [];
+        foreach (['a', 'b'] as $side) {
+            $s = $m['stats_' . $side];
+            $row = $this->db->fetch('SELECT * FROM pro_match_statistics WHERE match_id = ? AND player_id = ?', [(int) $existing['id'], $m['player_' . $side . '_id']]);
+            if ($row === null || $s === null) {
+                return false;
+            }
+            foreach ($columns as $column => $key) {
+                if ($row[$column] === null) {
+                    $s[$key] === null || $patches[(int) $row['id']][$column] = $s[$key];
+                } elseif ($s[$key] !== null && abs((float) $row[$column] - (float) $s[$key]) > 0.011) {
+                    return false;
+                }
+            }
+        }
+        foreach ($patches as $rowId => $patch) {
+            $this->db->update('pro_match_statistics', $patch, 'id = :wid', ['wid' => $rowId]);
+            $row = $this->db->fetch('SELECT average, maximums_180, checkouts_100_169, checkouts_170 FROM pro_match_statistics WHERE id = ?', [$rowId]);
+            if (!in_array(null, (array) $row, true)) {
+                $this->db->update('pro_match_statistics', ['coverage' => 'ADVANCED', 'missing_fields' => null], 'id = :wid', ['wid' => $rowId]);
+            }
+        }
+
+        return true;
     }
 
     /**
