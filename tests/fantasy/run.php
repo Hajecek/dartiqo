@@ -898,7 +898,7 @@ test('registr zdrojů: whitelist z administrace, validace a audit; vypnutý zdro
     same(false, f()->sources->isSearchAllowedUrl('https://omg.pdc.tv/x'));
     same(null, f()->sources->feedGroupForUrl('https://en.wikipedia.org/wiki/X'), 'Wikipedie nepotvrzuje');
     $plan = f()->sources->plan('results');
-    same(['dartconnect', 'dartsapi', 'pdc'], $plan['primary'], 'primární zdroje výsledků podle matice');
+    same(['dartsapi', 'pdc'], $plan['primary'], 'primární zdroje výsledků podle matice; DartConnect hledání zakazuje');
 });
 
 test('feed skupiny: Flashscore + Darts24 (stejný feed) neověří, Flashscore + Darts Orakel ano', function (): void {
@@ -1284,6 +1284,9 @@ test('Darts API: výsledek se statistikami, jiný turnaj přeskočí, bez klíč
 
     // Výsledek z Wikipedie (jen průměr, jiný název kola) už v databázi je
     $collector = new \App\Fantasy\Data\FantasyDataCollector(fantasy_db(), f()->validator(), f()->settings, null, null);
+    // Wikipedie je pro hledání vypnutá; tady jde o soužití dřívějších záznamů s jiným zdrojem
+    fantasy_db()->query("UPDATE pro_data_sources SET search_enabled = 1 WHERE code = 'wikipedia'");
+    f()->sources->reload();
     $file = ['url' => 'https://en.wikipedia.org/wiki/Test', 'matches' => [['a' => 'a', 'b' => 'b', 'round' => 'ROUND_2', 'date' => '2026-02-20', 'format' => 'LEGS', 'best_of' => 11, 'score' => [6, 3], 'avg' => [98.5, 91.2]]]];
     $s = $collector->collectMatchResults((int) $t['id'], new \App\Fantasy\Data\ResultsFileProvider($file, ['a' => $doc['players'][0], 'b' => $doc['players'][1]]));
     same([1, []], [$s['created'], $s['rejections']]);

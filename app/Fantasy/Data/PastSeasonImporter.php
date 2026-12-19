@@ -16,7 +16,7 @@ use App\Fantasy\Tactical\PositionScoring;
  *
  * Nic se nedomýšlí ani neoznačuje za ověřené:
  *  - účast plyne jen ze zápasů (kdo hrál, je CONFIRMED se stavem PROVISIONAL); kdo v úplném pavouku chybí, nehrál;
- *    u turnajů, kde zdroj uvádí jen závěrečná kola (Players Championship od čtvrtfinále), zůstává účast ostatních nepotvrzená,
+ *    u turnajů, kde zdroj uvádí jen závěrečná kola, zůstává účast ostatních nepotvrzená,
  *  - body kol zůstávají PROVISIONAL, dokud výsledky někdo neověří; sestavy, odměny ani změny cen se zpětně nevytváří,
  *  - kola, která ještě nezačala nebo nemají žádný výsledek, zůstanou DRAFT a otevírají se běžnou cestou.
  *
@@ -123,11 +123,12 @@ final class PastSeasonImporter
         foreach ($tournaments as $t) {
             $tid = (int) $t['id'];
             $n += $this->db->query(
-                "INSERT IGNORE INTO pro_tournament_entries (tournament_id, player_id, status, source_id, verification_status)
+                "INSERT INTO pro_tournament_entries (tournament_id, player_id, status, source_id, verification_status)
                  SELECT ?, x.player_id, 'CONFIRMED', MIN(x.source_id), 'PROVISIONAL' FROM (
                     SELECT player_a_id player_id, source_id FROM pro_matches WHERE tournament_id = ? AND status = 'FINISHED' AND verification_status IN ('PROVISIONAL', 'VERIFIED', 'CONFLICT')
                     UNION ALL SELECT player_b_id, source_id FROM pro_matches WHERE tournament_id = ? AND status = 'FINISHED' AND verification_status IN ('PROVISIONAL', 'VERIFIED', 'CONFLICT')
-                 ) x WHERE x.player_id IS NOT NULL GROUP BY x.player_id", [$tid, $tid, $tid]
+                 ) x WHERE x.player_id IS NOT NULL GROUP BY x.player_id
+                 ON DUPLICATE KEY UPDATE status = IF(pro_tournament_entries.verification_status = 'PROVISIONAL', 'CONFIRMED', pro_tournament_entries.status)", [$tid, $tid, $tid]
             )->rowCount();
             $players = (int) $this->db->fetch("SELECT COUNT(*) c FROM pro_tournament_entries WHERE tournament_id = ? AND status = 'CONFIRMED'", [$tid])['c'];
             if ($t['status'] === 'COMPLETED' && $players > self::PARTIAL_DRAW) {

@@ -168,6 +168,58 @@ final class GameweekCatalog
     }
 
     /**
+     * Všechny dohrané zápasy turnajů kola po kolech turnaje od prvního, se statistikami obou hráčů. Co zdroj neuvádí, je null.
+     *
+     * @return array<string, mixed>
+     */
+    public function matches(int $seasonId, int $gwId): array
+    {
+        $g = $this->db->fetch('SELECT * FROM fantasy_gameweeks WHERE id = ? AND season_id = ?', [$gwId, $seasonId]) ?? throw FantasyException::notFound('Herní kolo neexistuje.');
+        $stats = [];
+        foreach ($this->db->fetchAll('SELECT s.* FROM pro_match_statistics s JOIN pro_matches m ON m.id = s.match_id JOIN fantasy_gameweek_tournaments gt ON gt.tournament_id = m.tournament_id WHERE gt.gameweek_id = ?', [$gwId]) as $s) {
+            $stats[(int) $s['match_id']][(int) $s['player_id']] = $s;
+        }
+        $players = $tournaments = [];
+        foreach ($this->db->fetchAll("SELECT m.*, t.name tournament, d.name source, a.display_name a_name, a.country_code a_country, a.photo_url a_url, a.photo_credit a_credit, a.photo_license a_license,
+                b.display_name b_name, b.country_code b_country, b.photo_url b_url, b.photo_credit b_credit, b.photo_license b_license
+            FROM pro_matches m JOIN fantasy_gameweek_tournaments gt ON gt.tournament_id = m.tournament_id AND gt.gameweek_id = ? JOIN pro_tournaments t ON t.id = m.tournament_id
+            JOIN pro_data_sources d ON d.id = m.source_id JOIN pro_players a ON a.id = m.player_a_id JOIN pro_players b ON b.id = m.player_b_id
+            WHERE m.status = 'FINISHED' AND m.verification_status <> 'REJECTED' ORDER BY t.start_date, t.id, m.id", [$gwId]) as $m) {
+            $unit = $m['format'] === 'SETS' ? 'sets' : 'legs';
+            $row = ['id' => (int) $m['id'], 'date' => $m['finished_at'] === null ? null : substr((string) $m['finished_at'], 0, 10), 'format' => (string) $m['format'], 'result_type' => $m['result_type'],
+                'winner' => $m['winner'] === null ? null : ($m['winner'] === 'PLAYER_A' ? 'A' : 'B'), 'verified' => $m['verification_status'] === 'VERIFIED', 'source' => (string) $m['source']];
+            foreach (['a', 'b'] as $x) {
+                $id = (int) $m["player_{$x}_id"];
+                $players[$id] ??= ['id' => $id, 'name' => (string) $m["{$x}_name"], 'country' => $m["{$x}_country"],
+                    'photo' => PlayerPhoto::payload(['photo_url' => $m["{$x}_url"], 'photo_credit' => $m["{$x}_credit"], 'photo_license' => $m["{$x}_license"]])];
+                $s = $stats[(int) $m['id']][$id] ?? [];
+                $num = static fn (string $c): int|float|null => ($s[$c] ?? null) === null ? null : $s[$c] + 0;
+                $row[$x] = ['player_id' => $id, 'score' => $m["{$unit}_{$x}"] === null ? null : (int) $m["{$unit}_{$x}"], 'average' => $num('average'), 'maximums_180' => $num('maximums_180'),
+                    'checkouts_100_plus' => $num('checkouts_100_169') === null || $num('checkouts_170') === null ? null : $num('checkouts_100_169') + $num('checkouts_170'),
+                    'highest_checkout' => $num('highest_checkout'), 'checkout_pct' => $num('checkout_pct'), 'nine_darters' => $num('nine_darters')];
+            }
+            $tournaments[(int) $m['tournament_id']] ??= ['id' => (int) $m['tournament_id'], 'name' => (string) $m['tournament'], 'rounds' => []];
+            $round = &$tournaments[(int) $m['tournament_id']]['rounds'][(string) $m['round_code']];
+            $round ??= ['code' => (string) $m['round_code'], 'order' => (int) $m['round_order'], 'first' => $row['date'], 'matches' => []];
+            $round['first'] = min($round['first'] ?? $row['date'], $row['date'] ?? $round['first']);
+            $round['matches'][] = $row;
+            unset($round);
+        }
+
+        return ['gameweek' => self::payload($g), 'players' => array_values($players), 'tournaments' => array_values(array_map(static function (array $t): array {
+            // Turnaje s předkoly číslují kola znovu od začátku, proto rozhoduje nejdřív den
+            usort($t['rounds'], static fn (array $a, array $b): int => [$a['first'], $a['order']] <=> [$b['first'], $b['order']]);
+            $main = array_search('ROUND_1', array_column($t['rounds'], 'code'), true);
+            foreach ($t['rounds'] as $i => &$r) {
+                $r['code'] = $main !== false && $i < $main && str_starts_with($r['code'], 'LAST_') ? 'PRELIM_' . ($i + 1) : $r['code'];
+                unset($r['order'], $r['first']);
+            }
+
+            return $t;
+        }, $tournaments))];
+    }
+
+    /**
      * Zápasy hráčů sestavy v turnajích kola s body na jejich pozici (průběh kola).
      *
      * @param array<int, string|null> $positions hráč => pozice

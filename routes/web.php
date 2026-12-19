@@ -167,6 +167,7 @@ $router->get('/api/v1/fantasy/players/{id}/skills', [FantasyController::class, '
 $router->get('/api/v1/fantasy/players/{id}/position-fit', [FantasyController::class, 'playerPositionFit']);
 $router->get('/api/v1/fantasy/players/{id}/position-performance', [FantasyController::class, 'playerPositionPerformance']);
 $router->get('/api/v1/fantasy/players/{id}/tactical', [FantasyController::class, 'playerTactical']);
+$router->get('/api/v1/fantasy/gameweeks/{id}/matches', [FantasyController::class, 'gameweekMatches']);
 $router->get('/api/v1/fantasy/gameweeks/{id}/position-points', [FantasyController::class, 'gameweekPositionPoints']);
 $router->post('/api/v1/fantasy/transfers/preview', [FantasyController::class, 'teamPreview']);
 $router->post('/api/v1/fantasy/transfers/confirm', [FantasyController::class, 'teamConfirm']);

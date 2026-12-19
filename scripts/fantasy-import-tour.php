@@ -11,7 +11,7 @@ use App\Fantasy\Tactical\PlayerIntelligence;
 
 /**
  * Nahraje do Fantasy skutečná data z database/fantasy/data (viz scripts/fantasy-fetch-wikipedia.php):
- * hráče se zeměmi, všechny žebříčky a dohrané zápasy s průměry, potom přepočte dovednosti hráčů.
+ * hráče se zeměmi, všechny žebříčky a termíny turnajů (zápasy jen u turnajů, které nejsou v dartscores-<rok>.json), potom přepočte dovednosti hráčů.
  *   php scripts/fantasy-import-tour.php [--reprice-draft]
  * --reprice-draft: u sezóny ve stavu DRAFT bez jediného klubu založí kategorie a počáteční ceny znovu z nejnovějšího Order of Merit.
  * Idempotentní. Úlohy se neplánují, takže import nikdy nespustí placené vyhledávání.
@@ -47,6 +47,11 @@ $r = $importer->importRankings($doc, 'wikipedia', $hash);
 fwrite(STDOUT, "Žebříčky: nových {$r['created']}, aktualizovaných {$r['updated']}, odmítnutých {$r['rejected']}\n");
 
 [$res] = $load('results-2026.json');
+// Turnaje, které má dartsový web, se z Wikipedie neberou; nahrává je scripts/fantasy-import-dartscores.php
+$direct = [];
+foreach (glob(dirname(__DIR__) . '/database/fantasy/data/dartscores-*.json') ?: [] as $file) {
+    $direct += array_fill_keys(array_column($load(basename($file))[0]['tournaments'], 'code'), true);
+}
 $players = array_column($doc['players'], null, 'slug');
 $wiki = $importer->sourceId('wikipedia');
 $collector = new FantasyDataCollector($db, $f->validator(), $f->settings, null, null);
@@ -72,6 +77,9 @@ foreach ($res['tournaments'] as $t) {
     }
     if ($row['start_date'] === null || ($outside && $row['verification_status'] !== 'VERIFIED')) {
         $db->update('pro_tournaments', ['start_date' => min($dates), 'end_date' => max($dates), 'date_status' => 'wikipedia', 'verification_status' => 'PROVISIONAL'], 'id = :wid', ['wid' => (int) $row['id']]);
+    }
+    if (isset($direct[$t['code']])) {
+        continue;
     }
     $s = $collector->collectMatchResults((int) $row['id'], new ResultsFileProvider($t, $players));
     foreach ($sum as $k => $_) {

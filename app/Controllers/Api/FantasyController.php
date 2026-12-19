@@ -751,6 +751,13 @@ final class FantasyController extends ApiController
         });
     }
 
+    /** GET /fantasy/gameweeks/{id}/matches — všechny zápasy turnajů kola od prvního kola se statistikami obou hráčů */
+    public function gameweekMatches(Request $request, array $params = []): void
+    {
+        $this->gate($request);
+        $this->respond(fn (): array => ['ok' => true] + $this->fantasy()->catalog()->matches($this->seasonId(), (int) ($params['id'] ?? 0)));
+    }
+
     /** GET /fantasy/gameweeks/{id}/position-points */
     public function gameweekPositionPoints(Request $request, array $params = []): void
     {

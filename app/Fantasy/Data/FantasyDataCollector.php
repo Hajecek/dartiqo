@@ -26,6 +26,9 @@ final class FantasyDataCollector
 {
     private readonly ImportJournal $journal;
 
+    /** Zdroje s vlastní databází zápasů, které se čtou přímo */
+    private const DART_SITES = ['dartsapi', 'dartscores', 'mastercaller'];
+
     public function __construct(
         private readonly Database $db,
         private readonly DataValidator $validator,
@@ -235,7 +238,12 @@ final class FantasyDataCollector
             $this->observe($id, $importId, $m['content_hash'], $payload, $sources, $official);
             $this->journal->cite('MATCH', $id, $importId, $sources);
             if ($existing['content_hash'] === $m['content_hash']) {
-                $this->sameResult($existing, $m, $sourceId); // doplní den zápasu
+                if ($this->yields($existing, $sourceId)) {
+                    $this->db->update('pro_matches', ['source_id' => $sourceId], 'id = :wid', ['wid' => $id]);
+                    $this->writeStats($id, $m, $sourceId);
+                } else {
+                    $this->sameResult($existing, $m, $sourceId); // doplní den zápasu
+                }
                 $this->maybeVerify($id, $m['content_hash'], $sourceId, $importId);
 
                 return ['confirmed', $id, false];
@@ -263,7 +271,7 @@ final class FantasyDataCollector
                     'revision' => (int) $existing['revision'] + 1, 'import_id' => $importId, 'source_id' => $same === 'enrich' ? $sourceId : $existing['source_id'],
                     'verification_status' => $existing['verification_status'] === 'VERIFIED' || $existing['verification_status'] === 'CONFLICT' ? 'PROVISIONAL' : $existing['verification_status'],
                     'verification_method' => null, 'verified_at' => null,
-                    'finished_at' => $existing['finished_at'] ?? $finishedAt,
+                    'finished_at' => ($same === 'enrich' ? $m['finished_at'] ?? null : null) ?? $existing['finished_at'] ?? $finishedAt,
                 ], 'id = :wid', ['wid' => $id]);
                 $this->writeStats($id, $m, $sourceId);
                 $this->revision($id, (int) $existing['revision'] + 1, $kind, ['status' => $existing['status'], 'hash' => $existing['content_hash'], 'legs' => [$existing['legs_a'], $existing['legs_b']], 'sets' => [$existing['sets_a'], $existing['sets_b']], 'winner' => $existing['winner']], $m, $sourceId, $importId);
@@ -289,7 +297,7 @@ final class FantasyDataCollector
     }
 
     /**
-     * Stejný výsledek, jen jiná sada statistik – to není rozpor. Darts API doplní podrobnější statistiky k neověřenému zápasu,
+     * Stejný výsledek, jen jiná sada statistik – to není rozpor. Darts API a dartsové weby doplní podrobnější statistiky k neověřenému zápasu,
      * Wikipedie (jen průměry) nikdy nepřepíše podrobnější záznam.
      *
      * @param array<string, mixed> $existing
@@ -303,13 +311,19 @@ final class FantasyDataCollector
                 continue;
             }
             // Uloženému záznamu skóre chybí a zbytek souhlasí: doplnit, ne rozpor
+            if ($existing[$k] !== null && $this->yields($existing, $sourceId)) {
+                return 'enrich';
+            }
             if ($existing[$k] !== null) {
                 return null;
             }
             $incomplete = true;
         }
         $code = $this->sourceCode($sourceId);
-        if (!in_array($code, ['wikipedia', 'dartsapi'], true) || ($incomplete && $existing['verification_status'] !== 'PROVISIONAL')) {
+        if ($code === 'openai_web_search' && $this->yields($existing, $sourceId)) {
+            return 'enrich';
+        }
+        if (!in_array($code, ['wikipedia', ...self::DART_SITES], true) || ($incomplete && $existing['verification_status'] !== 'PROVISIONAL')) {
             return null;
         }
         if ($incomplete) {
@@ -332,7 +346,33 @@ final class FantasyDataCollector
             return 'confirm';
         }
 
-        return $existing['verification_status'] === 'PROVISIONAL' ? ($m['stats_a']['average'] !== null ? 'enrich' : 'confirm') : null;
+        if ($existing['verification_status'] !== 'PROVISIONAL') {
+            return null;
+        }
+        if ($m['stats_a']['average'] !== null) {
+            return 'enrich';
+        }
+        if ($this->sourceCode((int) $existing['source_id']) === 'wikipedia') {
+            $this->db->update('pro_matches', ['source_id' => $sourceId, 'finished_at' => $m['finished_at'] ?? $existing['finished_at']], 'id = :wid', ['wid' => (int) $existing['id']]);
+        }
+
+        return 'confirm';
+    }
+
+    /**
+     * Neověřený výsledek z Wikipedie ustoupí každému dartsovému zdroji, výsledek z vyhledávače jen zdroji čtenému přímo.
+     *
+     * @param array<string, mixed> $existing
+     */
+    private function yields(array $existing, int $sourceId): bool
+    {
+        $new = $this->sourceCode($sourceId);
+
+        return $existing['verification_status'] !== 'VERIFIED' && match ($this->sourceCode((int) $existing['source_id'])) {
+            'wikipedia' => $new === 'openai_web_search' || in_array($new, self::DART_SITES, true),
+            'openai_web_search' => in_array($new, self::DART_SITES, true),
+            default => false,
+        };
     }
 
     private function sourceCode(int $sourceId): string
@@ -354,6 +394,11 @@ final class FantasyDataCollector
         }
         $rows = $this->db->fetchAll("SELECT round_code, round_order FROM pro_matches WHERE tournament_id = ? AND player_a_id = ? AND player_b_id = ? AND status = 'FINISHED' AND winner = ?
             AND legs_a <=> ? AND legs_b <=> ? AND sets_a <=> ? AND sets_b <=> ?", [$m['tournament_id'], $m['player_a_id'], $m['player_b_id'], $m['winner'], $m['legs_a'], $m['legs_b'], $m['sets_a'], $m['sets_b']]);
+        if ($rows === []) {
+            // Tatáž dvojice spolu v jeden den nehraje dvakrát: jiné skóre je rozpor nebo oprava téhož zápasu
+            $rows = $this->db->fetchAll('SELECT round_code, round_order FROM pro_matches WHERE tournament_id = ? AND player_a_id = ? AND player_b_id = ? AND DATE(finished_at) = DATE(?)',
+                [$m['tournament_id'], $m['player_a_id'], $m['player_b_id'], $m['finished_at'] ?? null]);
+        }
         if (count($rows) !== 1) {
             return $m;
         }

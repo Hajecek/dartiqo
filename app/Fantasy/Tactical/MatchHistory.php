@@ -17,10 +17,10 @@ use App\Fantasy\Scoring\ScoringEngine;
 final class MatchHistory
 {
     /**
-     * Zápasy pro přehledy a doporučení (dovednosti, forma, poslední výsledky): ověřené, a k nim výsledky z Darts API a Wikipedie,
+     * Zápasy pro přehledy a doporučení (dovednosti, forma, poslední výsledky): ověřené, a k nim výsledky z databází zápasů,
      * i když je ještě nepotvrdil druhý zdroj. Body, ceny po kole ani odměny tuto podmínku nepoužívají – ty berou jen VERIFIED.
      */
-    public const TRUSTED = "(m.verification_status = 'VERIFIED' OR (m.verification_status = 'PROVISIONAL' AND m.source_id IN (SELECT id FROM pro_data_sources WHERE code IN ('dartsapi', 'wikipedia'))))";
+    public const TRUSTED = "(m.verification_status = 'VERIFIED' OR (m.verification_status = 'PROVISIONAL' AND m.source_id IN (SELECT id FROM pro_data_sources WHERE code IN ('dartsapi', 'dartscores', 'mastercaller', 'wikipedia'))))";
 
     private const LIMIT = 60;
     private const MIN_COVERAGE = 0.8;

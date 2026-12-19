@@ -344,6 +344,108 @@ test('Scout: indikátory počítá server z ověřených dat, rotace jen pro vla
     unset($gw2);
 });
 
+test('dartscores: chybějící zavření zůstane null, úplný průběh legů ho dopočítá, neúplný ne', function (): void {
+    $card = static fn (array $st, string $label): string => '<span class="round-divider-label">Last 128</span><article class="darts-match-card is-final"><div class="darts-match-context"> <strong>Tue 7 Jul</strong> </div>'
+        . '<span class="darts-status final">RESULT</span><div class="darts-score" aria-label="' . $label . '"></div><details data-match-share="' . htmlspecialchars((string) json_encode(['match_id' => 7, 'stats' => $st]), ENT_QUOTES) . '"></details><details data-match-visits-id="7"></details></article>';
+    $st = ['average_home' => '95.50', 'average_away' => '90.10', 'home_180s' => '2', 'away_180s' => '0', 'home_checkout_100_plus' => '0', 'away_checkout_100_plus' => '0', 'home_high_checkout' => '121', 'away_high_checkout' => '0',
+        'home_checkout_accuracy' => '40%', 'away_checkout_accuracy' => '50% (visits)'];
+    $page = App\Fantasy\Data\DartScoresPage::class;
+    $m = $page::matches($card($st, 'Michael Smith-ENG 1, Dirk van Duijvenbode 1'), 2026)[0];
+    same([7, 'LAST_128', '2026-07-07', ['Michael Smith', 'Dirk van Duijvenbode'], [1, 1]], [$m['id'], $m['round'], $m['date'], $m['players'], $m['score']]);
+    same([null, null, 121, 40.0], [$m['stats'][0]['co100'], $m['stats'][0]['co170'], $m['stats'][0]['hi'], $m['stats'][0]['pct']], 'zavření 121 a nula zavření 100+ si odporují');
+    same([null, null, null, null], [$m['stats'][1]['co100'], $m['stats'][1]['co170'], $m['stats'][1]['hi'], $m['stats'][1]['pct']], 'nula u vyhraného legu není údaj');
+    ok($page::needsVisits($m));
+    $leg = static function (string $winner, array $scores): array {
+        $left = ['home' => 501, 'away' => 501];
+        $visits = [];
+        foreach ($scores as [$side, $score, $darts]) {
+            $left[$side] -= $score;
+            $visits[] = ['side' => $side, 'score' => $score, 'darts' => $darts, 'home_remaining' => $left['home'], 'away_remaining' => $left['away'], 'checkout' => $left[$side] === 0];
+        }
+
+        return ['winner' => $winner, 'complete' => true, 'visits' => $visits];
+    };
+    $legs = [$leg('home', [['home', 180, 3], ['away', 60, 3], ['home', 180, 3], ['away', 60, 3], ['home', 141, 3]]), $leg('away', [['away', 180, 3], ['home', 100, 3], ['away', 151, 3], ['home', 60, 3], ['away', 170, 3]])];
+    $full = $page::withVisits($m, ['legs' => $legs], false);
+    same([1, 0, 141, 1], [$full['stats'][0]['co100'], $full['stats'][0]['co170'], $full['stats'][0]['hi'], $full['stats'][0]['nine']]);
+    same([0, 1, 170, 1], [$full['stats'][1]['co100'], $full['stats'][1]['co170'], $full['stats'][1]['hi'], $full['stats'][1]['nine']]);
+    same(95.5, $full['stats'][0]['avg'], 'průměr ze stránky se nepřepisuje');
+    same($m, $page::withVisits($m, ['legs' => [$legs[0]]], false), 'legy nedávají výsledek zápasu');
+    unset($legs[1]['visits'][2]);
+    same($m, $page::withVisits($m, ['legs' => $legs], false), 'chybí návštěva');
+    $low = $page::matches($card(['home_high_checkout' => '84', 'away_high_checkout' => '0'] + $st, 'A B 6, C D 0'), 2026)[0];
+    same([0, 0, 0, 0], [$low['stats'][0]['co100'], $low['stats'][0]['co170'], $low['stats'][1]['co100'], $low['stats'][1]['co170']], 'nižší zavření a žádný leg = jistá nula');
+    ok(!$page::needsVisits($low));
+});
+
+test('dartsový web nahradí neověřený výsledek z Wikipedie, převezme kolo a ověřený nezmění', function (): void {
+    seed_world();
+    $db = fantasy_db();
+    $db->query("UPDATE pro_data_sources SET search_enabled = 1 WHERE code = 'wikipedia'");
+    f()->sources->reload();
+    $t = fixture_tournament('2026:site_open', 'Site Open', '2026-02-20');
+    $doc = json_decode((string) file_get_contents(__DIR__ . '/fixtures/fictional-players.json'), true);
+    [$a, $b] = array_map(static fn (array $p): string => $p['first_name'] . ' ' . $p['last_name'], array_slice($doc['players'], 0, 2));
+    $collector = new App\Fantasy\Data\FantasyDataCollector($db, f()->validator(), f()->settings, null, null);
+    $wiki = ['url' => 'https://en.wikipedia.org/wiki/Test', 'matches' => [['a' => 'a', 'b' => 'b', 'round' => 'ROUND_2', 'date' => '2026-02-20', 'format' => 'LEGS', 'best_of' => 11, 'score' => [6, 3], 'avg' => [98.5, 91.2]]]];
+    $collector->collectMatchResults((int) $t['id'], new App\Fantasy\Data\ResultsFileProvider($wiki, ['a' => $doc['players'][0], 'b' => $doc['players'][1]]));
+    $stat = static fn (float $avg): array => ['avg' => $avg, '180' => 2, 'co100' => 1, 'co170' => 0, 'hi' => 121, 'pct' => 40.0, 'nine' => null];
+    $page = static fn (array $score): App\Fantasy\Data\DartScoresFileProvider => new App\Fantasy\Data\DartScoresFileProvider(['url' => 'https://dartscores.co.uk/events/2026/site-open', 'format' => 'LEGS',
+        'matches' => [['id' => 5, 'round' => 'LAST_64', 'date' => '2026-02-20', 'players' => [$a, $b], 'score' => $score, 'stats' => [$stat(97.1), $stat(90.0)]]]]);
+    $s = $collector->collectMatchResults((int) $t['id'], $page([6, 4]));
+    same([0, 1, 0, 0], [$s['created'], $s['confirmed'], $s['conflicts'], $s['rejected']], 'jiné skóre z Wikipedie není rozpor ani druhý zápas');
+    $row = static fn (): array => fantasy_db()->fetchAll('SELECT m.*, d.code FROM pro_matches m JOIN pro_data_sources d ON d.id = m.source_id');
+    $m = $row();
+    same([1, 'ROUND_2', 'dartscores', 'PROVISIONAL', 10], [count($m), $m[0]['round_code'], $m[0]['code'], $m[0]['verification_status'], $m[0]['legs_a'] + $m[0]['legs_b']]);
+    same(2, (int) $db->fetch('SELECT MIN(maximums_180) m FROM pro_match_statistics')['m']);
+    $db->query("UPDATE pro_matches SET verification_status = 'VERIFIED'");
+    $collector->collectMatchResults((int) $t['id'], $page([6, 1]));
+    $m = $row();
+    same([1, 'VERIFIED', 10], [count($m), $m[0]['verification_status'], $m[0]['legs_a'] + $m[0]['legs_b']], 'ověřený výsledek zůstává');
+});
+
+test('sloučení zdvojeného hráče: jméno přejde, zápas se uvolní pro import, hráč v něčím týmu se nesloučí', function (): void {
+    $w = game_world(3);
+    $db = fantasy_db();
+    $t = fixture_tournament('2099:merge_open', 'Merge Open', '2099-03-11');
+    [$keep, $drop, $other] = [$w['p']['ELITE'][0], $w['p']['ELITE'][1], $w['p']['ELITE'][2]];
+    [$keepSlug, $dropSlug] = ['gw-elite-1', 'gw-elite-2'];
+    (new App\Fantasy\Pro\PlayerMatcher($db))->addAlias($drop, 'Elita Druhá');
+    $id = game_match((int) $t['id'], $drop, $other, 6, 2);
+    $merger = new App\Fantasy\Pro\PlayerMerger($db);
+    throws(fn () => $merger->merge($dropSlug, $keepSlug, 2099), RuntimeException::class);
+    same(1, count($db->fetchAll('SELECT 1 FROM pro_matches WHERE id = ?', [$id])), 'ověřený zápas se nesmaže');
+    $db->query("UPDATE pro_matches SET verification_status = 'PROVISIONAL' WHERE id = ?", [$id]);
+    throws(fn () => $merger->merge($dropSlug, $keepSlug, 2098), RuntimeException::class);
+    same(true, $merger->merge($dropSlug, $keepSlug, 2099));
+    same([0, 0], [count($db->fetchAll('SELECT 1 FROM pro_matches WHERE id = ?', [$id])), count($db->fetchAll('SELECT 1 FROM pro_players WHERE id = ?', [$drop]))]);
+    same($keep, (new App\Fantasy\Pro\PlayerMatcher($db))->match('Elita Druhá')['player_id']);
+    same(false, $merger->merge($dropSlug, $keepSlug, 2099), 'opakování nic nedělá');
+});
+
+test('zápasy kola: od prvního kola se statistikami obou hráčů, předkola zvlášť, chybějící údaj je null', function (): void {
+    $w = game_world(3);
+    $db = fantasy_db();
+    $gw = (int) $db->fetch('SELECT id FROM fantasy_gameweeks WHERE season_id = ? ORDER BY sequence LIMIT 1', [$w['season_id']])['id'];
+    $tid = (int) $db->fetch('SELECT tournament_id id FROM fantasy_gameweek_tournaments WHERE gameweek_id = ? LIMIT 1', [$gw])['id'];
+    $db->query('DELETE FROM pro_match_statistics WHERE match_id IN (SELECT id FROM pro_matches WHERE tournament_id = ?)', [$tid]);
+    $db->query('DELETE FROM pro_matches WHERE tournament_id = ?', [$tid]);
+    [$a, $b, $c] = $w['p']['ELITE'];
+    $final = game_match($tid, $a, $b, 6, 4, 'FINAL', ['avg' => 101.25, '180' => 3, 'ton' => 2, '170' => 1], ['avg' => 95.0]);
+    $first = game_match($tid, $a, $c, 6, 1, 'ROUND_1');
+    $pre = game_match($tid, $c, $b, 6, 5, 'LAST_16');
+    foreach ([[$final, '2099-03-14'], [$first, '2099-03-13'], [$pre, '2099-03-12']] as [$id, $day]) {
+        $db->query('UPDATE pro_matches SET finished_at = ? WHERE id = ?', [$day . ' 20:00:00', $id]);
+    }
+    $r = f()->catalog()->matches((int) $w['season_id'], $gw);
+    same(['PRELIM_1', 'ROUND_1', 'FINAL'], array_column($r['tournaments'][0]['rounds'], 'code'));
+    $m = $r['tournaments'][0]['rounds'][2]['matches'][0];
+    same(['A', '2099-03-14', 6, 101.25, 3, 3], [$m['winner'], $m['date'], $m['a']['score'], $m['a']['average'], $m['a']['maximums_180'], $m['a']['checkouts_100_plus']]);
+    same([4, null, null], [$m['b']['score'], $m['b']['maximums_180'], $m['b']['checkouts_100_plus']]);
+    same(3, count($r['players']));
+    throws(fn () => f()->catalog()->matches((int) $w['season_id'], 999999), App\Fantasy\Support\FantasyException::class);
+});
+
 test('import odehraného ročníku: sezóna ACTIVE, kola z výsledků, body předběžné, bez sestav a odměn, opakování nic nezdvojí', function (): void {
     $w = game_world(3, 1, 'TACTICAL_FIVE');
     $db = fantasy_db();
