@@ -613,6 +613,17 @@ test('Finder: AI je ve výchozím stavu vypnutá a zapíná ji jen nastavení', 
     ok(count($GLOBALS['ai_calls']) > 0, 'po zapnutí se GPT volá');
 });
 
+test('plakáty: AI čtení je ve výchozím stavu vypnuté, migrace ho vypne i ve stávající DB', function (): void {
+    global $root;
+    $hub = fresh();
+    ok(!$hub->providers->usable('poster_vision'), 'nová instalace');
+    $hub->providers->setEnabled('poster_vision', true, 1);
+    ok($hub->providers->usable('poster_vision'), 'admin ho umí zapnout');
+    $hub->db->pdo()->exec((string) file_get_contents($root . '/database/tournaments/migrations/0002_poster_vision_off.sql'));
+    ok(!$hub->providers->usable('poster_vision'), 'stávající instalace');
+    ok($hub->providers->enabled('openai_web_search'), 'ostatní provideři beze změny');
+});
+
 // ---------------------------------------------------------------- Běh
 
 $filter = $argv[1] ?? '';

@@ -29,10 +29,10 @@ final class SourceCatalog
         ['Slovakia Dart', 'https://www.slovakiadart.sk/', 'organization', 'SK', 75],
     ];
 
-    /** Výchozí stav providerů: placené volitelné služby vypnuté. */
+    /** Výchozí stav providerů: placené volitelné služby (i AI čtení plakátů) vypnuté. */
     public const PROVIDERS = [
         'openai_web_search' => true, 'facebook_discovery' => true, 'website_import' => true, 'calendar_import' => true, 'turnaje_org' => true, 'cso_terminovka' => true,
-        'rss_import' => true, 'poster_vision' => true, 'manual_import' => true, 'serpapi' => false, 'apify' => false,
+        'rss_import' => true, 'poster_vision' => false, 'manual_import' => true, 'serpapi' => false, 'apify' => false,
     ];
 
     /** Zdroje s přehledem čtené vlastním providerem. @var array<string, class-string<\App\Tournaments\Radar\Providers\ListingProvider>> */
