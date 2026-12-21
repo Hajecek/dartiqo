@@ -63,12 +63,18 @@ final class Finder
         return ['parsed' => $parsed['filters'], 'interpretation' => $parsed['source'], 'filters' => $filters, 'result' => $result, 'web' => $web];
     }
 
+    /** Placené GPT jen když ho admin pro Finder zapne; jinak dotaz rozeberou pravidla a na web se nechodí. */
+    private function aiEnabled(): bool
+    {
+        return $this->hub->settings->bool('finder_ai_enabled') && $this->hub->providers->usable('openai_web_search');
+    }
+
     /** @return array{filters: array<string, mixed>, source: string} */
     private function parse(string $q): array
     {
         $tz = new \DateTimeZone('Europe/Prague');
         $today = (new \DateTimeImmutable('today', $tz))->format('Y-m-d l');
-        if ($this->hub->providers->usable('openai_web_search')) {
+        if ($this->aiEnabled()) {
             $key = 'finder|' . gmdate('Y-m-d') . '|' . mb_strtolower($q);
             $cached = $this->hub->cache->get($key);
             if ($cached !== null && is_array($data = json_decode($cached, true))) {
@@ -164,7 +170,7 @@ final class Finder
     /** @return array{ran: bool, imported: int, note: string} */
     private function webSearch(int $userId, string $question, array $parsed): array
     {
-        if (!$this->hub->providers->usable('openai_web_search')) {
+        if (!$this->aiEnabled()) {
             return ['ran' => false, 'imported' => 0, 'note' => 'Internetové hledání není zapnuté.'];
         }
         try {

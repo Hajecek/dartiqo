@@ -600,6 +600,19 @@ test('údržba: proběhlé turnaje se archivují, upomínky se nezdvojí', funct
     same('archived', $hub->repo->find($id)['status']);
 });
 
+test('Finder: AI je ve výchozím stavu vypnutá a zapíná ji jen nastavení', function (): void {
+    $hub = fresh();
+    $hub->providers->setEnabled('openai_web_search', true, 1);
+    $finder = new \App\Tournaments\Community\Finder($hub);
+    $r = $finder->find(5, 'steel turnaj tento víkend', [], true);
+    same('rules', $r['interpretation']);
+    same(false, $r['web']['ran']);
+    same(0, count($GLOBALS['ai_calls']), 'bez zapnutí se GPT nevolá');
+    $hub->settings->set('finder_ai_enabled', true, 1);
+    $finder->find(5, 'steel turnaj tento víkend', [], true);
+    ok(count($GLOBALS['ai_calls']) > 0, 'po zapnutí se GPT volá');
+});
+
 // ---------------------------------------------------------------- Běh
 
 $filter = $argv[1] ?? '';

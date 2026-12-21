@@ -68,6 +68,7 @@ final class TournamentSettings
         'retention_usage_days' => ['type' => 'int', 'default' => 400, 'min' => 31, 'max' => 2000, 'label' => 'Záznamy spotřeby API (dny)', 'group' => 'Retence'],
         'user_submissions_per_day' => ['type' => 'int', 'default' => 5, 'min' => 0, 'max' => 100, 'label' => 'Přidání turnaje hráčem za den', 'group' => 'Limity hráčů'],
         'poster_scans_per_day' => ['type' => 'int', 'default' => 10, 'min' => 0, 'max' => 100, 'label' => 'AI Poster Scan za den', 'group' => 'Limity hráčů'],
+        'finder_ai_enabled' => ['type' => 'bool', 'default' => false, 'label' => 'AI ve Finderu (placené GPT; vypnuto = jen pravidla bez AI)', 'group' => 'Limity hráčů'],
         'finder_queries_per_day' => ['type' => 'int', 'default' => 30, 'min' => 0, 'max' => 500, 'label' => 'AI Tournament Finder za den', 'group' => 'Limity hráčů'],
         'finder_web_per_day' => ['type' => 'int', 'default' => 2, 'min' => 0, 'max' => 50, 'label' => 'Internetové hledání z Finderu za den', 'group' => 'Limity hráčů'],
     ];
